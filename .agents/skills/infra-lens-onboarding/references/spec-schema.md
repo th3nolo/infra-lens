@@ -1,0 +1,121 @@
+# Canonical `infra-spec.json` Schema Contract (v2.0)
+
+Every project audited with `infra-lens` is represented by a single portable JSON file (`infra-spec.json`). The offline visual Studio, Markdown exporter, UNIX CLI, local MCP server, and `mcpfs` resource catalog all execute the exact same pure core (`src/core.mjs`) over this contract.
+
+## Top-Level Structure
+
+```json
+{
+  "schemaVersion": "2.0.0",
+  "locale": "en",
+  "project": {
+    "id": "kebab-case-id",
+    "name": "Human Project Name",
+    "org": "Organization Name",
+    "issuePrefix": "PROJ",
+    "primaryAdr": "ADR 0001",
+    "tagline": "One-sentence product summary",
+    "subtitle": "Repo commits / versions / audit scope",
+    "costSummary": "$X–Y/mo",
+    "repos": [
+      { "name": "service-or-repo", "head": "sha", "branchDiff": "optional", "stack": "Runtime + framework + DB" }
+    ]
+  },
+  "defaultEnv": "primary-env-key",
+  "defaultNode": "primary-node-id",
+  "capacityModel": { "...": "Polymorphic: connection-pool | serverless-concurrency | k8s-replicas | custom" },
+  "costModel": { "...": "Polymorphic: mode='formula' (declarative dimensions + lineItems) OR managed compute/db/queue" },
+  "flowLabels": { "all": "All", "browser": "Client / Auth", "outbound": "Async / Queues" },
+  "flowDescriptions": { "all": "Summary of full topology", "browser": "Request path", "outbound": "Async path" },
+  "environments": { "<envKey>": { "...": "see below" } },
+  "findings": [ { "...": "see below" } ],
+  "checklist": [ { "id": "CHK1", "label": "Actionable task", "tag": "Critical", "priority": "critical", "done": false } ],
+  "scaling": { "statelessMatrix": [], "stages": [], "capacityTests": [] },
+  "multicloud": { "scaleToZeroVerdict": {}, "providers": [] },
+  "iamAndNetwork": { "ilbVerdict": {}, "separationPrinciples": [], "serviceAccounts": [] },
+  "compliance": { "notApplicable": null, "gdprScorecard": [], "reprocessingRisks": [], "customerReadiness": [], "contractualChecklist": [] },
+  "selfHosted": { "notApplicable": null, "ingressOptions": [], "addOnServices": [], "bareMetalChecklist": [], "graduationTriggers": [] },
+  "decisionRationale": [ { "...": "see below" } ],
+  "markdownSections": [ { "id": "sec-1", "title": "1. Section", "md": "Markdown body" } ]
+}
+```
+
+## Polymorphic Capacity Model (`capacityModel`)
+
+Replaces legacy `pgSimulatorDefaults` (legacy specs remain 100% supported via automatic adapter):
+
+- **`kind: "connection-pool"`** (PostgreSQL, MySQL, SQL Server, Oracle):
+  - `title`, `subtitle`, `unit` (`"connections"`), `rollingMultiplier` (`2`), `adminReserve` (`5`), `apiLabel`, `workerLabel`, `jobLabel`, `listenLabel` (optional)
+  - `tiers[]`: `{ id, label, maxCapacity, computeUsd, sla, slaTier: "none"|"zonal"|"regional", ha: boolean }`
+  - `current` / `recommended`: `{ tier, maxInstances, workerInstances, apiPool, workerPool, jobPool, listenConnectionsPerApi }`
+- **`kind: "serverless-concurrency"`** (AWS Lambda, Azure Functions, Cloud Functions + DynamoDB/SQS):
+  - `tiers[]`: `{ id, label, maxCapacity, sla, slaTier, ha }`
+  - `current` / `recommended`: `{ tier, rps, avgDurationMs, burstFactor, queueWorkers }`
+- **`kind: "k8s-replicas"`** (Kubernetes / EKS / GKE / AKS microservices):
+  - `tiers[]`: `{ id, label, maxCapacity (vCPU), computeUsd, sla, slaTier, ha }`
+  - `current` / `recommended`: `{ tier, serviceCount, replicasPerService, cpuPerPod, surgePct }`
+- **`kind: "custom"`**:
+  - `tiers[]`, `current` / `recommended`: `{ tier, demand, burstMultiplier }`
+
+## Polymorphic Cost Model (`costModel`)
+
+### Option A: Declarative Formula Mode (`mode: "formula"`) — Recommended for Serverless, K8s, Custom Stacks
+```json
+{
+  "mode": "formula",
+  "cloudName": "AWS Serverless",
+  "currency": "USD",
+  "subtitle": "Usage-metered Lambda + DynamoDB + SQS",
+  "unitMetric": { "dimensionId": "millionsReq", "label": "1M reqs" },
+  "dimensions": [
+    { "id": "millionsReq", "label": "Monthly Requests (M)", "type": "slider", "min": 1, "max": 100, "step": 1, "default": 10, "unit": "M/mo" },
+    { "id": "waf", "label": "AWS WAF", "type": "toggle", "default": true }
+  ],
+  "lineItems": [
+    { "id": "lambda", "label": "AWS Lambda ({millionsReq}M req/mo)", "color": "var(--chart-2)", "terms": [{ "dimension": "millionsReq", "ratePerUnitUsd": 3.5 }] },
+    { "id": "waf", "label": "AWS WAF", "color": "var(--chart-5)", "baseUsd": 15, "when": { "dimension": "waf", "truthy": true } }
+  ],
+  "scenarios": [
+    { "id": "starter", "label": "Starter", "tier": "reserved-200", "millionsReq": 5, "waf": false }
+  ]
+}
+```
+
+### Option B: Managed Compute + Datastore + Queue Mode (Containers / PaaS + Managed DB)
+All rates and component labels live in `costModel` (zero hardcoded provider names in engine):
+- Rates: `activeBillingThresholdHours` (`0` disables active-hour billing toggle), `apiIdleMonthlyUsd`, `apiActiveSlopeUsd`, `apiInstanceBillingMonthlyUsd`, `apiDoubleCpuMultiplier`, `workerHalfCpuMonthlyUsd`, `workerOneCpuMonthlyUsd`, `storageGbRateUsd`, `storageHaGbRateUsd`, `backupGbRateUsd`, `queueMonthlyUsd`, `queueHaMonthlyUsd`, `edgeMonthlyUsd`, `wafMonthlyUsd`, `frontendCdnMonthlyUsd`, `frontendContainerMonthlyUsd`, `securityMonthlyUsd`, `obsBaseMonthlyUsd`, `obsPerUnitMonthlyUsd`, `stagingZeroMonthlyUsd`, `stagingEnvMonthlyUsd`.
+- `labels`: `dbName`, `apiName`, `workerName`, `queueBaseName`, `queueHaName`, `queueBaseOption`, `queueHaOption`, `edgeName`, `wafLabel`, `frontendCdnLabel`, `frontendCdnName`, `frontendContainerName`, `obsLabel`, `obsName`, `securityName`, `stagingLabel`, `stagingOffOption`, `unitMetricLabel`.
+- `scenarios[]`: `{ id, label, tone? ("critical"), tier, apiInstances, apiCpu, workerInstances, workerVcpu, activeHours, storageGb, unitCount, queueMode, stagingMode, cdnFrontend, wafEnabled, observabilityEnabled }`.
+
+## Canonical Enums & Section Contracts
+
+### `environments.<envKey>`
+- `name`, `shortName`, `bannerTone` (`"ok"|"warning"|"critical"|"error"`), `bannerText`, `viewBox` (e.g. `"0 0 1200 600"`, taller for 12+ microservices).
+- `zones[]`: `{ x, y, w, h, label }`.
+- `nodes[]`: `id`, `x`, `y`, `w`, `h`, `label` (`<= 26 chars`), `sub` (`<= 34 chars`), `badge` (`<= 26 chars`), `status` (`"ok"|"warn"|"critical"`), `repo` (any repo/service string), `role`, `tech`, `scaling`, `notes`, `files[]`.
+- `edges[]`: `from`, `to`, `label` (`<= 28 chars`), `flows[]`, `tone?` (`"ok"|"warn"|"critical"|"error"|"primary"`), `dashed?`, `pts: [[x,y], ...]`, `lx`, `ly`. Segments must not cross intermediate nodes.
+
+### `findings[]` & `checklist[]`
+- `findings[]`: `id`, `sev` (`"critical"|"high"|"medium"|"low"`), `repo` (any repo/service name), `category`, `nodeIds[]`, `title`, `file`, `impact`, `fix`.
+- `checklist[]`: `id`, `label`, `tag` (display label), `priority` (`"critical"|"high"|"medium"|"low"`), `done`.
+
+### `scaling`
+- `statelessMatrix[]`: `{ component, classification, statefulness: "stateless"|"nearly-stateless"|"stateful", stateHeld, horizontalReady, blocker }`.
+- `stages[]`: Progressive stages (`E0`..`E3`) `{ stage, name?, target, changes }`.
+- `capacityTests[]`: `{ id, name, tool?, goal?, target?, threshold? }`.
+
+### `multicloud`
+- `scaleToZeroVerdict`: `{ headline, canScaleToZero[], cannotScaleToZero[], tip }`.
+- `providers[]`: `{ id, name, compute, scaleToZero, database (or datastore / postgres), queue (or messaging), monthlyEst, verdict }`. Any provider ID is valid (`aws`, `gcp`, `azure`, `hetzner`, `oci`, `fly`, `cloudflare`, `selfhosted`, etc.).
+
+### `iamAndNetwork`
+- `ilbVerdict`: `{ neededNow: boolean, summary, reasons[], whenNeeded[] }`.
+- `separationPrinciples[]`: `string[]`.
+- `serviceAccounts[]`: `{ name, workload, roles[], secrets[], mustNotHave }`.
+
+### `compliance` & `selfHosted` (Conditional via `notApplicable`)
+- **`compliance`**: Set `notApplicable: "<reason>"` for internal non-PII systems; otherwise populate `gdprScorecard[]` (with canonical `category: "dsar"|"erasure"|"retention"|"encryption"|"audit"|"residency"|"general"`), `reprocessingRisks[]`, `customerReadiness[]` (with optional explicit `badge` string), and `contractualChecklist[]`.
+- **`selfHosted`**: Set `notApplicable: "<reason>"` for 100% cloud-native serverless/K8s projects; otherwise populate `headline`, `summary`, `ingressOptions[]`, `addOnServices[]`, `bareMetalChecklist[]`, and `graduationTriggers[]`.
+
+### `decisionRationale[]`
+- `{ id, appliesTo[], decision, why[], hybridNuance?, tradeoffsAndCaveats[] }`.

@@ -1,0 +1,511 @@
+#!/usr/bin/env node
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  TOOL_DEFINITIONS,
+  diffEnvironments,
+  estimateCost,
+  exportMarkdown,
+  exportSingleEnvironment,
+  generateTickets,
+  getToolDefinitions,
+  loadSpec,
+  queryChecklist,
+  queryClouds,
+  queryCompliance,
+  queryFindings,
+  queryIam,
+  queryNodes,
+  queryScaling,
+  querySelfHosted,
+  searchSpec,
+  simulateCapacity,
+} from "../src/engine.mjs";
+import { buildResources, runMcpServer } from "../src/mcp-server.mjs";
+import { scanRepository } from "../src/scanner.mjs";
+import { renderStudioHtml } from "../src/ui-template.mjs";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+
+function resolveSpecPath(flags) {
+  if (flags.spec) return resolve(flags.spec);
+  if (process.env.INFRA_LENS_SPEC) return resolve(process.env.INFRA_LENS_SPEC);
+  const candidates = [
+    resolve(process.cwd(), "infra-spec.json"),
+    resolve(process.cwd(), "infra-lens/infra-spec.json"),
+  ];
+  const found = candidates.find((p) => existsSync(p));
+  if (found) return found;
+  throw new Error(
+    "No infra-spec.json found. Pass --spec <path/to/spec.json>, set INFRA_LENS_SPEC, or create ./infra-spec.json via `infra-lens scan <repoPath> --out infra-spec.json`.",
+  );
+}
+
+function parseBoolFlag(val, fallback) {
+  if (val === undefined) return fallback;
+  if (typeof val === "boolean") return val;
+  const s = String(val).trim().toLowerCase();
+  if (["false", "0", "no", "off"].includes(s)) return false;
+  if (["true", "1", "yes", "on"].includes(s)) return true;
+  return fallback;
+}
+
+function parseNumFlag(val) {
+  if (val === undefined || val === null || val === "") return undefined;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+function parseCliArgs(argv) {
+  const positionals = [];
+  const flags = {};
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i];
+    if (token.startsWith("--")) {
+      const raw = token.slice(2);
+      const eqIdx = raw.indexOf("=");
+      if (eqIdx !== -1) {
+        flags[raw.slice(0, eqIdx)] = raw.slice(eqIdx + 1);
+      } else {
+        const next = argv[i + 1];
+        if (!next || next.startsWith("--")) {
+          flags[raw] = true;
+        } else {
+          flags[raw] = next;
+          i++;
+        }
+      }
+    } else {
+      positionals.push(token);
+    }
+  }
+  return { command: positionals[0] || "help", rest: positionals.slice(1), flags };
+}
+
+function readJsonInput(flags) {
+  if (flags["input-json"]) {
+    return JSON.parse(String(flags["input-json"]));
+  }
+  if (flags.stdin) {
+    try {
+      const raw = readFileSync(0, "utf8").trim();
+      if (raw.startsWith("{")) return JSON.parse(raw);
+    } catch {
+      // ignore if stdin is unavailable or non-JSON
+    }
+  }
+  return {};
+}
+
+function toTsv(rows, columns) {
+  const header = columns.join("\t");
+  const body = rows.map((r) =>
+    columns
+      .map((c) => {
+        const val = r[c];
+        return String(Array.isArray(val) ? val.join(",") : val ?? "").replace(/[\t\r\n]+/g, " ");
+      })
+      .join("\t"),
+  );
+  return [header, ...body].join("\n");
+}
+
+function emit(data, flags, tsvConfig) {
+  if (flags.ndjson) {
+    const arr = Array.isArray(data)
+      ? data
+      : data.findings || data.nodes || data.hits || data.providers || data.items || [data];
+    for (const row of arr) process.stdout.write(JSON.stringify(row) + "\n");
+    return;
+  }
+  if (flags.tsv && tsvConfig) {
+    process.stdout.write(toTsv(tsvConfig.rows, tsvConfig.columns) + "\n");
+    return;
+  }
+  if (flags.json || !tsvConfig) {
+    process.stdout.write(JSON.stringify(data, null, 2) + "\n");
+    return;
+  }
+  process.stdout.write(toTsv(tsvConfig.rows, tsvConfig.columns) + "\n");
+}
+
+function printHelp() {
+  const lines = [
+    "infra-lens v2.0.0 — Build like MCP, consume like a UNIX CLI (grep / jq / Select-String)",
+    "",
+    "Usage: node bin/infra-lens.mjs <command> [options]",
+    "",
+    "Global options:",
+    "  --spec <path>       Path to infra-spec JSON (or set INFRA_LENS_SPEC / ./infra-spec.json)",
+    "  --input-json <json> Pass MCP-style JSON arguments directly (or use --stdin for piped JSON)",
+    "  --stdin             Read MCP-style JSON arguments from stdin pipe",
+    "  --json              Pretty JSON output",
+    "  --ndjson            One JSON object per line (ideal for grep / jq)",
+    "  --tsv               Tab-separated output (ideal for awk / cut / grep / Select-String)",
+    "",
+    "Commands (all accept both kebab-case CLI flags and exact camelCase MCP inputSchema keys):",
+    "  nodes               [--env <envKey>] [--status ok|warn|critical] [--repo <name>]",
+    "  findings            [--sev critical|high|medium|low] [--repo <name>] [--category <kw>] [--node <id>]",
+    "  capacity            [--tier <id>] [--maxInstances|--inst N] [--workerInstances N] [--apiPool|--api N] [--workerPool|--worker N] [--jobPool|--job N] [--rps N --avgDurationMs N] [--serviceCount N --replicasPerService N]",
+    "  cost                [--scenario <id>] [--tier <id>] [--sla true|false|--no-sla] [--apiInstances N] [--workerVcpu|--worker-vcpu N] [--activeHours|--sseHours|--sse-hours N] [--stagingMode off|zero|on] [--cdnFrontend|--no-gcs] [--wafEnabled]",
+    "  scale               Stateless vs stateful matrix, scaling stages, and capacity tests",
+    "  clouds              [--cloud <providerId>] Multi-cloud + scale-to-zero analysis",
+    "  iam                 ILB decision verdict, separation principles, and Service Accounts",
+    "  compliance          [--area all|gdpr|dsar|reprocessing|customers|contracts]",
+    "  checklist           [--status pending|done]",
+    "  search <query>      [--query <text>] Full-text grep-friendly search across the entire infra spec",
+    "  diff                --from|--fromEnv <envA> --to|--toEnv <envB> [--out <diff.json>]",
+    "  export-env          --env <envKey> [--out <env.json>]",
+    "  tickets             [--format json|jira-csv|linear-csv|md] [--sev ...] [--repo ...] [--from|--fromEnv <A> --to|--toEnv <B>] [--out <file>]",
+    "  self-hosted         Inspect self-hosted/bare-metal playbook & cloud graduation triggers",
+    "  scan [repoPath]     [--repoPath <dir>] [--name|--projectName <project>] [--org|--orgName <org>] [--out <spec.json>]",
+    "  build-ui            --spec <spec.json> [--out <studio.html>] Build 100% offline standalone Infra Studio HTML",
+    "  export-md           --spec <spec.json> [--out <report.md>] Export complete Markdown report",
+    "  materialize         --spec <spec.json> [--out <dir>] Materialize mcpfs-compatible resources/ & tools/ directory",
+    "  tools               List MCP tool schemas exposed by this binary",
+    "  mcp                 --spec <spec.json> Run as local stdio JSON-RPC 2.0 MCP server (compatible with openai/mcpfs)",
+  ];
+  process.stdout.write(lines.join("\n") + "\n");
+}
+
+function buildWrapperHeader(tool, commentPrefix) {
+  const props = tool.inputSchema?.properties || {};
+  const lines = [
+    `${commentPrefix} MCP Tool: ${tool.name}`,
+    `${commentPrefix} ${tool.description}`,
+  ];
+  const entries = Object.entries(props);
+  if (entries.length > 0) {
+    lines.push(`${commentPrefix} Options (CLI flags, --input-json '{...}', or --stdin with piped JSON):`);
+    for (const [k, v] of entries) {
+      const req = (tool.inputSchema?.required || []).includes(k) ? " [required]" : "";
+      const en = v.enum ? ` (${v.enum.join("|")})` : "";
+      lines.push(`${commentPrefix}   --${k} <${v.type || "string"}>${en}${req}${v.description ? ` — ${v.description}` : ""}`);
+    }
+  }
+  return lines.join("\n");
+}
+
+const { command, rest, flags } = parseCliArgs(process.argv.slice(2));
+const jsonIn = command !== "mcp" ? readJsonInput({ ...flags, command }) : {};
+const merged = { ...jsonIn, ...flags };
+
+try {
+  switch (command) {
+    case "help":
+    case "--help":
+    case "-h":
+      printHelp();
+      break;
+
+    case "tools": {
+      let defs = TOOL_DEFINITIONS;
+      try {
+        if (merged.spec || process.env.INFRA_LENS_SPEC) defs = getToolDefinitions(loadSpec(resolveSpecPath(merged)));
+      } catch {}
+      process.stdout.write(JSON.stringify(defs, null, 2) + "\n");
+      break;
+    }
+
+    case "mcp":
+      runMcpServer(resolveSpecPath(merged));
+      break;
+
+    case "nodes": {
+      const spec = loadSpec(resolveSpecPath(merged));
+      const res = queryNodes(spec, { env: merged.env, status: merged.status, repo: merged.repo });
+      emit(res, merged, { rows: res.nodes, columns: ["id", "status", "repo", "label", "sub", "badge", "notes"] });
+      break;
+    }
+
+    case "findings": {
+      const spec = loadSpec(resolveSpecPath(merged));
+      const res = queryFindings(spec, { sev: merged.sev, repo: merged.repo, category: merged.category || merged.cat, node: merged.node });
+      emit(res, merged, { rows: res.findings, columns: ["id", "sev", "repo", "category", "title", "file", "fix"] });
+      break;
+    }
+
+    case "capacity": {
+      const spec = loadSpec(resolveSpecPath(merged));
+      const res = simulateCapacity(spec, {
+        tier: merged.tier,
+        maxInstances: parseNumFlag(merged.maxInstances ?? merged.inst),
+        workerInstances: parseNumFlag(merged.workerInstances ?? merged["worker-instances"]),
+        apiPool: parseNumFlag(merged.apiPool ?? merged.api),
+        workerPool: parseNumFlag(merged.workerPool ?? merged.worker),
+        jobPool: parseNumFlag(merged.jobPool ?? merged.job),
+        listenConnectionsPerApi: parseNumFlag(merged.listenConnectionsPerApi),
+        rps: parseNumFlag(merged.rps),
+        avgDurationMs: parseNumFlag(merged.avgDurationMs ?? merged["avg-duration-ms"]),
+        burstFactor: parseNumFlag(merged.burstFactor ?? merged["burst-factor"]),
+        queueWorkers: parseNumFlag(merged.queueWorkers ?? merged["queue-workers"]),
+        serviceCount: parseNumFlag(merged.serviceCount ?? merged["service-count"]),
+        replicasPerService: parseNumFlag(merged.replicasPerService ?? merged["replicas-per-service"]),
+        cpuPerPod: parseNumFlag(merged.cpuPerPod ?? merged["cpu-per-pod"]),
+        surgePct: parseNumFlag(merged.surgePct ?? merged["surge-pct"]),
+        demand: parseNumFlag(merged.demand),
+        burstMultiplier: parseNumFlag(merged.burstMultiplier),
+      });
+      emit(res, { ...merged, json: !merged.ndjson });
+      break;
+    }
+
+    case "cost": {
+      const spec = loadSpec(resolveSpecPath(merged));
+      const costParams = {};
+      if (merged.scenario) costParams.scenario = merged.scenario;
+      if (merged.tier) costParams.tier = merged.tier;
+      if (merged["no-sla"]) costParams.sla = false;
+      else if (merged.sla !== undefined) costParams.sla = parseBoolFlag(merged.sla, true);
+      const pickNum = (...vals) => {
+        for (const v of vals) {
+          if (v !== undefined && v !== null && v !== "") return parseNumFlag(v);
+        }
+        return undefined;
+      };
+      const apiInstVal = pickNum(merged.apiInstances, merged["api-instances"], merged.inst);
+      if (apiInstVal !== undefined) costParams.apiInstances = apiInstVal;
+      const apiCpuVal = pickNum(merged.apiCpu, merged["api-cpu"]);
+      if (apiCpuVal !== undefined) costParams.apiCpu = apiCpuVal;
+      const workerInstVal = pickNum(merged.workerInstances, merged["worker-instances"]);
+      if (workerInstVal !== undefined) costParams.workerInstances = workerInstVal;
+      const workerVcpuVal = pickNum(merged.workerVcpu, merged["worker-vcpu"]);
+      if (workerVcpuVal !== undefined) costParams.workerVcpu = workerVcpuVal;
+      const activeHoursVal = pickNum(merged.activeHours, merged["active-hours"], merged.sseHours, merged["sse-hours"]);
+      if (activeHoursVal !== undefined) costParams.activeHours = activeHoursVal;
+      const storageGbVal = pickNum(merged.storageGb, merged["storage-gb"], merged.ssd);
+      if (storageGbVal !== undefined) costParams.storageGb = storageGbVal;
+      const unitCountVal = pickNum(merged.unitCount, merged["unit-count"], merged.orgs);
+      if (unitCountVal !== undefined) costParams.unitCount = unitCountVal;
+      if (merged.queueMode ?? merged["queue-mode"] ?? merged.valkey) costParams.queueMode = merged.queueMode ?? merged["queue-mode"] ?? merged.valkey;
+      if (merged.stagingMode ?? merged["staging-mode"]) costParams.stagingMode = merged.stagingMode ?? merged["staging-mode"];
+      else if (merged.staging !== undefined) costParams.staging = parseBoolFlag(merged.staging, false);
+      if (merged["no-gcs"] || merged["no-cdn"]) costParams.cdnFrontend = false;
+      else if (merged.cdnFrontend !== undefined) costParams.cdnFrontend = parseBoolFlag(merged.cdnFrontend, true);
+      else if (merged.gcsFrontend !== undefined) costParams.cdnFrontend = parseBoolFlag(merged.gcsFrontend, true);
+      if (merged.wafEnabled !== undefined || merged.waf !== undefined) costParams.wafEnabled = parseBoolFlag(merged.wafEnabled ?? merged.waf, false);
+      if (merged.observabilityEnabled !== undefined || merged.obs !== undefined) costParams.observabilityEnabled = parseBoolFlag(merged.observabilityEnabled ?? merged.obs, true);
+      // Forward arbitrary formula dimensions from JSON or flags
+      for (const dim of spec.costModel?.dimensions || []) {
+        if (merged[dim.id] !== undefined && costParams[dim.id] === undefined) {
+          costParams[dim.id] = dim.type === "slider" || dim.type === "number" ? parseNumFlag(merged[dim.id]) : dim.type === "toggle" ? parseBoolFlag(merged[dim.id], dim.default) : merged[dim.id];
+        }
+      }
+      const res = estimateCost(spec, costParams);
+      emit(res, { ...merged, json: !merged.ndjson });
+      break;
+    }
+
+    case "scale": {
+      const spec = loadSpec(resolveSpecPath(merged));
+      const res = queryScaling(spec);
+      emit(res, { ...merged, json: !merged.tsv && !merged.ndjson }, merged.tsv ? { rows: res.statelessMatrix, columns: ["component", "classification", "horizontalReady", "blocker"] } : null);
+      break;
+    }
+
+    case "clouds": {
+      const spec = loadSpec(resolveSpecPath(merged));
+      const res = queryClouds(spec, { cloud: merged.cloud });
+      emit(res, merged, { rows: res.providers, columns: ["id", "name", "monthlyEst", "scaleToZero", "verdict"] });
+      break;
+    }
+
+    case "iam": {
+      const spec = loadSpec(resolveSpecPath(merged));
+      const res = queryIam(spec);
+      emit(res, merged, { rows: res.serviceAccounts, columns: ["name", "workload", "roles", "secrets", "mustNotHave"] });
+      break;
+    }
+
+    case "compliance": {
+      const spec = loadSpec(resolveSpecPath(merged));
+      const res = queryCompliance(spec, { area: merged.area });
+      emit(res, { ...merged, json: !merged.ndjson });
+      break;
+    }
+
+    case "checklist": {
+      const spec = loadSpec(resolveSpecPath(merged));
+      const res = queryChecklist(spec, { status: merged.status });
+      emit(res, merged, { rows: res.items, columns: ["id", "tag", "done", "label"] });
+      break;
+    }
+
+    case "search": {
+      const spec = loadSpec(resolveSpecPath(merged));
+      const query = rest.join(" ") || merged.query || "";
+      const res = searchSpec(spec, query);
+      emit(res, merged, { rows: res.hits, columns: ["kind", "scope", "id", "status", "title", "detail"] });
+      break;
+    }
+
+    case "diff": {
+      const spec = loadSpec(resolveSpecPath(merged));
+      const res = diffEnvironments(spec, merged.from ?? merged.fromEnv, merged.to ?? merged.toEnv);
+      if (merged.out) {
+        const outPath = resolve(merged.out);
+        mkdirSync(dirname(outPath), { recursive: true });
+        writeFileSync(outPath, JSON.stringify(res, null, 2), "utf8");
+        process.stdout.write(`Exported env diff (${res.fromEnv.key} -> ${res.toEnv.key}) to ${outPath}\n`);
+      } else {
+        process.stdout.write(JSON.stringify(res, null, 2) + "\n");
+      }
+      break;
+    }
+
+    case "export-env": {
+      const spec = loadSpec(resolveSpecPath(merged));
+      const res = exportSingleEnvironment(spec, merged.env);
+      if (merged.out) {
+        const outPath = resolve(merged.out);
+        mkdirSync(dirname(outPath), { recursive: true });
+        writeFileSync(outPath, JSON.stringify(res, null, 2), "utf8");
+        process.stdout.write(`Exported single environment "${res.environmentKey}" to ${outPath}\n`);
+      } else {
+        process.stdout.write(JSON.stringify(res, null, 2) + "\n");
+      }
+      break;
+    }
+
+    case "tickets": {
+      const spec = loadSpec(resolveSpecPath(merged));
+      const fmt = merged.format || "json";
+      const res = generateTickets(spec, {
+        sev: merged.sev,
+        repo: merged.repo,
+        fromEnv: merged.from ?? merged.fromEnv,
+        toEnv: merged.to ?? merged.toEnv,
+        format: fmt,
+      });
+      const text = typeof res === "string" ? res : JSON.stringify(res, null, 2) + "\n";
+      if (merged.out) {
+        const outPath = resolve(merged.out);
+        mkdirSync(dirname(outPath), { recursive: true });
+        writeFileSync(outPath, text, "utf8");
+        process.stdout.write(`Exported tickets (${fmt}) to ${outPath}\n`);
+      } else {
+        process.stdout.write(text);
+      }
+      break;
+    }
+
+    case "self-hosted": {
+      const spec = loadSpec(resolveSpecPath(merged));
+      const res = querySelfHosted(spec);
+      emit(res, { ...merged, json: !merged.ndjson });
+      break;
+    }
+
+    case "scan": {
+      const target = merged.repoPath || rest[0] || ".";
+      const scanned = scanRepository(target, merged.projectName || merged.name, merged.orgName || merged.org);
+      if (merged.out) {
+        const outPath = resolve(merged.out);
+        mkdirSync(dirname(outPath), { recursive: true });
+        writeFileSync(outPath, JSON.stringify(scanned, null, 2), "utf8");
+        process.stdout.write(`Wrote scanned infra spec to ${outPath} (${scanned.findings.length} findings, ${scanned.environments.detected.nodes.length} nodes)\n`);
+      } else {
+        process.stdout.write(JSON.stringify(scanned, null, 2) + "\n");
+      }
+      break;
+    }
+
+    case "build-ui": {
+      const spec = loadSpec(resolveSpecPath(merged));
+      const html = renderStudioHtml(spec);
+      const outPath = resolve(merged.out || join(__dirname, "../dist", `${spec.project.id || "infra"}-studio.html`));
+      mkdirSync(dirname(outPath), { recursive: true });
+      writeFileSync(outPath, html, "utf8");
+      process.stdout.write(`Built standalone offline Infra Studio HTML at ${outPath}\n`);
+      break;
+    }
+
+    case "export-md": {
+      const spec = loadSpec(resolveSpecPath(merged));
+      const md = exportMarkdown(spec);
+      if (merged.out) {
+        const outPath = resolve(merged.out);
+        mkdirSync(dirname(outPath), { recursive: true });
+        writeFileSync(outPath, md, "utf8");
+        process.stdout.write(`Exported Markdown report to ${outPath}\n`);
+      } else {
+        process.stdout.write(md + "\n");
+      }
+      break;
+    }
+
+    case "materialize": {
+      const specPath = resolveSpecPath(merged);
+      const spec = loadSpec(specPath);
+      const outDir = resolve(merged.out || join(__dirname, "../.mcpfs"));
+      const resDir = join(outDir, "resources");
+      const toolsDir = join(outDir, "tools");
+      mkdirSync(resDir, { recursive: true });
+      mkdirSync(toolsDir, { recursive: true });
+
+      const resources = buildResources(spec);
+      for (const r of resources) {
+        writeFileSync(join(resDir, r.name), r.read(), "utf8");
+      }
+      const cliRel = relative(toolsDir, resolve(__dirname, "infra-lens.mjs")).replace(/\\/g, "/");
+      const specRel = relative(toolsDir, specPath).replace(/\\/g, "/");
+      const activeDefs = getToolDefinitions(spec);
+      const toolMap = {
+        infra_nodes: "nodes",
+        infra_findings: "findings",
+        infra_capacity: "capacity",
+        infra_cost: "cost",
+        infra_scale: "scale",
+        infra_clouds: "clouds",
+        infra_iam: "iam",
+        infra_compliance: "compliance",
+        infra_search: "search",
+        infra_diff: "diff",
+        infra_tickets: "tickets",
+        infra_self_hosted: "self-hosted",
+        infra_scan_repo: "scan",
+      };
+      for (const t of activeDefs) {
+        const sub = toolMap[t.name] || "help";
+        const specFlagSh = t.name === "infra_scan_repo" ? "" : ` --spec "$DIR/${specRel}"`;
+        const specFlagPs = t.name === "infra_scan_repo" ? "" : ` --spec "$PSScriptRoot/${specRel}"`;
+        const sh = `#!/usr/bin/env bash\n${buildWrapperHeader(t, "#")}\nDIR="$(cd "$(dirname "$0")" && pwd)"\nexec node "$DIR/${cliRel}" ${sub}${specFlagSh} "$@"\n`;
+        const ps1 = `${buildWrapperHeader(t, "#")}\nnode "$PSScriptRoot/${cliRel}" ${sub}${specFlagPs} @args\n`;
+        writeFileSync(join(toolsDir, `${t.name}.sh`), sh, "utf8");
+        writeFileSync(join(toolsDir, `${t.name}.ps1`), ps1, "utf8");
+      }
+      writeFileSync(
+        join(outDir, "index.json"),
+        JSON.stringify(
+          {
+            format: "mcpfs-compatible-vfs",
+            version: "2.0.0",
+            project: spec.project.name,
+            resources: resources.map(({ uri, name, mimeType, description }) => ({ uri, file: `resources/${name}`, mimeType, description })),
+            tools: activeDefs.map((t) => ({
+              name: t.name,
+              sh: `tools/${t.name}.sh`,
+              ps1: `tools/${t.name}.ps1`,
+              description: t.description,
+              inputSchema: t.inputSchema,
+            })),
+          },
+          null,
+          2,
+        ),
+        "utf8",
+      );
+      process.stdout.write(`Materialized mcpfs-compatible directory at ${outDir} (${resources.length} resources, ${activeDefs.length} tools)\n`);
+      break;
+    }
+
+    default:
+      process.stderr.write(`Unknown command: ${command}\n`);
+      printHelp();
+      process.exitCode = 1;
+  }
+} catch (err) {
+  process.stderr.write(`Error: ${err.message}\n`);
+  process.exitCode = 1;
+}

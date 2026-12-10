@@ -1,0 +1,10 @@
+# Private audited specs, generated builds & materialized VFS (never commit customer audit data)
+infra-lens/specs/
+infra-lens/dist/
+infra-lens/.mcpfs/
+
+# OS & Node artifacts
+node_modules/
+.DS_Store
+Thumbs.db
+*.log

@@ -1,0 +1,385 @@
+{
+  "schemaVersion": "2.0.0",
+  "locale": "en",
+  "project": {
+    "id": "acme-saas",
+    "name": "Acme SaaS",
+    "org": "Acme Labs",
+    "issuePrefix": "ACME",
+    "primaryAdr": "ADR 0004",
+    "tagline": "Synthetic B2B workflow automation platform demonstrating infra-lens v2.0",
+    "subtitle": "acme-api (demo) & acme-web (demo) — 2-environment comparison example",
+    "costSummary": "$95–155/mo",
+    "repos": [
+      { "name": "acme-api", "head": "demo-sha", "stack": "Node.js 22, Fastify, PostgreSQL 17, Redis/Valkey" },
+      { "name": "acme-web", "head": "demo-sha", "stack": "React 19, Vite, Nginx" }
+    ]
+  },
+  "defaultEnv": "staging",
+  "defaultNode": "api",
+  "capacityModel": {
+    "kind": "connection-pool",
+    "title": "Database Connection Pool Simulator",
+    "subtitle": "Peak connections during simultaneous rolling deploy",
+    "unit": "connections",
+    "rollingMultiplier": 2,
+    "adminReserve": 5,
+    "apiLabel": "API Service",
+    "workerLabel": "Worker Pool",
+    "jobLabel": "Migration Job",
+    "tiers": [
+      { "id": "small", "label": "db-small (max 50)", "maxCapacity": 50, "computeUsd": 24, "sla": "No SLA", "slaTier": "none", "ha": false },
+      { "id": "standard", "label": "db-standard (max 100)", "maxCapacity": 100, "computeUsd": 52, "sla": "Zonal SLA", "slaTier": "zonal", "ha": false },
+      { "id": "ha", "label": "db-ha Multi-AZ (max 200)", "maxCapacity": 200, "computeUsd": 148, "sla": "Regional HA", "slaTier": "regional", "ha": true }
+    ],
+    "current": { "tier": "small", "maxInstances": 2, "workerInstances": 1, "apiPool": 10, "workerPool": 10, "jobPool": 6, "listenConnectionsPerApi": 0 },
+    "recommended": { "tier": "standard", "maxInstances": 2, "workerInstances": 1, "apiPool": 5, "workerPool": 5, "jobPool": 2, "listenConnectionsPerApi": 0 }
+  },
+  "costModel": {
+    "cloudName": "Managed Cloud",
+    "subtitle": "Illustrative monthly USD pricing across Starter, Pilot SLA, and Growth HA tiers",
+    "activeBillingThresholdHours": 0,
+    "apiInstanceBillingMonthlyUsd": 38,
+    "workerHalfCpuMonthlyUsd": 12,
+    "workerOneCpuMonthlyUsd": 24,
+    "storageGbRateUsd": 0.17,
+    "storageHaGbRateUsd": 0.34,
+    "backupGbRateUsd": 0.06,
+    "queueMonthlyUsd": 20,
+    "queueHaMonthlyUsd": 72,
+    "edgeMonthlyUsd": 18,
+    "wafMonthlyUsd": 12,
+    "frontendCdnMonthlyUsd": 2,
+    "frontendContainerMonthlyUsd": 14,
+    "securityMonthlyUsd": 2,
+    "obsBaseMonthlyUsd": 5,
+    "obsPerUnitMonthlyUsd": 0.15,
+    "stagingZeroMonthlyUsd": 10,
+    "stagingEnvMonthlyUsd": 32,
+    "labels": {
+      "dbName": "Managed PostgreSQL 17",
+      "apiName": "API Containers",
+      "workerName": "Worker Containers",
+      "queueBaseName": "Managed Queue/Cache (Single Node)",
+      "queueHaName": "Managed Queue/Cache (HA Replica)",
+      "edgeName": "Unified External ALB",
+      "wafLabel": "Edge WAF",
+      "frontendCdnLabel": "Static CDN",
+      "frontendCdnName": "Frontend (Object Storage + CDN)",
+      "frontendContainerName": "Frontend (Nginx Container)",
+      "obsLabel": "OTel/Logs",
+      "obsName": "Observability (Logs + Traces)",
+      "securityName": "KMS + Secrets + Registry",
+      "stagingLabel": "Staging Environment",
+      "unitMetricLabel": "tenant"
+    },
+    "scenarios": [
+      { "id": "starter", "label": "Starter (No SLA)", "tier": "small", "apiInstances": 1, "workerInstances": 1, "storageGb": 15, "unitCount": 5, "queueMode": "base", "stagingMode": "off", "cdnFrontend": true, "wafEnabled": false, "observabilityEnabled": true },
+      { "id": "pilot", "label": "Pilot SLA (Recommended)", "tier": "standard", "apiInstances": 2, "workerInstances": 1, "storageGb": 30, "unitCount": 20, "queueMode": "base", "stagingMode": "zero", "cdnFrontend": true, "wafEnabled": true, "observabilityEnabled": true },
+      { "id": "growth", "label": "Growth HA (100 Tenants)", "tier": "ha", "apiInstances": 3, "workerInstances": 2, "storageGb": 80, "unitCount": 100, "queueMode": "ha", "stagingMode": "on", "cdnFrontend": true, "wafEnabled": true, "observabilityEnabled": true }
+    ]
+  },
+  "flowLabels": {
+    "all": "All",
+    "browser": "Web / API",
+    "outbound": "Async Workers"
+  },
+  "flowDescriptions": {
+    "all": "Complete system topology across edge, compute, and stateful data tiers.",
+    "browser": "End-user SPA requests routed through edge proxy/ALB to API and PostgreSQL.",
+    "outbound": "Background job processing through queue broker and worker pool."
+  },
+  "environments": {
+    "staging": {
+      "name": "Current Staging — Single VPS (Docker Compose)",
+      "shortName": "1. Current (VPS)",
+      "bannerTone": "warning",
+      "bannerText": "Single-host staging setup. Fixed DB pool of 10 overflows small DB tiers during rolling deploys and lacks WAF rate limiting and KMS.",
+      "viewBox": "0 0 1200 540",
+      "zones": [
+        { "x": 16, "y": 18, "w": 190, "h": 504, "label": "CLIENTS / EDGE" },
+        { "x": 236, "y": 18, "w": 636, "h": 504, "label": "VPS DOCKER NETWORK" },
+        { "x": 904, "y": 18, "w": 280, "h": 504, "label": "STATEFUL DATA" }
+      ],
+      "nodes": [
+        {
+          "id": "browser", "x": 28, "y": 110, "w": 164, "h": 88, "label": "Web SPA", "sub": "React 19 · Vite", "status": "ok", "repo": "acme-web",
+          "role": "Same-origin customer dashboard",
+          "tech": "React 19, Vite, same-origin /api fetch",
+          "scaling": "Client-side execution",
+          "files": ["acme-web/src/api/client.ts:1-20"],
+          "notes": "Uses same-origin cookies without CORS overhead."
+        },
+        {
+          "id": "proxy", "x": 266, "y": 106, "w": 178, "h": 96, "label": "Nginx Proxy", "sub": "nginx:1.27-alpine", "status": "warn", "repo": "acme-web", "badge": "No CSP / Rate Limit",
+          "role": "Static SPA server + reverse proxy to API",
+          "tech": "Nginx unprivileged container",
+          "scaling": "Single container on VPS",
+          "files": ["acme-web/deploy/nginx.conf:1-48"],
+          "notes": "Missing Content-Security-Policy and edge rate limiting."
+        },
+        {
+          "id": "api", "x": 620, "y": 106, "w": 196, "h": 96, "label": "API Server", "sub": "Node 22 · Fastify", "status": "critical", "repo": "acme-api", "badge": "Pool 10 · No KMS",
+          "role": "REST API + Auth + Webhook receiver",
+          "tech": "Node.js 22, Fastify, pg.Pool",
+          "scaling": "Pool hardcoded to 10; overflows 50-conn DB during rolling deploys.",
+          "files": ["acme-api/src/db/pool.ts:12-24"],
+          "notes": "Make DB_MAX_CONNECTIONS configurable and implement managed KMS."
+        },
+        {
+          "id": "worker", "x": 620, "y": 334, "w": 196, "h": 96, "label": "Async Worker", "sub": "Queue Consumer", "status": "warn", "repo": "acme-api", "badge": "Single Replica",
+          "role": "Executes asynchronous workflow jobs and webhooks",
+          "tech": "Node.js 22 background worker",
+          "scaling": "Single container SPOF on VPS",
+          "files": ["acme-api/src/worker.ts:1-42"],
+          "notes": "Add graceful SIGTERM drain and container memory limits."
+        },
+        {
+          "id": "db", "x": 934, "y": 106, "w": 216, "h": 96, "label": "PostgreSQL 17", "sub": "Local Docker Volume", "status": "warn", "repo": "acme-api", "badge": "No HA / Local Disk",
+          "role": "Primary transactional datastore",
+          "tech": "PostgreSQL 17 single node",
+          "scaling": "Single disk SPOF; needs off-site encrypted backups.",
+          "files": ["compose.yaml:18-32"],
+          "notes": "Enforce statement_timeout and 3-2-1 off-site backup drills."
+        },
+        {
+          "id": "queue", "x": 934, "y": 334, "w": 216, "h": 96, "label": "Valkey / Redis", "sub": "AOF · noeviction", "status": "warn", "repo": "acme-api", "badge": "Single Node",
+          "role": "Job queue and short-lived cache",
+          "tech": "Valkey 8 with appendonly yes",
+          "scaling": "Single node without replica",
+          "files": ["compose.yaml:34-46"],
+          "notes": "Verify maxmemory-policy noeviction for queue safety."
+        }
+      ],
+      "edges": [
+        { "from": "browser", "to": "proxy", "label": "HTTPS", "flows": ["browser"], "pts": [[192, 154], [266, 154]], "lx": 229, "ly": 134 },
+        { "from": "proxy", "to": "api", "label": "HTTP /api/*", "flows": ["browser"], "pts": [[444, 154], [620, 154]], "lx": 532, "ly": 134 },
+        { "from": "api", "to": "db", "label": "SQL Pool 10!", "flows": ["browser"], "tone": "critical", "dashed": true, "pts": [[816, 154], [934, 154]], "lx": 875, "ly": 134 },
+        { "from": "api", "to": "queue", "label": "Enqueue Jobs", "flows": ["outbound"], "pts": [[718, 202], [718, 268], [1042, 268], [1042, 334]], "lx": 880, "ly": 250 },
+        { "from": "worker", "to": "queue", "label": "Consume Queue", "flows": ["outbound"], "pts": [[816, 382], [934, 382]], "lx": 875, "ly": 362 },
+        { "from": "worker", "to": "db", "label": "Update State", "flows": ["outbound"], "pts": [[660, 334], [660, 294], [892, 294], [892, 182], [934, 182]], "lx": 776, "ly": 312 }
+      ]
+    },
+    "recommended": {
+      "name": "Recommended Production — Managed Cloud (Unified Edge)",
+      "shortName": "2. Recommended (Cloud)",
+      "bannerTone": "ok",
+      "bannerText": "Unified External ALB + WAF routes static SPA to Object Storage/CDN and /api/* directly to auto-scaled API containers with isolated IAM roles and managed SLA database.",
+      "viewBox": "0 0 1200 540",
+      "zones": [
+        { "x": 16, "y": 18, "w": 196, "h": 504, "label": "EDGE + WAF" },
+        { "x": 240, "y": 18, "w": 632, "h": 504, "label": "MANAGED COMPUTE (ISOLATED IAM)" },
+        { "x": 904, "y": 18, "w": 280, "h": 504, "label": "MANAGED DATA & KMS" }
+      ],
+      "nodes": [
+        {
+          "id": "browser", "x": 28, "y": 76, "w": 170, "h": 84, "label": "Web SPA", "sub": "https://app.acme.io", "status": "ok", "repo": "acme-web",
+          "role": "First-party same-origin SPA",
+          "tech": "React 19 served via CDN",
+          "scaling": "Infinite CDN edge scale",
+          "files": ["acme-web/src/api/client.ts:1-20"],
+          "notes": "Zero CORS preflights and strict CSP/HSTS headers."
+        },
+        {
+          "id": "alb", "x": 28, "y": 290, "w": 170, "h": 92, "label": "Unified Ext ALB", "sub": "URL Map + Edge WAF", "status": "ok", "repo": "cross", "badge": "Rate Limit + TLS",
+          "role": "Single TLS entrypoint routing /* to CDN and /api/* to API",
+          "tech": "Managed External ALB + Edge WAF",
+          "scaling": "Managed global edge",
+          "files": ["infra/terraform/edge.tf:1-60"],
+          "notes": "Eliminates intermediate Nginx hop and enforces 429 rate limits."
+        },
+        {
+          "id": "cdn", "x": 310, "y": 72, "w": 194, "h": 90, "label": "Object Storage CDN", "sub": "Static SPA Bundle", "status": "ok", "repo": "acme-web", "badge": "~$2/mo",
+          "role": "Static asset hosting behind Unified ALB",
+          "tech": "Object bucket + Cloud CDN",
+          "scaling": "Zero idle compute",
+          "files": ["infra/terraform/frontend.tf:1-40"],
+          "notes": "Immutable hashed assets with 1-year cache headers."
+        },
+        {
+          "id": "api", "x": 584, "y": 72, "w": 196, "h": 96, "label": "API Service", "sub": "2+ inst · Pool 5", "status": "ok", "repo": "acme-api", "badge": "acme-api-sa",
+          "role": "Stateless horizontal REST API",
+          "tech": "Managed container service + /ready probe",
+          "scaling": "Horizontal autoscaling with bounded DB pool (5).",
+          "files": ["acme-api/src/db/pool.ts:12-24"],
+          "notes": "Uses dedicated least-privilege identity and KMS."
+        },
+        {
+          "id": "worker", "x": 584, "y": 316, "w": 196, "h": 96, "label": "Worker Pool", "sub": "Pool 5 · Drain Safe", "status": "ok", "repo": "acme-api", "badge": "acme-worker-sa",
+          "role": "Async job processor",
+          "tech": "Managed worker pool + SIGTERM drain",
+          "scaling": "Scales independently from HTTP API",
+          "files": ["acme-api/src/worker.ts:1-42"],
+          "notes": "No access to user Auth/OAuth secrets."
+        },
+        {
+          "id": "db", "x": 934, "y": 72, "w": 216, "h": 96, "label": "Managed PG 17", "sub": "Private IP · SLA", "status": "ok", "repo": "acme-api", "badge": "32/100 conn",
+          "role": "Managed relational database with PITR",
+          "tech": "Managed PostgreSQL 17 with SLA",
+          "scaling": "Private VPC access + automated backups",
+          "files": ["infra/terraform/db.tf:1-55"],
+          "notes": "Comfortable headroom during rolling deploys."
+        },
+        {
+          "id": "queue", "x": 934, "y": 236, "w": 216, "h": 90, "label": "Managed Valkey", "sub": "Private VPC · AOF", "status": "ok", "repo": "acme-api", "badge": "noeviction",
+          "role": "Managed queue broker",
+          "tech": "Managed Valkey over private endpoint",
+          "scaling": "Upgradeable to Multi-AZ HA replica",
+          "files": ["infra/terraform/queue.tf:1-35"],
+          "notes": "Isolated from public internet."
+        },
+        {
+          "id": "kms", "x": 934, "y": 388, "w": 216, "h": 90, "label": "KMS + OTel", "sub": "Secrets + Traces", "status": "ok", "repo": "cross", "badge": "Least Privilege",
+          "role": "Envelope encryption, pinned secrets, and telemetry",
+          "tech": "Managed KMS + Secret Manager + OpenTelemetry",
+          "scaling": "Serverless managed services",
+          "files": ["infra/terraform/iam.tf:1-70"],
+          "notes": "Dedicated per-environment KMS keys."
+        }
+      ],
+      "edges": [
+        { "from": "browser", "to": "alb", "label": "HTTPS (same-origin)", "flows": ["browser"], "pts": [[113, 160], [113, 290]], "lx": 113, "ly": 225 },
+        { "from": "alb", "to": "cdn", "label": "/* (CDN)", "flows": ["browser"], "pts": [[198, 314], [268, 314], [268, 117], [310, 117]], "lx": 268, "ly": 220 },
+        { "from": "alb", "to": "api", "label": "/api/*", "flows": ["browser"], "tone": "ok", "pts": [[198, 344], [540, 344], [540, 134], [584, 134]], "lx": 410, "ly": 324 },
+        { "from": "api", "to": "db", "label": "SQL Pool 5", "flows": ["browser"], "tone": "ok", "pts": [[780, 120], [934, 120]], "lx": 857, "ly": 100 },
+        { "from": "api", "to": "queue", "label": "Enqueue", "flows": ["outbound"], "pts": [[780, 152], [856, 152], [856, 266], [934, 266]], "lx": 856, "ly": 208 },
+        { "from": "worker", "to": "queue", "label": "Consume", "flows": ["outbound"], "pts": [[780, 348], [856, 348], [856, 298], [934, 298]], "lx": 856, "ly": 324 },
+        { "from": "worker", "to": "kms", "label": "Decrypt + OTel", "flows": ["outbound"], "dashed": true, "pts": [[780, 384], [856, 384], [856, 433], [934, 433]], "lx": 856, "ly": 456 }
+      ]
+    }
+  },
+  "findings": [
+    {
+      "id": "F1", "sev": "critical", "repo": "acme-api", "category": "Database", "nodeIds": ["api", "db"],
+      "title": "Hardcoded DB pool (10) overflows small DB tier on rolling deploy",
+      "file": "acme-api/src/db/pool.ts:12-24",
+      "impact": "Peak connections reach 66 > 50 during rolling deployments, causing 503 outages.",
+      "fix": "Make DB_MAX_CONNECTIONS env-configurable (5 API / 5 Worker / 2 Job) and enforce statement_timeout."
+    },
+    {
+      "id": "F2", "sev": "high", "repo": "acme-web", "category": "Security", "nodeIds": ["proxy", "alb"],
+      "title": "Missing edge rate limiting and Content-Security-Policy header",
+      "file": "acme-web/deploy/nginx.conf:1-48",
+      "impact": "Public endpoints lack burst protection and browser XSS containment.",
+      "fix": "Enable edge WAF rate limiting (Cloudflare or Cloud WAF) and strict CSP + HSTS headers."
+    },
+    {
+      "id": "F3", "sev": "medium", "repo": "acme-api", "category": "Observability", "nodeIds": ["api", "worker", "kms"],
+      "title": "No OpenTelemetry tracing or /ready DB health probe",
+      "file": "acme-api/src/worker.ts:1-42",
+      "impact": "Slow incident triage and traffic routed to instances before DB connectivity is verified.",
+      "fix": "Add GET /ready checking PostgreSQL and enable OpenTelemetry tracing."
+    }
+  ],
+  "checklist": [
+    { "id": "CHK1", "label": "Make DB_MAX_CONNECTIONS configurable (5/5/2) with statement_timeout", "tag": "Critical", "priority": "critical", "done": false },
+    { "id": "CHK2", "label": "Enable edge WAF rate limiting + CSP/HSTS headers", "tag": "High", "priority": "high", "done": false },
+    { "id": "CHK3", "label": "Add GET /ready probe and OpenTelemetry instrumentation", "tag": "Medium", "priority": "medium", "done": false }
+  ],
+  "scaling": {
+    "statelessMatrix": [
+      { "component": "Web SPA (CDN)", "classification": "Stateless", "statefulness": "stateless", "stateHeld": "None on server", "horizontalReady": "Yes (infinite)", "blocker": "None" },
+      { "component": "API Service", "classification": "Stateless", "statefulness": "stateless", "stateHeld": "Sessions stored in DB/Redis", "horizontalReady": "Yes (2+ instances)", "blocker": "DB connection pool ceiling until PgBouncer/RDS Proxy is added." },
+      { "component": "PostgreSQL 17", "classification": "Stateful (Primary)", "statefulness": "stateful", "stateHeld": "Transactional data & audit logs", "horizontalReady": "Vertical + Read Replicas", "blocker": "Upgrade to Multi-AZ HA for paid SLA tiers." }
+    ],
+    "stages": [
+      { "stage": "E0", "name": "MVP Pilot", "target": "1–20 tenants", "changes": "Close F1–F3, add off-site backups, unify edge behind single ALB." },
+      { "stage": "E1", "name": "Horizontal API & Managed HA", "target": "20–100 tenants", "changes": "Enable Multi-AZ DB HA, managed connection pooling, and 2–4 API replicas." },
+      { "stage": "E2", "name": "Multi-Region / Enterprise", "target": "100+ tenants", "changes": "Read replicas, HA Valkey replica, regional data residency deployments." }
+    ],
+    "capacityTests": [
+      { "id": "CT-1", "name": "API Burst & WAF Cutoff", "tool": "k6", "goal": "Verify 429 rate-limit enforcement before DB pool saturation.", "threshold": "p99 < 150ms; 0 DB pool timeouts." },
+      { "id": "CT-2", "name": "Rolling Deploy Under Load", "tool": "CI deploy + k6", "goal": "Validate zero dropped requests and peak connections < 80%.", "threshold": "0 5xx responses during rollout." },
+      { "id": "CT-3", "name": "Queue Broker Failover & Backup Restore", "tool": "Chaos restart + restore drill", "goal": "Confirm zero job loss and verified backup RTO/RPO.", "threshold": "RTO < 15m; 100% job recovery." }
+    ]
+  },
+  "multicloud": {
+    "scaleToZeroVerdict": {
+      "headline": "Migrations, staging, and static CDN scale to zero; production API and DB stay warm.",
+      "canScaleToZero": ["Migration & maintenance jobs", "Staging environment off-hours", "Static SPA on Object Storage + CDN"],
+      "cannotScaleToZero": ["Primary transactional PostgreSQL", "Always-on queue consumers"],
+      "tip": "Avoid paying for always-on staging until active QA requires 24/7 uptime."
+    },
+    "providers": [
+      { "id": "gcp", "name": "Google Cloud (Cloud Run + Cloud SQL)", "compute": "Cloud Run + Worker Pool", "scaleToZero": "Jobs + Staging", "database": "Cloud SQL PG 17", "queue": "Memorystore Valkey", "monthlyEst": "$110–160/mo", "verdict": "Lowest ops overhead for small teams." },
+      { "id": "aws", "name": "AWS (ECS Fargate + RDS)", "compute": "ECS Fargate", "scaleToZero": "Jobs + Aurora v2", "database": "RDS PG 17 + RDS Proxy", "queue": "ElastiCache Valkey", "monthlyEst": "$130–200/mo", "verdict": "Strong enterprise ecosystem and RDS Proxy pooling." },
+      { "id": "selfhosted", "name": "VPS + Coolify + Cloudflare Tunnel", "compute": "Docker Compose on VPS", "scaleToZero": "Fixed monthly VPS", "database": "Self-hosted PG 17", "queue": "Self-hosted Valkey", "monthlyEst": "$15–35/mo", "verdict": "Great for early non-SLA staging; ops burden on team." }
+    ]
+  },
+  "iamAndNetwork": {
+    "ilbVerdict": {
+      "neededNow": false,
+      "summary": "No Internal Load Balancer needed while API and Worker communicate solely via private DB/queue.",
+      "reasons": ["Database and queue are accessed directly over private VPC endpoints."],
+      "whenNeeded": ["When extracting synchronous internal HTTP/gRPC microservices or a private admin plane."]
+    },
+    "separationPrinciples": [
+      "Separate cloud accounts/projects per environment (staging vs prod).",
+      "Keyless OIDC / Workload Identity Federation for CI/CD deployments."
+    ],
+    "serviceAccounts": [
+      { "name": "acme-api-sa", "workload": "API Containers", "roles": ["DB client", "KMS encrypt/decrypt", "Log/Trace writer"], "secrets": ["DATABASE_URL", "AUTH_SECRET"], "mustNotHave": "DB DDL permissions or IaC admin roles." },
+      { "name": "acme-worker-sa", "workload": "Worker Containers", "roles": ["DB client", "Queue consumer", "KMS decrypt-only"], "secrets": ["DATABASE_URL", "REDIS_URL"], "mustNotHave": "AUTH_SECRET, OAuth secrets, or KMS encrypt/rotate permissions." },
+      { "name": "acme-deploy-ci-sa", "workload": "CI/CD (OIDC)", "roles": ["Registry writer", "Scoped container deployer"], "secrets": ["None (ephemeral OIDC)"], "mustNotHave": "Read access to runtime secrets or customer data." }
+    ]
+  },
+  "compliance": {
+    "auditScopeLabel": "acme-api",
+    "gdprScorecard": [
+      { "area": "Multi-Tenant Isolation & KMS", "category": "encryption", "status": "ok", "codeEvidence": "Composite tenant_id FKs + KMS envelope encryption.", "gap": "Verify automated key rotation schedule." },
+      { "area": "DSAR Export & Right to Erasure", "category": "dsar", "status": "warn", "codeEvidence": "Manual export CLI only; no automated contact erasure endpoint.", "gap": "Implement self-service DSAR export and cascading erasure before EU launch." }
+    ],
+    "reprocessingRisks": [
+      "Scrub raw webhook payloads upon user erasure so replay tools never resurrect deleted PII."
+    ],
+    "customerReadiness": [
+      { "segment": "SMB Pilot Customers", "status": "ok", "badge": "Ready", "detail": "Ready after resolving F1–F3." },
+      { "segment": "EU GDPR / Enterprise SOC 2", "status": "warn", "badge": "Needs DSAR + HA", "detail": "Requires automated erasure, Multi-AZ HA, and immutable audit logs." }
+    ],
+    "contractualChecklist": [
+      { "item": "DPA & Subprocessor List", "why": "Clarifies Controller/Processor responsibilities and declares cloud providers." },
+      { "item": "Honest SLA Alignment", "why": "Never sign 99.9% SLA on non-HA single-node database tiers." }
+    ]
+  },
+  "selfHosted": {
+    "headline": "Self-Hosted VPS Hardening & Cloud Graduation Playbook",
+    "summary": "Harden initial VPS staging with zero open inbound ports and graduate smoothly to managed cloud once paid SLAs begin.",
+    "ingressOptions": [
+      { "name": "Cloudflare Tunnel (0 Open Ports)", "status": "ok", "portsOpen": "0 inbound ports", "pros": "Hides origin IP, free WAF/TLS, works behind CGNAT.", "caveats": "100s idle HTTP timeout; keep heartbeats < 30s." },
+      { "name": "Tailscale Mesh (Admin Only)", "status": "ok", "portsOpen": "0 public ports", "pros": "Private encrypted access for SSH and dashboards.", "caveats": "Internal team only." }
+    ],
+    "addOnServices": [
+      { "category": "Uptime & Off-Box Alerts", "tool": "Uptime Kuma + external ping monitor", "why": "Alerts on service or host outage.", "exposure": "Tailscale / Zero-Trust only" },
+      { "category": "Encrypted 3-2-1 Backups", "tool": "pg_dump + Restic to S3/R2", "why": "Protects against local disk failure.", "exposure": "Outbound HTTPS only" }
+    ],
+    "bareMetalChecklist": [
+      "Bind PostgreSQL and Valkey strictly to internal Docker networks (never 0.0.0.0).",
+      "Configure Docker log rotation (max-size 10m, max-file 3) and container memory limits."
+    ],
+    "graduationTriggers": [
+      { "phase": "Stage A — Hardened VPS ($15–35/mo)", "when": "Internal validation & early pilots", "action": "Cloudflare Tunnel + off-site backups + fixed DB pool." },
+      { "phase": "Stage B — Managed Cloud Unified Edge (~$125/mo)", "when": "First paid SLA customers", "action": "Migrate via ADR diff to Unified ALB + CDN + Managed PG with SLA." }
+    ]
+  },
+  "decisionRationale": [
+    {
+      "id": "DEC-EDGE-01",
+      "appliesTo": ["recommended", "staging->recommended"],
+      "decision": "Unify Frontend (Object Storage + CDN) and Backend behind a single External ALB",
+      "why": [
+        "Preserves same-origin cookies without CORS complexity or extra Nginx proxy hops.",
+        "Reduces frontend hosting cost to ~$2/mo while enforcing edge WAF rate limits before traffic hits PostgreSQL."
+      ],
+      "tradeoffsAndCaveats": [
+        "If hosting the frontend on an external platform (e.g. Vercel/Cloudflare Pages), keep split origins with explicit CORS."
+      ]
+    }
+  ],
+  "markdownSections": [
+    {
+      "id": "sec-exec",
+      "title": "1. Executive Summary",
+      "md": "**Acme SaaS** is a synthetic reference architecture demonstrating how `infra-lens` models multi-environment topologies, rolling-deploy connection-pool math, multi-cloud trade-offs, least-privilege IAM, and privacy/contractual readiness from one portable JSON spec."
+    }
+  ]
+}

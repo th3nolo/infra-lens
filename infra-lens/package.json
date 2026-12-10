@@ -1,0 +1,20 @@
+{
+  "name": "infra-lens",
+  "version": "2.0.0",
+  "description": "Project- and cloud-agnostic infrastructure studio: UNIX-friendly CLI (grep/jq/TSV/NDJSON), zero-dependency local stdio MCP server (openai/mcpfs compatible), polyglot repo scanner, and 100% offline standalone visual HTML Studio generator.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "infra-lens": "./bin/infra-lens.mjs"
+  },
+  "scripts": {
+    "help": "node bin/infra-lens.mjs help",
+    "tools": "node bin/infra-lens.mjs tools",
+    "example:ui": "node bin/infra-lens.mjs build-ui --spec examples/acme-saas.json --out dist/acme-saas-studio.html",
+    "example:md": "node bin/infra-lens.mjs export-md --spec examples/acme-saas.json --out dist/acme-saas-infra.md",
+    "example:mcp": "node bin/infra-lens.mjs mcp --spec examples/acme-saas.json"
+  }
+}
