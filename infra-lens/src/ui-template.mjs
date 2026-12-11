@@ -54,12 +54,15 @@ export function renderStudioHtml(spec) {
       --destructive: #ef4444;
       --code-foreground: #93c5fd;
       --svg-node-bg: #131926;
-      --svg-pill-bg: #0c111a;
-      --svg-zone-fill: rgba(255, 255, 255, 0.018);
+      --svg-node-top: #182133;
+      --svg-node-bot: #101622;
+      --svg-pill-bg: #0b1019;
+      --svg-zone-top: rgba(59, 130, 246, 0.035);
+      --svg-zone-bot: rgba(15, 23, 42, 0.015);
       --svg-zone-stroke: rgba(148, 163, 184, 0.22);
       --svg-title: #f8fafc;
       --svg-sub: #94a3b8;
-      --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.22);
+      --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 28px rgba(0, 0, 0, 0.28);
       --chart-1: #3b82f6;
       --chart-2: #06b6d4;
       --chart-3: #8b5cf6;
@@ -91,12 +94,15 @@ export function renderStudioHtml(spec) {
       --destructive: #dc2626;
       --code-foreground: #1d4ed8;
       --svg-node-bg: #ffffff;
+      --svg-node-top: #ffffff;
+      --svg-node-bot: #f8fafc;
       --svg-pill-bg: #ffffff;
-      --svg-zone-fill: rgba(15, 23, 42, 0.025);
-      --svg-zone-stroke: rgba(71, 85, 105, 0.28);
+      --svg-zone-top: rgba(37, 99, 235, 0.04);
+      --svg-zone-bot: rgba(15, 23, 42, 0.015);
+      --svg-zone-stroke: rgba(71, 85, 105, 0.26);
       --svg-title: #0f172a;
       --svg-sub: #475569;
-      --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.06), 0 6px 18px rgba(15, 23, 42, 0.05);
+      --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.06), 0 8px 20px rgba(15, 23, 42, 0.06);
     }
     *, *::before, *::after { box-sizing: border-box; }
     html, body {
@@ -177,8 +183,32 @@ export function renderStudioHtml(spec) {
       padding: 6px 10px; font-size: 12.5px; color: var(--foreground); outline: none;
     }
     .select:focus, .input:focus { border-color: var(--primary); }
-    input[type="range"] { width: 100%; accent-color: var(--primary); cursor: pointer; }
+    input[type="range"] {
+      -webkit-appearance: none; appearance: none; width: 100%; height: 6px;
+      border-radius: 999px; background: var(--muted); outline: none; cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none; width: 15px; height: 15px;
+      border-radius: 50%; background: var(--primary); border: 2px solid var(--card);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 35%, transparent);
+      transition: transform .12s ease, box-shadow .12s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.14);
+      box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 35%, transparent);
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 15px; height: 15px; border-radius: 50%; background: var(--primary);
+      border: 2px solid var(--card); cursor: pointer;
+    }
     input[type="checkbox"] { accent-color: var(--primary); cursor: pointer; width: 15px; height: 15px; }
+    .num { font-variant-numeric: tabular-nums; }
+    .toolbar-group {
+      display: inline-flex; align-items: center; padding: 3px; gap: 3px;
+      background: var(--sidebar); border: 1px solid var(--border); border-radius: 9px;
+    }
+    .toolbar-group .btn { border: none; background: transparent; padding: 5px 9px; }
+    .toolbar-group .btn:hover { background: var(--muted); }
 
     /* Badges & Status */
     .badge {
@@ -195,9 +225,14 @@ export function renderStudioHtml(spec) {
     .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
 
     /* KPI Strip */
-    .kpi { background: var(--sidebar); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; min-width: 115px; }
-    .kpi-label { font-size: 11px; color: var(--muted-foreground); text-transform: uppercase; letter-spacing: .04em; }
-    .kpi-val { font-size: 17px; font-weight: 800; margin-top: 2px; }
+    .kpi {
+      position: relative; overflow: hidden;
+      background: var(--sidebar); border: 1px solid var(--border); border-radius: 9px;
+      padding: 8px 13px; min-width: 108px;
+    }
+    .kpi::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--kpi-accent, var(--border)); opacity: 0.85; }
+    .kpi-label { font-size: 10.5px; color: var(--muted-foreground); text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
+    .kpi-val { font-size: 17px; font-weight: 800; margin-top: 2px; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 
     /* Banner */
     .banner { border-radius: 8px; padding: 10px 14px; font-size: 12.5px; border: 1px solid var(--border); }
@@ -209,10 +244,12 @@ export function renderStudioHtml(spec) {
     .canvas-wrap {
       position: relative;
       background-color: var(--content);
-      background-image: radial-gradient(color-mix(in srgb, var(--border) 85%, transparent) 1px, transparent 1px);
-      background-size: 20px 20px;
+      background-image:
+        radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--primary) 7%, transparent), transparent 65%),
+        radial-gradient(color-mix(in srgb, var(--border) 90%, transparent) 1px, transparent 1px);
+      background-size: 100% 100%, 20px 20px;
       border: 1px solid var(--border);
-      border-radius: 10px;
+      border-radius: 11px;
       overflow: hidden;
     }
     .canvas-viewport { width: 100%; overflow: auto; cursor: grab; }
@@ -220,6 +257,9 @@ export function renderStudioHtml(spec) {
     .canvas-svg { display: block; width: 100%; height: auto; transform-origin: 0 0; transition: transform .12s ease-out; }
     .node-group { cursor: pointer; transition: opacity 0.16s ease; }
     .node-group:hover .node-rect { stroke-width: 2.3px; }
+    .edge-group { transition: opacity 0.16s ease; }
+    .canvas-svg.has-hover .node-group:not(.is-hot) { opacity: 0.34; }
+    .canvas-svg.has-hover .edge-group:not(.is-hot) { opacity: 0.15 !important; }
     .edge-flow { stroke-dasharray: 6 5; animation: flowDash 1.4s linear infinite; }
     @keyframes flowDash { to { stroke-dashoffset: -22; } }
     .pulse-ring { animation: pulseRing 2.1s ease-out infinite; transform-box: fill-box; transform-origin: center; }
@@ -762,7 +802,11 @@ export function renderStudioHtml(spec) {
 
       const defs = [
         '<defs>',
-        '<filter id="sel-glow-' + uid + '" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#3b82f6" flood-opacity="0.32"/></filter>',
+        '<linearGradient id="node-grad-' + uid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--svg-node-top)"/><stop offset="100%" stop-color="var(--svg-node-bot)"/></linearGradient>',
+        '<linearGradient id="zone-grad-' + uid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--svg-zone-top)"/><stop offset="100%" stop-color="var(--svg-zone-bot)"/></linearGradient>',
+        '<filter id="node-shadow-' + uid + '" x="-12%" y="-12%" width="124%" height="132%"><feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#020617" flood-opacity="0.24"/></filter>',
+        '<filter id="sel-glow-' + uid + '" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="4" stdDeviation="7" flood-color="#3b82f6" flood-opacity="0.38"/></filter>',
+        '<filter id="pill-shadow-' + uid + '" x="-15%" y="-20%" width="130%" height="150%"><feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#020617" flood-opacity="0.32"/></filter>',
         '<marker id="arr-def-' + uid + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#64748b"/></marker>',
         '<marker id="arr-ok-' + uid + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#22c55e"/></marker>',
         '<marker id="arr-warn-' + uid + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#eab308"/></marker>',
@@ -771,17 +815,19 @@ export function renderStudioHtml(spec) {
         '</defs>',
       ].join("");
 
-      const zonesSvg = (env.zones || []).map((z) =>
-        '<g><rect x="' + z.x + '" y="' + z.y + '" width="' + z.w + '" height="' + z.h + '" rx="12" fill="var(--svg-zone-fill)" stroke="var(--svg-zone-stroke)" stroke-dasharray="4 4"/>' +
-        '<text x="' + (z.x + 12) + '" y="' + (z.y + 20) + '" fill="var(--svg-sub)" font-size="10.5" font-weight="700" letter-spacing="0.08em">' + esc(z.label) + '</text></g>'
-      ).join("");
+      const zonesSvg = (env.zones || []).map((z) => {
+        const zLblW = Math.min(z.w - 20, Math.max(76, (z.label || "").length * 6.8 + 18));
+        return '<g><rect x="' + z.x + '" y="' + z.y + '" width="' + z.w + '" height="' + z.h + '" rx="14" fill="url(#zone-grad-' + uid + ')" stroke="var(--svg-zone-stroke)" stroke-dasharray="4 4"/>' +
+          '<rect x="' + (z.x + 10) + '" y="' + (z.y + 8) + '" width="' + zLblW + '" height="19" rx="6" fill="var(--svg-pill-bg)" stroke="var(--svg-zone-stroke)" stroke-width="0.8"/>' +
+          '<text x="' + (z.x + 19) + '" y="' + (z.y + 20.5) + '" fill="var(--svg-sub)" font-size="9.5" font-weight="700" letter-spacing="0.08em">' + esc(z.label) + '</text></g>';
+      }).join("");
 
       const edgesSvg = edges.map((e) => {
         const a = nodeMap.get(e.from);
         const b = nodeMap.get(e.to);
         if (!a || !b) return "";
         const matchFlow = activeFlow === "all" || (e.flows || []).includes(activeFlow);
-        const opacity = matchFlow ? 0.95 : 0.14;
+        const opacity = matchFlow ? 0.96 : 0.14;
         const tone = e.tone || "default";
         const stroke = (tone === "critical" || tone === "error") ? "#ef4444" : tone === "warn" ? "#eab308" : tone === "ok" ? "#22c55e" : tone === "primary" ? "#3b82f6" : "#64748b";
         const marker = (tone === "critical" || tone === "error") ? "arr-crit" : tone === "warn" ? "arr-warn" : tone === "ok" ? "arr-ok" : tone === "primary" ? "arr-pri" : "arr-def";
@@ -803,14 +849,16 @@ export function renderStudioHtml(spec) {
         }
 
         const showLabel = e.label && (opts.labelMode !== "compact" || matchFlow && activeFlow !== "all" || tone !== "default");
-        const pillW = e.label ? Math.max(66, e.label.length * 6.5 + 16) : 0;
+        const pillW = e.label ? Math.max(66, e.label.length * 6.5 + 18) : 0;
         const labelSvg = showLabel
-          ? '<g opacity="' + opacity + '"><rect x="' + (lx - pillW / 2) + '" y="' + (ly - 10) + '" width="' + pillW + '" height="20" rx="6" fill="var(--svg-pill-bg)" stroke="' + stroke + '" stroke-opacity="0.58" stroke-width="1"/>' +
-            '<text x="' + lx + '" y="' + (ly + 3.5) + '" text-anchor="middle" fill="var(--svg-title)" font-size="10.5" font-weight="600">' + esc(e.label) + '</text></g>'
+          ? '<g filter="url(#pill-shadow-' + uid + ')"><rect x="' + (lx - pillW / 2) + '" y="' + (ly - 10.5) + '" width="' + pillW + '" height="21" rx="6.5" fill="var(--svg-pill-bg)" stroke="' + stroke + '" stroke-opacity="0.62" stroke-width="1"/>' +
+            '<text x="' + lx + '" y="' + (ly + 3.5) + '" text-anchor="middle" fill="var(--svg-title)" font-size="10.2" font-weight="600">' + esc(e.label) + '</text></g>'
           : "";
 
-        return '<g opacity="' + opacity + '"><path d="' + pathD + '" fill="none" stroke="' + stroke + '" stroke-width="' + (matchFlow && activeFlow !== "all" ? 2.2 : 1.7) + '" ' +
-          (e.dashed ? 'class="edge-flow"' : '') + ' marker-end="url(#' + marker + '-' + uid + ')" stroke-linejoin="round" stroke-linecap="round"/></g>' + labelSvg;
+        return '<g class="edge-group" data-from="' + esc(e.from) + '" data-to="' + esc(e.to) + '" opacity="' + opacity + '">' +
+          '<path d="' + pathD + '" fill="none" stroke="' + stroke + '" stroke-width="' + (matchFlow && activeFlow !== "all" ? 2.2 : 1.75) + '" ' +
+          (e.dashed ? 'class="edge-flow"' : '') + ' marker-end="url(#' + marker + '-' + uid + ')" stroke-linejoin="round" stroke-linecap="round"/>' +
+          labelSvg + '</g>';
       }).join("");
 
       const nodesSvg = nodes.map((n) => {
@@ -818,28 +866,33 @@ export function renderStudioHtml(spec) {
         const c = statusColor(n.status);
         const dt = diffTags[n.id];
         const diffBadge = dt
-          ? '<g><rect x="' + (n.x + n.w - 62) + '" y="' + (n.y - 10) + '" width="60" height="17" rx="4" fill="' +
-            (dt === "NEW" ? "#166534" : dt === "REMOVED" ? "#991b1b" : "#1d4ed8") + '"/>' +
-            '<text x="' + (n.x + n.w - 32) + '" y="' + (n.y + 1.5) + '" text-anchor="middle" fill="#fff" font-size="9.5" font-weight="700">' + dt + '</text></g>'
+          ? '<g><rect x="' + (n.x + n.w - 64) + '" y="' + (n.y - 10) + '" width="62" height="18" rx="5" fill="' +
+            (dt === "NEW" ? "#15803d" : dt === "REMOVED" ? "#b91c1c" : "#1d4ed8") + '"/>' +
+            '<text x="' + (n.x + n.w - 33) + '" y="' + (n.y + 2) + '" text-anchor="middle" fill="#fff" font-size="9.5" font-weight="700" letter-spacing="0.04em">' + dt + '</text></g>'
           : "";
 
         const badgeSvg = n.badge
-          ? '<rect x="' + (n.x + 12) + '" y="' + (n.y + n.h - 26) + '" width="' + Math.min(n.w - 24, Math.max(72, n.badge.length * 6.5 + 14)) + '" height="18" rx="5" fill="color-mix(in srgb, ' + c + ' 10%, transparent)" stroke="' + c + '" stroke-opacity="0.45"/>' +
-            '<text x="' + (n.x + 19) + '" y="' + (n.y + n.h - 13.5) + '" fill="' + c + '" font-size="10" font-weight="600">' + esc(n.badge) + '</text>'
+          ? '<rect x="' + (n.x + 12) + '" y="' + (n.y + n.h - 26) + '" width="' + Math.min(n.w - 24, Math.max(72, n.badge.length * 6.4 + 16)) + '" height="18" rx="5" fill="color-mix(in srgb, ' + c + ' 12%, transparent)" stroke="' + c + '" stroke-opacity="0.45"/>' +
+            '<text x="' + (n.x + 19) + '" y="' + (n.y + n.h - 13.5) + '" fill="' + c + '" font-size="9.8" font-weight="600">' + esc(n.badge) + '</text>'
           : "";
 
         const pulseSvg = n.status === "critical"
-          ? '<circle class="pulse-ring" cx="' + (n.x + n.w - 14) + '" cy="' + (n.y + 16) + '" r="4" fill="none" stroke="' + c + '" stroke-width="1.5"/>'
+          ? '<circle class="pulse-ring" cx="' + (n.x + n.w - 14) + '" cy="' + (n.y + 18) + '" r="4" fill="none" stroke="' + c + '" stroke-width="1.5"/>'
           : "";
 
-        return '<g class="node-group" data-node="' + esc(n.id) + '" data-env="' + esc(envKey) + '"' + (isSel ? ' filter="url(#sel-glow-' + uid + ')"' : '') + '>' +
-          '<rect class="node-rect" x="' + n.x + '" y="' + n.y + '" width="' + n.w + '" height="' + n.h + '" rx="10" fill="var(--svg-node-bg)" stroke="' + (isSel ? "var(--primary)" : c) + '" stroke-width="' + (isSel ? 2.4 : 1.4) + '" stroke-opacity="' + (isSel ? 1 : 0.72) + '"/>' +
-          '<rect x="' + n.x + '" y="' + (n.y + 7) + '" width="3.5" height="' + (n.h - 14) + '" rx="2" fill="' + c + '"/>' +
+        const cardFilter = isSel ? ' filter="url(#sel-glow-' + uid + ')"' : ' filter="url(#node-shadow-' + uid + ')"';
+        const cardDash = dt === "REMOVED" ? ' stroke-dasharray="5 3"' : '';
+        const cardOpacity = dt === "REMOVED" ? ' opacity="0.72"' : '';
+
+        return '<g class="node-group" data-node="' + esc(n.id) + '" data-env="' + esc(envKey) + '"' + cardFilter + cardOpacity + '>' +
+          '<rect class="node-rect" x="' + n.x + '" y="' + n.y + '" width="' + n.w + '" height="' + n.h + '" rx="11" fill="url(#node-grad-' + uid + ')" stroke="' + (isSel ? "var(--primary)" : c) + '" stroke-width="' + (isSel ? 2.4 : 1.35) + '" stroke-opacity="' + (isSel ? 1 : 0.72) + '"' + cardDash + '/>' +
+          '<rect x="' + n.x + '" y="' + (n.y + 8) + '" width="3.5" height="' + (n.h - 16) + '" rx="2" fill="' + c + '"/>' +
+          '<rect x="' + (n.x + 11) + '" y="' + (n.y + 10) + '" width="22" height="22" rx="6" fill="color-mix(in srgb, ' + c + ' 13%, transparent)" stroke="' + c + '" stroke-opacity="0.32" stroke-width="0.9"/>' +
+          nodeCategoryIcon(n, n.x + 15, n.y + 14, c) +
           pulseSvg +
-          '<circle cx="' + (n.x + n.w - 14) + '" cy="' + (n.y + 16) + '" r="4" fill="' + c + '"/>' +
-          nodeCategoryIcon(n, n.x + 12, n.y + 12, c) +
-          '<text x="' + (n.x + 30) + '" y="' + (n.y + 24) + '" fill="var(--svg-title)" font-size="12" font-weight="700">' + esc(n.label) + '</text>' +
-          '<text x="' + (n.x + 13) + '" y="' + (n.y + 42) + '" fill="var(--svg-sub)" font-size="10.5">' + esc(n.sub || "") + '</text>' +
+          '<circle cx="' + (n.x + n.w - 14) + '" cy="' + (n.y + 18) + '" r="4" fill="' + c + '"/>' +
+          '<text x="' + (n.x + 39) + '" y="' + (n.y + 24.5) + '" fill="var(--svg-title)" font-size="12" font-weight="700" letter-spacing="-0.01em">' + esc(n.label) + '</text>' +
+          '<text x="' + (n.x + 13) + '" y="' + (n.y + 46) + '" fill="var(--svg-sub)" font-size="10.4">' + esc(n.sub || "") + '</text>' +
           badgeSvg + diffBadge + '</g>';
       }).join("");
 
@@ -848,6 +901,8 @@ export function renderStudioHtml(spec) {
     }
 
     function loadTheme() {
+      const ht = _hp.get("theme");
+      if (ht === "light" || ht === "dark") return ht;
       try { return localStorage.getItem("infra-lens-theme") === "light" ? "light" : "dark"; } catch { return "dark"; }
     }
     function applyTheme(t) {
@@ -866,26 +921,24 @@ export function renderStudioHtml(spec) {
       return '<header class="card col" style="gap:10px;">' +
         '<div class="row-between">' +
           '<div class="row" style="gap:12px;">' +
-            '<div style="width:38px;height:38px;border-radius:10px;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg, color-mix(in srgb,var(--primary) 26%,transparent), color-mix(in srgb,var(--chart-2) 16%,transparent));border:1px solid color-mix(in srgb,var(--primary) 45%,transparent);box-shadow:0 0 18px color-mix(in srgb,var(--primary) 18%,transparent);">' +
-              '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2"><rect x="2" y="3" width="8" height="7" rx="1.5"/><rect x="14" y="3" width="8" height="7" rx="1.5"/><rect x="8" y="14" width="8" height="7" rx="1.5"/><path d="M6 10v2a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-2"/><path d="M12 12v2"/></svg>' +
+            '<div style="width:40px;height:40px;border-radius:11px;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg, color-mix(in srgb,var(--primary) 26%,transparent), color-mix(in srgb,var(--chart-2) 18%,transparent));border:1px solid color-mix(in srgb,var(--primary) 48%,transparent);box-shadow:0 0 22px color-mix(in srgb,var(--primary) 22%,transparent);">' +
+              '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2"><rect x="2" y="3" width="8" height="7" rx="1.5"/><rect x="14" y="3" width="8" height="7" rx="1.5"/><rect x="8" y="14" width="8" height="7" rx="1.5"/><path d="M6 10v2a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-2"/><path d="M12 12v2"/></svg>' +
             '</div>' +
             '<div>' +
-              '<div class="row" style="gap:8px;"><span class="lg">' + esc(SPEC.project?.name || "Project") + '</span><span class="badge badge-primary">' + T.studioTag + '</span>' +
+              '<div class="row" style="gap:8px;"><span class="lg" style="letter-spacing:-0.02em;">' + esc(SPEC.project?.name || "Project") + '</span><span class="badge badge-primary">' + T.studioTag + '</span>' +
               (SPEC.project?.org ? '<span class="xs muted">' + esc(SPEC.project.org) + '</span>' : '') + '</div>' +
               '<div class="xs muted">' + esc(SPEC.project?.subtitle || SPEC.project?.tagline || "") + '</div>' +
             '</div>' +
           '</div>' +
           '<div class="row" style="gap:8px;">' +
-            '<div class="kpi"><div class="kpi-label">' + T.kpiCritical + '</div><div class="kpi-val" style="color:var(--error);">' + fSummary.critical + '</div></div>' +
-            '<div class="kpi"><div class="kpi-label">' + T.kpiHigh + '</div><div class="kpi-val" style="color:var(--warning);">' + fSummary.high + '</div></div>' +
-            '<div class="kpi"><div class="kpi-label">' + T.kpiNodes + '</div><div class="kpi-val">' + (activeEnv.nodes || []).length + '</div></div>' +
-            '<div class="kpi"><div class="kpi-label">' + T.kpiCost + '</div><div class="kpi-val" style="color:var(--chart-2);">' + esc(costDisplay) + '</div></div>' +
-            '<div class="col" style="gap:4px;">' +
-              '<div class="row" style="gap:4px;">' +
-                '<button class="btn btn-sm" data-action="toggle-theme" title="Toggle theme (T)">' + (currentTheme === "dark" ? "Light" : "Dark") + '</button>' +
-                '<button class="btn btn-sm" data-action="import-spec">' + (LOCALE === "es" ? "Importar JSON" : "Import JSON") + '</button>' +
-              '</div>' +
-              '<button class="btn btn-sm" data-action="export-spec">' + (LOCALE === "es" ? "Exportar Spec" : "Export Spec") + '</button>' +
+            '<div class="kpi" style="--kpi-accent:var(--error);"><div class="kpi-label">' + T.kpiCritical + '</div><div class="kpi-val" style="color:var(--error);">' + fSummary.critical + '</div></div>' +
+            '<div class="kpi" style="--kpi-accent:var(--warning);"><div class="kpi-label">' + T.kpiHigh + '</div><div class="kpi-val" style="color:var(--warning);">' + fSummary.high + '</div></div>' +
+            '<div class="kpi" style="--kpi-accent:var(--primary);"><div class="kpi-label">' + T.kpiNodes + '</div><div class="kpi-val">' + (activeEnv.nodes || []).length + '</div></div>' +
+            '<div class="kpi" style="--kpi-accent:var(--chart-2);"><div class="kpi-label">' + T.kpiCost + '</div><div class="kpi-val" style="color:var(--chart-2);">' + esc(costDisplay) + '</div></div>' +
+            '<div class="toolbar-group">' +
+              '<button class="btn btn-sm" data-action="toggle-theme" title="Toggle theme (T)">' + (currentTheme === "dark" ? "☀ Light" : "☾ Dark") + '</button>' +
+              '<button class="btn btn-sm" data-action="import-spec">' + (LOCALE === "es" ? "Importar" : "Import") + '</button>' +
+              '<button class="btn btn-sm" data-action="export-spec">' + (LOCALE === "es" ? "Exportar" : "Export") + '</button>' +
               '<input type="file" id="spec-file-input" accept=".json,application/json" class="hidden" />' +
             '</div>' +
           '</div>' +
@@ -896,7 +949,7 @@ export function renderStudioHtml(spec) {
               '<button class="tab-btn' + (state.tab === k ? " active" : "") + '" data-tab="' + k + '">' + esc(lbl) + '</button>'
             ).join("") +
           '</nav>' +
-          '<span class="xs muted" style="display:flex;align-items:center;gap:5px;"><span class="kbd">1-6</span><span class="kbd">T</span><span class="kbd">+/-</span></span>' +
+          '<span class="xs muted" style="display:flex;align-items:center;gap:5px;"><span class="kbd">1-6</span><span class="kbd">T</span><span class="kbd">+/-</span><span class="kbd">/</span></span>' +
         '</div>' +
       '</header>';
     }
@@ -1052,10 +1105,30 @@ export function renderStudioHtml(spec) {
     function renderCapResultInner(res) {
       const statusBadge = res.status === "OVERFLOW" ? "badge-critical" : res.status === "TIGHT" ? "badge-warn" : "badge-ok";
       const barColor = res.status === "OVERFLOW" ? "var(--error)" : res.status === "TIGHT" ? "var(--warning)" : "var(--success)";
+      let segHtml = '<div class="bar-fill" style="width:' + Math.min(100, res.utilizationPct) + '%;background:' + barColor + ';"></div>';
+      let legendHtml = "";
+      if (res.kind === "connection-pool" && res.breakdown) {
+        const denom = Math.max(res.maxCapacity, res.totalPeak, 1);
+        const segs = [
+          { lbl: "API ×2", val: res.breakdown.apiRollingConnections || 0, color: "var(--chart-1)" },
+          { lbl: "Worker ×2", val: res.breakdown.workerRollingConnections || 0, color: "var(--chart-3)" },
+          { lbl: "Job", val: res.breakdown.jobConnections || 0, color: "var(--chart-2)" },
+        ].filter((s) => s.val > 0);
+        segHtml = segs.map((s) => '<div class="bar-fill" style="width:' + ((s.val / denom) * 100).toFixed(1) + '%;background:' + (res.status === "OVERFLOW" ? "var(--error)" : s.color) + ';" title="' + s.lbl + ': ' + s.val + '"></div>').join("");
+        legendHtml = '<div class="row xs muted num" style="gap:12px;">' +
+          segs.map((s) => '<span class="row" style="gap:5px;"><span class="dot" style="background:' + s.color + ';"></span>' + s.lbl + ': <strong style="color:var(--foreground);">' + s.val + '</strong></span>').join("") +
+          '<span class="row" style="gap:5px;">' + (LOCALE === "es" ? "Margen:" : "Headroom:") + ' <strong style="color:' + (res.breakdown.adminHeadroom < 0 ? "var(--error)" : "var(--success)") + ';">' + res.breakdown.adminHeadroom + '</strong></span>' +
+        '</div>';
+      }
       return '<div class="row-between"><span class="semibold sm">' + T.capPeak + '</span>' +
-        '<span class="badge ' + statusBadge + '">' + res.totalPeak + ' / ' + res.maxCapacity + ' ' + esc(CM.unit) + ' (' + res.utilizationPct + '%)</span></div>' +
-        '<div class="bar-track"><div class="bar-fill" style="width:' + Math.min(100, res.utilizationPct) + '%;background:' + barColor + ';"></div></div>' +
+        '<span class="badge num ' + statusBadge + '">' + res.totalPeak + ' / ' + res.maxCapacity + ' ' + esc(CM.unit) + ' (' + res.utilizationPct + '%)</span></div>' +
+        '<div class="bar-track" style="gap:2px;">' + segHtml + '</div>' +
+        legendHtml +
         '<div class="xs">' + esc(res.verdict) + '</div>';
+    }
+
+    function poolSuffix(lbl) {
+      return /\bpool\b/i.test(String(lbl || "")) ? String(lbl) : String(lbl || "") + " Pool";
     }
 
     function renderCapacitySimulatorCard() {
@@ -1086,9 +1159,9 @@ export function renderStudioHtml(spec) {
         sliders =
           sliderRow("cap-inst", CM.apiLabel + (es ? " Instancias" : " Instances"), res.inputs.maxInstances, 1, 12, 1, "inst") +
           sliderRow("cap-winst", CM.workerLabel + (es ? " Instancias" : " Instances"), res.inputs.workerInstances, 0, 12, 1, "inst") +
-          sliderRow("cap-api", CM.apiLabel + " Pool" + (CM.listenLabel ? " (" + CM.listenLabel + ")" : ""), res.inputs.apiPool, 1, 30, 1, "conn") +
-          sliderRow("cap-worker", CM.workerLabel + " Pool", res.inputs.workerPool, 1, 30, 1, "conn") +
-          sliderRow("cap-job", CM.jobLabel + " Pool", res.inputs.jobPool, 0, 20, 1, "conn");
+          sliderRow("cap-api", poolSuffix(CM.apiLabel) + (CM.listenLabel ? " (" + CM.listenLabel + ")" : ""), res.inputs.apiPool, 1, 30, 1, "conn") +
+          sliderRow("cap-worker", poolSuffix(CM.workerLabel), res.inputs.workerPool, 1, 30, 1, "conn") +
+          sliderRow("cap-job", poolSuffix(CM.jobLabel), res.inputs.jobPool, 0, 20, 1, "conn");
       }
 
       return '<div class="card col">' +
@@ -1113,20 +1186,23 @@ export function renderStudioHtml(spec) {
     }
 
     function renderCostResultInner(res) {
+      const total = Math.max(1, res.totalMonthlyUsd);
       const maxLine = Math.max(1, ...res.lineItems.map((l) => l.monthlyUsd));
       const slaBadgeText = res.slaTier === "regional" ? CORE_I18N[LOCALE].slaRegional : res.slaTier === "zonal" ? CORE_I18N[LOCALE].slaZonal : CORE_I18N[LOCALE].slaNone;
       const slaBadgeCls = res.slaTier === "regional" ? "badge-ok" : res.slaTier === "zonal" ? "badge-primary" : "badge-warn";
       return '<div class="grid-3">' +
-        '<div class="subcard"><div class="xs muted">' + T.costPerUnit(res.unitMetricLabel) + '</div><div class="bold">$' + res.unitCostUsd + '</div></div>' +
+        '<div class="subcard"><div class="xs muted">' + T.costPerUnit(res.unitMetricLabel) + '</div><div class="bold num">$' + res.unitCostUsd + '</div></div>' +
         '<div class="subcard"><div class="xs muted">' + T.costBilling + '</div><div class="bold sm">' + esc(res.billingModeApi) + '</div></div>' +
         '<div class="subcard"><div class="xs muted">' + T.costSla + '</div><div><span class="badge ' + slaBadgeCls + '">' + esc(slaBadgeText) + '</span></div></div>' +
       '</div>' +
-      '<div class="col" style="gap:7px;">' + res.lineItems.map((l) =>
-        '<div class="col" style="gap:3px;">' +
-          '<div class="row-between xs"><span>' + esc(l.component) + '</span><span class="mono bold">$' + l.monthlyUsd + '</span></div>' +
-          '<div class="bar-track" style="height:6px;"><div class="bar-fill" style="width:' + Math.max(3, Math.round((l.monthlyUsd / maxLine) * 100)) + '%;background:' + esc(l.color || "var(--chart-1)") + ';"></div></div>' +
-        '</div>'
-      ).join("") + '</div>';
+      '<div class="col" style="gap:8px;">' + res.lineItems.map((l) => {
+        const pct = Math.round((l.monthlyUsd / total) * 100);
+        const col = esc(l.color || "var(--chart-1)");
+        return '<div class="col" style="gap:3px;">' +
+          '<div class="row-between xs"><span>' + esc(l.component) + '</span><span class="mono num"><span class="muted" style="margin-right:8px;">' + pct + '%</span><strong style="color:var(--foreground);">$' + l.monthlyUsd + '</strong></span></div>' +
+          '<div class="bar-track" style="height:6px;"><div class="bar-fill" style="width:' + Math.max(3, Math.round((l.monthlyUsd / maxLine) * 100)) + '%;background:linear-gradient(90deg,' + col + ',color-mix(in srgb,' + col + ' 68%,white));"></div></div>' +
+        '</div>';
+      }).join("") + '</div>';
     }
 
     function renderCostEstimatorCard() {
@@ -1399,6 +1475,31 @@ export function renderStudioHtml(spec) {
         el.addEventListener("click", () => {
           state.selectedNode = el.dataset.node;
           render();
+        });
+        el.addEventListener("mouseenter", () => {
+          const svg = el.closest("svg");
+          if (!svg) return;
+          const nid = el.dataset.node;
+          const hotNodes = new Set([nid]);
+          svg.classList.add("has-hover");
+          svg.querySelectorAll(".edge-group").forEach((eg) => {
+            if (eg.dataset.from === nid || eg.dataset.to === nid) {
+              eg.classList.add("is-hot");
+              hotNodes.add(eg.dataset.from);
+              hotNodes.add(eg.dataset.to);
+            } else {
+              eg.classList.remove("is-hot");
+            }
+          });
+          svg.querySelectorAll(".node-group").forEach((ng) => {
+            ng.classList.toggle("is-hot", hotNodes.has(ng.dataset.node));
+          });
+        });
+        el.addEventListener("mouseleave", () => {
+          const svg = el.closest("svg");
+          if (!svg) return;
+          svg.classList.remove("has-hover");
+          svg.querySelectorAll(".is-hot").forEach((x) => x.classList.remove("is-hot"));
         });
       });
 

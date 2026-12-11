@@ -21,7 +21,11 @@
 </div>
 
 <p align="center">
-  <img src="assets/studio-topology.png" alt="infra-lens Offline Visual Infra Studio — Topology & Inspector" width="100%" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/studio-topology.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/studio-light.png" />
+    <img src="assets/studio-topology.png" alt="infra-lens Offline Visual Infra Studio — Topology & Inspector" width="100%" />
+  </picture>
 </p>
 
 ---
@@ -32,9 +36,9 @@ Most infrastructure docs rot in stale diagrams, spreadsheets, and scattered ADRs
 
 ### Key Capabilities
 
-- **100% Offline Standalone Visual Studio (`.html`)** — Zero external CDN scripts, built-in **Dark / Light mode**, English & Spanish i18n, rounded orthogonal SVG arrows with category icons, interactive **Zoom / Drag-to-Pan**, keyboard shortcuts (`1–6`, `T`, `+/-`, `/`), and hot **Import / Export JSON**.
+- **100% Offline Standalone Visual Studio (`.html`)** — Zero external CDN scripts, built-in **Dark / Light mode**, English & Spanish i18n, tinted category icon tiles, rounded orthogonal SVG edges with **interactive hover-focus path highlighting**, **Zoom / Drag-to-Pan**, keyboard shortcuts (`1–6`, `T`, `+/-`, `/`), and hot **Import / Export JSON**.
 - **Environment Diff & Agent-Ready ADR Export** — Compare any two topologies (`Current VPS → Recommended Cloud`, `Staging → Prod`) via **Flip A ⇄ B**, **Stacked**, or **Side-by-Side** mode, export structured ADR Diff JSON, and generate component-linked **Jira / Linear CSV** tickets.
-- **Polymorphic Capacity & Cost Simulators** — Supports `connection-pool` (SQL rolling-deploy math), `serverless-concurrency` (Lambda/DynamoDB/SQS), `k8s-replicas` (pods/vCPU/maxSurge), and declarative `formula` cost models — mathematically identical across Studio UI, CLI, and MCP.
+- **Polymorphic Capacity & Cost Simulators** — Supports `connection-pool` (SQL rolling-deploy math with multi-segment stacked capacity breakdown), `serverless-concurrency` (Lambda/DynamoDB/SQS), `k8s-replicas` (pods/vCPU/maxSurge), and declarative `formula` FinOps cost models with `%` share bars — mathematically identical across Studio UI, CLI, and MCP.
 - **Polyglot Repo Auto-Scanner & Strict Geometry Validator** — Scans Node/TS, Python, Go, .NET, Java/Kotlin, Rust, Terraform, AWS CDK, SAM/CloudFormation, Bicep, Pulumi, Helm/K8s, Docker, and CI pipelines; validates specs with **Liang-Barsky segment-vs-node intersection detection**.
 - **Build Like MCP, Consume Like UNIX** — Run as a local stdio JSON-RPC 2.0 MCP server (13 tools, `11 + N` virtual resources, 2 dynamic prompts), mount as a filesystem with [`openai/mcpfs`](https://github.com/openai/mcpfs), or materialize portable `.sh`/`.ps1` wrappers on Windows/macOS/Linux.
 
@@ -58,6 +62,12 @@ Most infrastructure docs rot in stale diagrams, spreadsheets, and scattered ADRs
     </td>
   </tr>
 </table>
+
+<details>
+  <summary><strong>Preview Light Mode Studio</strong> (auto-switches with your GitHub theme in the hero above, or press <code>T</code> in the Studio)</summary>
+  <br />
+  <img src="assets/studio-light.png" alt="infra-lens Offline Visual Infra Studio — Light Mode" width="100%" />
+</details>
 
 ---
 
