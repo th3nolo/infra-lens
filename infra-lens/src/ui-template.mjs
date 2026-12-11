@@ -432,8 +432,9 @@ export function renderStudioHtml(spec) {
     .md-prose code { font-size: 12px; padding: 1px 5px; border-radius: 4px; background: color-mix(in srgb, var(--muted-foreground) 14%, transparent); color: var(--code-foreground); }
     .md-prose pre { font-size: 12px; padding: 10px 12px; border-radius: 8px; background: var(--sidebar); border: 1px solid var(--border); overflow-x: auto; margin: .65rem 0; }
     .md-prose pre code { background: transparent; padding: 0; color: var(--foreground); }
-    .md-prose blockquote { border-left: 3px solid var(--primary); background: color-mix(in srgb, var(--primary) 8%, transparent); padding: 8px 12px; border-radius: 0 6px 6px 0; margin: .7rem 0; }
+    .md-prose blockquote { border: 1px solid var(--border); border-left: 2.5px solid var(--primary); background: var(--sidebar); padding: 9px 13px; border-radius: 7px; margin: .7rem 0; color: var(--secondary-fg); }
     .md-prose table { margin: .75rem 0; border: 1px solid var(--border); border-radius: 6px; }
+    .md-prose td:first-child { white-space: nowrap; }
     .toast {
       position: fixed; bottom: 20px; right: 20px; z-index: 999;
       background: var(--card-elevated); color: var(--foreground);
@@ -918,19 +919,21 @@ export function renderStudioHtml(spec) {
     }
 
     function nodeCategoryIcon(n, x, y, color) {
-      const hay = ((n.id || "") + " " + (n.label || "") + " " + (n.sub || "") + " " + (n.role || "")).toLowerCase();
+      const primary = ((n.id || "") + " " + (n.label || "")).toLowerCase();
+      const hay = (primary + " " + (n.sub || "") + " " + (n.role || "")).toLowerCase();
+      const isCompute = /\b(api|server|backend|service|app|compute|lambda|function)\b/.test(primary);
       let p = '<rect x="2" y="3" width="10" height="4" rx="1"/><rect x="2" y="8" width="10" height="4" rx="1"/>'; // compute/server
-      if (/pg|sql|db|postgres|mysql|dynamo|mongo|data|storage/.test(hay) && !/cdn|bucket/.test(hay)) {
+      if (/pg|sql|db|postgres|mysql|dynamo|mongo|database/.test(primary) || (!isCompute && /pg|sql|db|postgres|mysql|dynamo|mongo|data|storage/.test(hay) && !/cdn|bucket/.test(hay))) {
         p = '<ellipse cx="7" cy="3.5" rx="4.5" ry="1.8"/><path d="M2.5 3.5v7c0 1 2 1.8 4.5 1.8s4.5-.8 4.5-1.8v-7"/><path d="M2.5 7c0 1 2 1.8 4.5 1.8s4.5-.8 4.5-1.8"/>';
-      } else if (/queue|valkey|redis|sqs|kafka|bus|rabbit|bull/.test(hay)) {
+      } else if (/queue|valkey|redis|sqs|kafka|bus|rabbit|bull|cache/.test(primary) || (!isCompute && /queue|valkey|redis|sqs|kafka|bus|rabbit|bull/.test(hay))) {
         p = '<polygon points="7,1.8 12.5,4.8 7,7.8 1.5,4.8"/><polyline points="1.5,8.2 7,11.2 12.5,8.2"/>';
-      } else if (/kms|secret|iam|auth|vault|key/.test(hay)) {
+      } else if (/kms|secret|iam|vault|key|otel/.test(primary) || (!isCompute && /kms|secret|iam|vault/.test(hay))) {
         p = '<circle cx="5" cy="7.5" r="2.5"/><path d="M7.3 7.5H12.5v2M10.5 7.5v1.6"/>';
-      } else if (/alb|waf|proxy|nginx|envoy|traefik|edge|armor|tunnel|gateway/.test(hay)) {
+      } else if (/alb|waf|proxy|nginx|envoy|traefik|edge|armor|tunnel|gateway/.test(primary) || (!isCompute && /alb|waf|proxy|nginx|envoy|traefik|edge|armor|tunnel|gateway/.test(hay))) {
         p = '<path d="M7 1.5l4.8 2v3.6c0 3-2 4.8-4.8 5.8-2.8-1-4.8-2.8-4.8-5.8V3.5z"/>';
-      } else if (/browser|spa|web|cdn|client|frontend|telegram|external/.test(hay)) {
+      } else if (/browser|spa|web|cdn|client|frontend|telegram|external|storage/.test(primary) || (!isCompute && /browser|spa|web|cdn|client|frontend|telegram|external/.test(hay))) {
         p = '<circle cx="7" cy="7" r="5.2"/><path d="M1.8 7h10.4M7 1.8c1.6 1.5 2.4 3.3 2.4 5.2S8.6 10.7 7 12.2M7 1.8C5.4 3.3 4.6 5.1 4.6 7s.8 3.7 2.4 5.2"/>';
-      } else if (/worker|job|migrate|ci|github|terraform/.test(hay)) {
+      } else if (/worker|job|migrate|ci|github|terraform|async/.test(primary) || (!isCompute && /worker|job|migrate|ci|github|terraform/.test(hay))) {
         p = '<polyline points="2.5,4.5 5.5,7 2.5,9.5"/><line x1="6.8" y1="9.5" x2="11.5" y2="9.5"/>';
       }
       return '<g transform="translate(' + x + ',' + y + ')" fill="none" stroke="' + color + '" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" opacity="0.9">' + p + '</g>';
@@ -1391,7 +1394,9 @@ export function renderStudioHtml(spec) {
         }
 
         const FIELD_PRIORITY = { label: 1, sub: 2, badge: 3, scaling: 4, tech: 5, role: 6 };
-        const FIELD_NAMES = { label: "name", sub: "detail", badge: "tag", scaling: "scale", tech: "stack", role: "role" };
+        const FIELD_NAMES = LOCALE === "es"
+          ? { label: "nombre", sub: "detalle", badge: "etiqueta", scaling: "escala", tech: "stack", role: "rol" }
+          : { label: "name", sub: "detail", badge: "tag", scaling: "scale", tech: "stack", role: "role" };
         const truncDelta = (s, n = 28) => {
           const str = String(s || "").trim();
           return str.length > n ? str.slice(0, n - 1) + "…" : str;
@@ -1478,7 +1483,7 @@ export function renderStudioHtml(spec) {
                 '<div class="row-between"><span class="bold">' + esc(r.decision) + '</span><span class="badge badge-neutral">' + esc(r.id) + '</span></div>' +
                 '<div class="xs muted">' + T.whyDecision + '</div>' +
                 '<ul class="sm" style="margin:0 0 4px 18px;">' + (r.why || []).map((w) => '<li>' + esc(w) + '</li>').join("") + '</ul>' +
-                (r.hybridNuance ? '<div class="banner banner-ok sm"><strong>' + T.hybridNuance + '</strong> ' + esc(r.hybridNuance) + '</div>' : '') +
+                (r.hybridNuance ? '<div class="status-strip" style="--strip-accent:var(--success);"><span class="dot" style="background:var(--success);"></span><div><strong>' + T.hybridNuance + '</strong> ' + esc(r.hybridNuance) + '</div></div>' : '') +
                 ((r.tradeoffsAndCaveats || []).length ? '<div class="xs muted">' + T.tradeoffs + '</div><ul class="xs muted" style="margin:0 0 0 18px;">' + r.tradeoffsAndCaveats.map((c) => '<li>' + esc(c) + '</li>').join("") + '</ul>' : '') +
               '</div>'
             ).join("") + '</div>'
@@ -1489,9 +1494,9 @@ export function renderStudioHtml(spec) {
             '<div class="row-between">' +
               '<div class="row" style="gap:8px;"><span class="bold">' + T.diffTitle + '</span><span class="xs mono muted">' + esc(diff.fromEnv.key) + ' → ' + esc(diff.toEnv.key) + '</span></div>' +
               '<div class="row xs mono" style="gap:10px;">' +
-                '<span style="color:var(--diff-add);">+' + diff.summary.addedNodes + ' added</span>' +
-                '<span style="color:var(--diff-del);">−' + diff.summary.removedNodes + ' removed</span>' +
-                '<span style="color:var(--diff-mod);">Δ ' + diff.summary.changedNodes + ' modified</span>' +
+                '<span style="color:var(--diff-add);">+' + diff.summary.addedNodes + (LOCALE === "es" ? ' nuevos</span>' : ' added</span>') +
+                '<span style="color:var(--diff-del);">−' + diff.summary.removedNodes + (LOCALE === "es" ? ' eliminados</span>' : ' removed</span>') +
+                '<span style="color:var(--diff-mod);">Δ ' + diff.summary.changedNodes + (LOCALE === "es" ? ' modificados</span>' : ' modified</span>') +
               '</div>' +
             '</div>' +
             '<div class="grid-3">' +
@@ -1556,7 +1561,7 @@ export function renderStudioHtml(spec) {
               renderTopologySvg(state.env, { flow: state.flow, selectedNode: state.selectedNode, labelMode: state.labelMode, zoom: state.zoom, uid: "main" }) +
             '</div></div>' +
             '<div class="row-between xs muted"><span>' + esc((SPEC.flowDescriptions && SPEC.flowDescriptions[state.flow]) || T.inspectorHint) + '</span>' +
-            '<span class="mono">' + (env.nodes || []).length + ' nodes · ' + (env.edges || []).length + ' edges</span></div>' +
+            '<span class="mono">' + (env.nodes || []).length + (LOCALE === "es" ? ' nodos · ' : ' nodes · ') + (env.edges || []).length + (LOCALE === "es" ? ' enlaces' : ' edges') + '</span></div>' +
           '</div>' +
           inspectorHtml +
         '</div>';
@@ -1780,27 +1785,29 @@ export function renderStudioHtml(spec) {
 
       const mcCard = '<div class="card col">' +
         '<div class="bold">' + T.scaleToZeroTitle + '</div>' +
-        '<div class="banner banner-ok sm">' + esc(s2z.headline || "") + '</div>' +
+        (s2z.headline ? '<div class="status-strip" style="--strip-accent:var(--success);"><span class="dot" style="background:var(--success);"></span><div>' + esc(s2z.headline) + '</div></div>' : '') +
         '<div class="grid-2">' +
-          '<div class="subcard col"><div class="semibold sm" style="color:var(--success);">' + T.canZero + '</div><ul class="xs" style="margin:0 0 0 18px;">' + (s2z.canScaleToZero || []).map((x) => '<li>' + esc(x) + '</li>').join("") + '</ul></div>' +
-          '<div class="subcard col"><div class="semibold sm" style="color:var(--warning);">' + T.cannotZero + '</div><ul class="xs" style="margin:0 0 0 18px;">' + (s2z.cannotScaleToZero || []).map((x) => '<li>' + esc(x) + '</li>').join("") + '</ul></div>' +
+          '<div class="subcard col"><div class="semibold sm" style="color:var(--success-fg);">' + T.canZero + '</div><ul class="xs" style="margin:0 0 0 18px;">' + (s2z.canScaleToZero || []).map((x) => '<li>' + esc(x) + '</li>').join("") + '</ul></div>' +
+          '<div class="subcard col"><div class="semibold sm" style="color:var(--warning-fg);">' + T.cannotZero + '</div><ul class="xs" style="margin:0 0 0 18px;">' + (s2z.cannotScaleToZero || []).map((x) => '<li>' + esc(x) + '</li>').join("") + '</ul></div>' +
         '</div>' +
         '<div class="table-wrap"><table><thead><tr>' + CORE_I18N[LOCALE].multicloudCols.map((c) => '<th>' + esc(c) + '</th>').join("") + '</tr></thead><tbody>' +
-          (mc.providers || []).map((p) => '<tr><td class="semibold">' + esc(p.name) + '</td><td>' + esc(p.compute) + '</td><td>' + esc(p.scaleToZero) + '</td><td>' + esc(p.database || p.datastore || p.postgres || "—") + '</td><td>' + esc(p.queue || p.messaging || "—") + '</td><td class="mono bold">' + esc(p.monthlyEst) + '</td></tr>').join("") +
+          (mc.providers || []).map((p) => '<tr><td class="semibold">' + esc(p.name) + '</td><td>' + esc(p.compute) + '</td><td>' + esc(p.scaleToZero) + '</td><td>' + esc(p.database || p.datastore || p.postgres || "—") + '</td><td>' + esc(p.queue || p.messaging || "—") + '</td><td class="mono bold nowrap">' + esc(p.monthlyEst) + '</td></tr>').join("") +
         '</tbody></table></div>' +
       '</div>';
 
+      const ingressGridCls = (sh.ingressOptions || []).length <= 2 ? "grid-2" : "grid-3";
+      const addonsGridCls = (sh.addOnServices || []).length <= 2 ? "grid-2" : "grid-3";
       const shCard = sh.notApplicable
         ? '<div class="card col"><div class="row-between"><span class="bold">' + T.selfHostedTitle + '</span><span class="badge badge-low">' + T.notApplicableLabel + '</span></div><div class="sm muted">' + esc(sh.notApplicable) + '</div></div>'
         : '<div class="card col">' +
             '<div><div class="bold">' + esc(sh.headline || T.selfHostedTitle) + '</div><div class="xs muted">' + esc(sh.summary || "") + '</div></div>' +
             '<div class="semibold sm">' + T.ingressTitle + '</div>' +
-            '<div class="grid-3">' + (sh.ingressOptions || []).map((o) =>
+            '<div class="' + ingressGridCls + '">' + (sh.ingressOptions || []).map((o) =>
               '<div class="subcard col" style="gap:5px;"><div class="row-between"><span class="bold sm">' + esc(o.name) + '</span><span class="badge badge-' + esc(o.status || "ok") + '">' + esc(o.portsOpen || "") + '</span></div>' +
               '<div class="xs">' + esc(o.pros) + '</div><div class="xs muted">' + esc(o.caveats) + '</div></div>'
             ).join("") + '</div>' +
-            ((sh.addOnServices || []).length ? '<div class="semibold sm">' + T.addonsTitle + '</div><div class="grid-3">' + sh.addOnServices.map((a) =>
-              '<div class="subcard col" style="gap:4px;"><span class="badge badge-primary">' + esc(a.category) + '</span><div class="bold sm">' + esc(a.tool) + '</div><div class="xs muted">' + esc(a.why) + '</div><div class="xs mono">' + esc(a.exposure) + '</div></div>'
+            ((sh.addOnServices || []).length ? '<div class="semibold sm">' + T.addonsTitle + '</div><div class="' + addonsGridCls + '">' + sh.addOnServices.map((a) =>
+              '<div class="subcard col" style="gap:5px;"><span class="badge badge-primary" style="align-self:flex-start;">' + esc(a.category) + '</span><div class="bold sm">' + esc(a.tool) + '</div><div class="xs muted">' + esc(a.why) + '</div><div class="xs mono">' + esc(a.exposure) + '</div></div>'
             ).join("") + '</div>' : '') +
             '<div class="grid-2">' +
               '<div class="subcard col"><div class="semibold sm">' + T.bareMetalTitle + '</div><ul class="xs" style="margin:0 0 0 18px;">' + (sh.bareMetalChecklist || []).map((x) => '<li>' + esc(x) + '</li>').join("") + '</ul></div>' +
@@ -1846,14 +1853,14 @@ export function renderStudioHtml(spec) {
           '<div class="row" style="gap:6px;">' +
             '<select class="select" id="sev-filter"><option value="all">' + T.allSev + '</option><option value="critical"' + (state.sevFilter === "critical" ? " selected" : "") + '>' + (LOCALE === "es" ? "Crítico" : "Critical") + '</option><option value="high"' + (state.sevFilter === "high" ? " selected" : "") + '>' + (LOCALE === "es" ? "Alto" : "High") + '</option><option value="medium"' + (state.sevFilter === "medium" ? " selected" : "") + '>' + (LOCALE === "es" ? "Medio" : "Medium") + '</option><option value="low"' + (state.sevFilter === "low" ? " selected" : "") + '>' + (LOCALE === "es" ? "Bajo" : "Low") + '</option></select>' +
             '<select class="select" id="repo-filter"><option value="all">' + T.allRepos + '</option>' + repos.map((r) => '<option value="' + esc(r) + '"' + (state.repoFilter === r ? " selected" : "") + '>' + esc(r) + '</option>').join("") + '</select>' +
-            '<input class="input" id="finding-search" type="search" placeholder="' + esc(T.searchPlaceholder) + '" value="' + esc(state.searchQuery) + '" />' +
+            '<input class="input" id="finding-search" type="search" style="min-width:230px;" placeholder="' + esc(T.searchPlaceholder) + '" value="' + esc(state.searchQuery) + '" />' +
             '<button class="btn btn-sm btn-primary" data-action="export-jira">' + T.exportJira + '</button>' +
             '<button class="btn btn-sm" data-action="export-linear">' + T.exportLinear + '</button>' +
             '<button class="btn btn-sm" data-action="copy-tickets-md">' + T.copyTicketsMd + '</button>' +
           '</div>' +
         '</div>' +
         '<div class="table-wrap"><table><thead><tr>' + CORE_I18N[LOCALE].findingsCols.map((c) => '<th>' + esc(c) + '</th>').join("") + '</tr></thead><tbody>' +
-          filteredFindings.map((f) => '<tr><td class="mono semibold">' + esc(f.id) + '</td><td><span class="badge badge-' + esc(f.sev) + '">' + esc(f.sev) + '</span></td><td class="mono xs">' + esc(f.repo) + '</td><td class="xs">' + esc(f.category) + '</td><td class="semibold">' + esc(f.title) + '</td><td class="mono xs muted">' + esc(f.file) + '</td><td class="xs">' + esc(f.fix) + '</td></tr>').join("") +
+          filteredFindings.map((f) => '<tr><td class="mono semibold nowrap">' + esc(f.id) + '</td><td><span class="badge badge-' + esc(f.sev) + '">' + esc(f.sev) + '</span></td><td class="mono xs nowrap">' + esc(f.repo) + '</td><td class="xs nowrap">' + esc(f.category) + '</td><td class="semibold">' + esc(f.title) + '</td><td class="mono xs muted">' + esc(f.file) + '</td><td class="xs">' + esc(f.fix) + '</td></tr>').join("") +
         '</tbody></table></div>' +
       '</div>' +
       '<div class="card col"><div class="bold">' + T.checklistTitle + '</div><div class="grid-2">' +
@@ -2244,6 +2251,9 @@ export function renderStudioHtml(spec) {
         if (box) box.innerHTML = renderCostResultInner(res);
         const badge = document.getElementById("cost-total-badge");
         if (badge) badge.textContent = "~$" + fmtUsd(res.totalMonthlyUsd) + " " + res.currency + "/mo";
+        document.querySelectorAll('[data-action="cost-scenario"]').forEach((btn) => {
+          btn.classList.toggle("active", Boolean(state.cost.scenario) && btn.dataset.val === state.cost.scenario);
+        });
       };
       const updateValLabel = (key, val) => {
         const lbl = document.querySelector('[data-val-for="' + key + '"]');
