@@ -96,15 +96,20 @@ flowchart LR
 
 ## ⚖️ How It Compares
 
-| Capability | **`infra-lens`** | D2 / Mermaid | Infracost | Eraser / IcePanel | Manual ADRs |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **100% Offline, Open Source, Zero Dependencies** | ✅ Yes | ⚠️ Partial | ❌ No | ❌ SaaS | ✅ Yes |
-| **Interactive Visual Topology + Compare A ⇄ B Diff** | ✅ Yes | ❌ Static SVG | ❌ No | ✅ Yes | ❌ No |
-| **Polymorphic Capacity + Cost Simulators (SQL / FaaS / K8s)** | ✅ Yes | ❌ No | 💰 IaC Cost only | ❌ No | ❌ Manual |
-| **Code-Grounded SRE Audit (IAM, ILB, GDPR, Self-Hosted)** | ✅ Yes | ❌ No | ❌ No | ❌ No | ⚠️ Manual |
-| **Strict Geometry & Non-Crossing Edge Validator** | ✅ Liang-Barsky | ✅ Auto-layout | N/A | ✅ Canvas | ❌ No |
-| **UNIX CLI (`grep`/`jq`) + MCP / `openai/mcpfs` + Jira/Linear CSV** | ✅ Native | ❌ No | ⚠️ CLI only | ❌ No | ❌ No |
-| **Reusable AI Agent Audit Skills Included** | ✅ 2 Skills + 6 Guides | ❌ No | ❌ No | ❌ No | ❌ No |
+`infra-lens` is not a general-purpose drawing whiteboard or a live cloud-billing scraper — it is an **offline-first architecture, capacity/cost, and SRE audit engine** driven by one repo-grounded JSON contract.
+
+| Capability | **`infra-lens`** | **LikeC4 / Structurizr** | **IcePanel / Ilograph** | **Cloudcraft / Brainboard** | **Eraser.io / D2 / Mermaid** | **Infracost** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Primary Focus** | Repo-grounded SRE audit, topology diff, capacity + FinOps studio | Architecture-as-Code & multi-level C4 models | Interactive C4 SaaS / perspective drill-downs | Live cloud account visualization / visual Terraform | Text-to-diagram & collaborative engineering docs | Exact Terraform FinOps cost diffs in CI/PRs |
+| **100% Offline Single-File HTML, Zero Deps** | ✅ **Yes (`0` npm deps)** | ⚠️ Local CLI/SPA build (Node toolchain) | ❌ SaaS (Ilograph has paid Desktop app) | ❌ Cloud SaaS | ⚠️ D2/Mermaid CLI yes; Eraser is SaaS | ⚠️ CLI binary + pricing API |
+| **Environment Compare A ⇄ B + ADR Diff** | ✅ **Visual + JSON/Prompt** | ⚠️ Git text diff | ⚠️ Branch/version views | ⚠️ Brainboard Git/TF diff | ❌ Static / manual | 💰 Cost diff only |
+| **Rolling-Deploy Capacity + Cost Simulators** | ✅ **SQL / FaaS / K8s + FinOps** | ❌ No | ❌ No | 💰 Cloudcraft live AWS/Azure cost; no pool math | ❌ No | 💰 Deep vendor SKU pricing; no capacity math |
+| **Code-Evidenced SRE Audit (`file:line` → Tickets)** | ✅ **IAM, ILB, GDPR, Jira/Linear CSV** | ❌ No | ❌ No | ❌ No | ❌ No | ❌ No |
+| **Layout & Geometry Approach** | Deterministic orthogonal SVG + Liang-Barsky validator | Automatic Graphviz / WASM C4 auto-layout | Drag-and-drop canvas / auto-perspective layout | Isometric 3D/2D manual & imported canvas | Auto-layout (D2/Mermaid) or hybrid canvas | N/A (CLI / PR table) |
+| **UNIX CLI + Local MCP / `openai/mcpfs`** | ✅ **13 MCP tools + `mcpfs` + NDJSON/TSV** | ✅ LikeC4 includes MCP server + CLI | ❌ SaaS integrations | ❌ SaaS APIs | ❌ No native `mcpfs` | ✅ CLI + CI integrations |
+| **License / Hosting** | **MIT · 100% Local** | MIT (LikeC4) / Open-Core (Structurizr) | Commercial SaaS (Free tiers) | Commercial SaaS | OSS (D2/Mermaid) / Commercial (Eraser) | Apache 2.0 CLI + Cloud |
+
+> **When to pair `infra-lens` with other tools:** Use **LikeC4** or **Ilograph** when authoring sprawling multi-team L1–L4 C4 catalogs with auto-layout; use **Infracost** in CI when pricing 500+ exact Terraform SKUs; use **`infra-lens`** when you want one zero-dependency spec that turns a codebase audit into an offline interactive topology & environment diff studio, rolling-deploy capacity simulator, executive Markdown report, Jira/Linear backlog, and `openai/mcpfs`-mountable AI context.
 
 ---
 

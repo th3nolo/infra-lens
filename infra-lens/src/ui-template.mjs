@@ -34,77 +34,141 @@ export function renderStudioHtml(spec) {
   <title>${escapeHtml(title)}</title>
   <style>
     :root {
-      --background: #090c12;
-      --content: #0c1018;
-      --card: #121722;
-      --card-elevated: #171e2d;
-      --sidebar: #0d121b;
-      --foreground: #edf2fa;
-      --muted: #1a2233;
-      --muted-foreground: #94a3b8;
-      --border: #232f45;
-      --primary: #3b82f6;
-      --primary-fg: #dbeafe;
-      --success: #22c55e;
-      --success-fg: #86efac;
-      --warning: #eab308;
-      --warning-fg: #fde047;
-      --error: #ef4444;
-      --error-fg: #fca5a5;
-      --destructive: #ef4444;
-      --code-foreground: #93c5fd;
-      --svg-node-bg: #131926;
-      --svg-node-top: #182133;
-      --svg-node-bot: #101622;
-      --svg-pill-bg: #0b1019;
-      --svg-zone-top: rgba(59, 130, 246, 0.035);
-      --svg-zone-bot: rgba(15, 23, 42, 0.015);
-      --svg-zone-stroke: rgba(148, 163, 184, 0.22);
-      --svg-title: #f8fafc;
-      --svg-sub: #94a3b8;
-      --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 28px rgba(0, 0, 0, 0.28);
-      --chart-1: #3b82f6;
-      --chart-2: #06b6d4;
-      --chart-3: #8b5cf6;
-      --chart-4: #f59e0b;
-      --chart-5: #ec4899;
-      --chart-6: #10b981;
-      --radius: 11px;
+      color-scheme: dark;
+      /* Dark Core — Calm Obsidian / Neutral Zinc */
+      --background: #09090b;
+      --content: #0c0c0f;
+      --card: #111114;
+      --card-elevated: #18181c;
+      --sidebar: #141418;
+      --surface-2: #19191f;
+      --muted: #1c1c22;
+      --border: #24242c;
+      --border-subtle: #1b1b22;
+      --active-pill: #252530;
+      --active-pill-border: #383846;
+
+      /* Typography Hierarchy */
+      --foreground: #f4f4f5;
+      --secondary-fg: #cbd5e1;
+      --muted-foreground: #8e8e9a;
+
+      /* Brand & Interactive Accent (Calm Indigo-Blue) */
+      --primary: #5b8def;
+      --primary-fg: #dce8ff;
+
+      /* Desaturated Semantic Punctuation */
+      --success: #2ea043;
+      --success-fg: #7ee787;
+      --warning: #d29922;
+      --warning-fg: #e3b341;
+      --error: #e5534b;
+      --error-fg: #ff9492;
+      --destructive: #e5534b;
+      --code-foreground: #a5c4ff;
+
+      /* Diff Tokens */
+      --diff-add: #2ea043;
+      --diff-add-bg: rgba(46, 160, 67, 0.12);
+      --diff-del: #e5534b;
+      --diff-del-bg: rgba(229, 83, 75, 0.12);
+      --diff-mod: #5b8def;
+      --diff-mod-bg: rgba(91, 141, 239, 0.12);
+
+      /* SVG Topology Tokens */
+      --svg-dot: rgba(255, 255, 255, 0.07);
+      --svg-node-bg: #141418;
+      --svg-node-top: #17171c;
+      --svg-node-bot: #121216;
+      --svg-node-border: #2c2c36;
+      --svg-chip-bg: #1b1b22;
+      --svg-pill-bg: #111115;
+      --svg-zone-fill: rgba(255, 255, 255, 0.014);
+      --svg-zone-stroke: rgba(255, 255, 255, 0.11);
+      --svg-edge: #636372;
+      --svg-title: #f4f4f5;
+      --svg-sub: #8e8e9a;
+
+      /* Harmonious Data Viz Palette */
+      --bar-cost: #5b8def;
+      --chart-1: #5b8def;
+      --chart-2: #38bdf8;
+      --chart-3: #8b7cf6;
+      --chart-4: #d29922;
+      --chart-5: #64748b;
+      --chart-6: #2ea043;
+
+      --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35);
+      --radius: 9px;
       --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
     [data-theme="light"] {
-      --background: #f5f7fb;
-      --content: #eef2f8;
+      color-scheme: light;
+      /* Light Core — Crisp Architectural Paper */
+      --background: #f8f8fa;
+      --content: #f3f4f6;
       --card: #ffffff;
       --card-elevated: #ffffff;
-      --sidebar: #f8fafc;
-      --foreground: #0f172a;
-      --muted: #e8eef7;
-      --muted-foreground: #475569;
-      --border: #d5deec;
+      --sidebar: #f4f4f6;
+      --surface-2: #f1f1f5;
+      --muted: #ebebf0;
+      --border: #e2e2e8;
+      --border-subtle: #ededf2;
+      --active-pill: #ffffff;
+      --active-pill-border: #cfcfe0;
+
+      --foreground: #111115;
+      --secondary-fg: #27272a;
+      --muted-foreground: #60606c;
+
       --primary: #2563eb;
-      --primary-fg: #1e40af;
-      --success: #16a34a;
-      --success-fg: #166534;
-      --warning: #ca8a04;
-      --warning-fg: #854d0e;
-      --error: #dc2626;
-      --error-fg: #991b1b;
-      --destructive: #dc2626;
+      --primary-fg: #1d4ed8;
+
+      --success: #1a7f37;
+      --success-fg: #116329;
+      --warning: #9a6700;
+      --warning-fg: #7d4e00;
+      --error: #cf222e;
+      --error-fg: #a40e26;
+      --destructive: #cf222e;
       --code-foreground: #1d4ed8;
+
+      --diff-add: #1a7f37;
+      --diff-add-bg: rgba(26, 127, 55, 0.09);
+      --diff-del: #cf222e;
+      --diff-del-bg: rgba(207, 34, 46, 0.09);
+      --diff-mod: #2563eb;
+      --diff-mod-bg: rgba(37, 99, 235, 0.09);
+
+      --svg-dot: rgba(17, 17, 21, 0.08);
       --svg-node-bg: #ffffff;
       --svg-node-top: #ffffff;
-      --svg-node-bot: #f8fafc;
+      --svg-node-bot: #fafafa;
+      --svg-node-border: #d4d4dc;
+      --svg-chip-bg: #f4f4f7;
       --svg-pill-bg: #ffffff;
-      --svg-zone-top: rgba(37, 99, 235, 0.04);
-      --svg-zone-bot: rgba(15, 23, 42, 0.015);
-      --svg-zone-stroke: rgba(71, 85, 105, 0.26);
-      --svg-title: #0f172a;
-      --svg-sub: #475569;
-      --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.06), 0 8px 20px rgba(15, 23, 42, 0.06);
+      --svg-zone-fill: rgba(17, 17, 21, 0.018);
+      --svg-zone-stroke: rgba(17, 17, 21, 0.15);
+      --svg-edge: #80808e;
+      --svg-title: #111115;
+      --svg-sub: #60606c;
+
+      --bar-cost: #3b6fe8;
+      --chart-1: #3b6fe8;
+      --chart-2: #0ea5e9;
+      --chart-3: #7c6cf0;
+      --chart-4: #9a6700;
+      --chart-5: #64748b;
+      --chart-6: #1a7f37;
+
+      --shadow-card: 0 1px 2px rgba(17, 17, 21, 0.04);
     }
     *, *::before, *::after { box-sizing: border-box; }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: var(--background); }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--muted-foreground); }
     html, body {
       margin: 0; padding: 0;
       background: var(--background);
@@ -167,16 +231,19 @@ export function renderStudioHtml(spec) {
       color: var(--error-fg);
     }
     .btn-sm { padding: 4px 8px; font-size: 11px; }
-    .tabs { display: flex; flex-wrap: wrap; gap: 6px; border-top: 1px solid var(--border); padding-top: 10px; }
+    .btn-icon { padding: 4px 7px; font-size: 12px; min-width: 26px; justify-content: center; }
+    .select-sm { padding: 4px 8px; font-size: 11.5px; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 4px; border-top: 1px solid var(--border); padding-top: 10px; }
     .tab-btn {
-      padding: 6px 12px; border-radius: 7px; font-size: 12.5px; font-weight: 600;
+      padding: 5px 11px; border-radius: 7px; font-size: 12.5px; font-weight: 600;
       border: 1px solid transparent; background: transparent; color: var(--muted-foreground);
+      transition: color .15s, background .15s, border-color .15s;
     }
     .tab-btn:hover { color: var(--foreground); background: var(--muted); }
     .tab-btn.active {
-      background: color-mix(in srgb, var(--primary) 16%, transparent);
+      background: var(--active-pill);
       color: var(--foreground);
-      border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+      border-color: var(--active-pill-border);
     }
     .select, .input {
       background: var(--sidebar); border: 1px solid var(--border); border-radius: 7px;
@@ -204,11 +271,17 @@ export function renderStudioHtml(spec) {
     input[type="checkbox"] { accent-color: var(--primary); cursor: pointer; width: 15px; height: 15px; }
     .num { font-variant-numeric: tabular-nums; }
     .toolbar-group {
-      display: inline-flex; align-items: center; padding: 3px; gap: 3px;
-      background: var(--sidebar); border: 1px solid var(--border); border-radius: 9px;
+      display: inline-flex; align-items: center; padding: 2px; gap: 2px;
+      background: var(--sidebar); border: 1px solid var(--border); border-radius: 8px;
     }
-    .toolbar-group .btn { border: none; background: transparent; padding: 5px 9px; }
-    .toolbar-group .btn:hover { background: var(--muted); }
+    .toolbar-group .btn { border: 1px solid transparent; background: transparent; color: var(--muted-foreground); padding: 4px 9px; border-radius: 6px; }
+    .toolbar-group .btn:hover { background: var(--muted); border-color: transparent; color: var(--foreground); }
+    .toolbar-group .btn.active {
+      background: var(--active-pill);
+      border-color: var(--active-pill-border);
+      color: var(--foreground);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+    }
 
     /* Badges & Status */
     .badge {
@@ -216,78 +289,150 @@ export function renderStudioHtml(spec) {
       padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
       white-space: nowrap; line-height: 1.4;
     }
-    .badge-critical { background: color-mix(in srgb, var(--error) 14%, transparent); color: var(--error-fg); border: 1px solid color-mix(in srgb, var(--error) 45%, transparent); }
-    .badge-high, .badge-warn { background: color-mix(in srgb, var(--warning) 15%, transparent); color: var(--warning-fg); border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent); }
-    .badge-medium, .badge-primary { background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary-fg); border: 1px solid color-mix(in srgb, var(--primary) 40%, transparent); }
-    .badge-low { background: color-mix(in srgb, var(--muted-foreground) 14%, transparent); color: var(--muted-foreground); border: 1px solid color-mix(in srgb, var(--muted-foreground) 35%, transparent); }
-    .badge-ok { background: color-mix(in srgb, var(--success) 14%, transparent); color: var(--success-fg); border: 1px solid color-mix(in srgb, var(--success) 42%, transparent); }
+    .badge-neutral { background: var(--surface-2); color: var(--muted-foreground); border: 1px solid var(--border); }
+    .badge-critical { background: color-mix(in srgb, var(--error) 12%, transparent); color: var(--error-fg); border: 1px solid color-mix(in srgb, var(--error) 38%, transparent); }
+    .badge-high, .badge-warn { background: color-mix(in srgb, var(--warning) 12%, transparent); color: var(--warning-fg); border: 1px solid color-mix(in srgb, var(--warning) 38%, transparent); }
+    .badge-medium, .badge-primary { background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary-fg); border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent); }
+    .badge-low { background: color-mix(in srgb, var(--muted-foreground) 12%, transparent); color: var(--muted-foreground); border: 1px solid color-mix(in srgb, var(--muted-foreground) 30%, transparent); }
+    .badge-ok { background: color-mix(in srgb, var(--success) 12%, transparent); color: var(--success-fg); border: 1px solid color-mix(in srgb, var(--success) 38%, transparent); }
     .kbd { font-family: var(--font-mono); font-size: 10px; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--border); background: var(--sidebar); color: var(--muted-foreground); }
-    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+    .dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
 
-    /* KPI Strip */
-    .kpi {
-      position: relative; overflow: hidden;
-      background: var(--sidebar); border: 1px solid var(--border); border-radius: 9px;
-      padding: 8px 13px; min-width: 108px;
+    /* Quiet Inline Header Metric Cluster */
+    .metric-cluster {
+      display: inline-flex; align-items: stretch;
+      background: var(--sidebar); border: 1px solid var(--border); border-radius: 8px;
+      padding: 4px 2px;
     }
-    .kpi::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--kpi-accent, var(--border)); opacity: 0.85; }
-    .kpi-label { font-size: 10.5px; color: var(--muted-foreground); text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
-    .kpi-val { font-size: 17px; font-weight: 800; margin-top: 2px; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+    .metric-item {
+      display: flex; flex-direction: column; justify-content: center; gap: 1px;
+      padding: 2px 12px;
+    }
+    .metric-item + .metric-item { border-left: 1px solid var(--border); }
+    .metric-label { font-size: 10px; color: var(--muted-foreground); text-transform: uppercase; letter-spacing: .05em; font-weight: 600; line-height: 1.2; }
+    .metric-val { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; color: var(--foreground); font-variant-numeric: tabular-nums; letter-spacing: -0.015em; line-height: 1.3; }
 
-    /* Banner */
-    .banner { border-radius: 8px; padding: 10px 14px; font-size: 12.5px; border: 1px solid var(--border); }
-    .banner-warning { background: color-mix(in srgb, var(--warning) 10%, var(--card)); border-color: color-mix(in srgb, var(--warning) 40%, transparent); }
-    .banner-ok { background: color-mix(in srgb, var(--success) 10%, var(--card)); border-color: color-mix(in srgb, var(--success) 40%, transparent); }
-    .banner-critical { background: color-mix(in srgb, var(--error) 10%, var(--card)); border-color: color-mix(in srgb, var(--error) 40%, transparent); }
+    /* Quiet Status Strip & Banners */
+    .banner { border-radius: 8px; padding: 9px 13px; font-size: 12.5px; border: 1px solid var(--border); }
+    .banner-warning { background: color-mix(in srgb, var(--warning) 8%, var(--card)); border-color: color-mix(in srgb, var(--warning) 35%, transparent); }
+    .banner-ok { background: color-mix(in srgb, var(--success) 8%, var(--card)); border-color: color-mix(in srgb, var(--success) 35%, transparent); }
+    .banner-critical { background: color-mix(in srgb, var(--error) 8%, var(--card)); border-color: color-mix(in srgb, var(--error) 35%, transparent); }
+
+    .status-strip {
+      display: flex; align-items: center; gap: 9px;
+      padding: 8px 12px; font-size: 12px; line-height: 1.4;
+      background: var(--sidebar);
+      border: 1px solid var(--border);
+      border-left: 2.5px solid var(--strip-accent, var(--border));
+      border-radius: 7px;
+      color: var(--muted-foreground);
+    }
+    .status-strip strong { color: var(--foreground); font-weight: 600; }
 
     /* Topology SVG Canvas */
     .canvas-wrap {
       position: relative;
       background-color: var(--content);
-      background-image:
-        radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--primary) 7%, transparent), transparent 65%),
-        radial-gradient(color-mix(in srgb, var(--border) 90%, transparent) 1px, transparent 1px);
-      background-size: 100% 100%, 20px 20px;
+      background-image: radial-gradient(var(--svg-dot) 1px, transparent 1px);
+      background-size: 18px 18px;
       border: 1px solid var(--border);
-      border-radius: 11px;
+      border-radius: 9px;
       overflow: hidden;
+    }
+    .canvas-header {
+      height: 34px;
+      padding: 0 12px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+    }
+    .cmp-pill {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 18px; height: 18px; border-radius: 4px;
+      font-family: var(--font-mono); font-size: 10.5px; font-weight: 700;
+      background: var(--surface-2); border: 1px solid var(--border); color: var(--secondary-fg);
+      flex-shrink: 0;
     }
     .canvas-viewport { width: 100%; overflow: auto; cursor: grab; }
     .canvas-viewport:active { cursor: grabbing; }
     .canvas-svg { display: block; width: 100%; height: auto; transform-origin: 0 0; transition: transform .12s ease-out; }
     .node-group { cursor: pointer; transition: opacity 0.16s ease; }
-    .node-group:hover .node-rect { stroke-width: 2.3px; }
+    .node-group:hover .node-rect { stroke-width: 1.9px; }
+    .node-group.is-dimmed { opacity: 0.35; }
     .edge-group { transition: opacity 0.16s ease; }
-    .canvas-svg.has-hover .node-group:not(.is-hot) { opacity: 0.34; }
-    .canvas-svg.has-hover .edge-group:not(.is-hot) { opacity: 0.15 !important; }
-    .edge-flow { stroke-dasharray: 6 5; animation: flowDash 1.4s linear infinite; }
-    @keyframes flowDash { to { stroke-dashoffset: -22; } }
-    .pulse-ring { animation: pulseRing 2.1s ease-out infinite; transform-box: fill-box; transform-origin: center; }
-    @keyframes pulseRing { 0% { transform: scale(1); opacity: 0.75; } 100% { transform: scale(2.3); opacity: 0; } }
+    .edge-group.is-dimmed { opacity: 0.35; }
+    .edge-label-hover-only { opacity: 0; transition: opacity 0.15s ease; pointer-events: none; }
+    .edge-group.is-hot .edge-label-hover-only { opacity: 1 !important; }
+    .canvas-svg.has-hover .node-group:not(.is-hot) { opacity: 0.28; }
+    .canvas-svg.has-hover .edge-group:not(.is-hot) { opacity: 0.14 !important; }
+    .canvas-svg.has-hover .node-group.is-hot { opacity: 1 !important; }
+    .canvas-svg.has-hover .edge-group.is-hot { opacity: 1 !important; }
+    .edge-flow { stroke-dasharray: 5 5; animation: flowDash 2.8s linear infinite; }
+    @keyframes flowDash { to { stroke-dashoffset: -20; } }
+    .pulse-ring { animation: pulseRing 3.4s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+    @keyframes pulseRing { 0% { transform: scale(1); opacity: 0.5; } 100% { transform: scale(2.1); opacity: 0; } }
+
+    /* Compare Diff Matrix */
+    .diff-row {
+      display: flex; align-items: flex-start; gap: 8px;
+      padding: 6px 8px; border-radius: 6px;
+      border: 1px solid transparent;
+      transition: background .12s, border-color .12s;
+      cursor: default;
+    }
+    .diff-row:hover { background: var(--muted); border-color: var(--border); }
+    .diff-gutter {
+      font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+      width: 18px; height: 18px; border-radius: 4px;
+      display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+      margin-top: 1px;
+    }
+    .diff-gutter-add { background: var(--diff-add-bg); color: var(--diff-add); }
+    .diff-gutter-del { background: var(--diff-del-bg); color: var(--diff-del); }
+    .diff-gutter-mod { background: var(--diff-mod-bg); color: var(--diff-mod); }
+    .diff-delta-line {
+      font-family: var(--font-mono); font-size: 10.8px; line-height: 1.45;
+      color: var(--muted-foreground);
+      display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px;
+    }
+    .diff-key { color: var(--muted-foreground); opacity: 0.8; }
+    .diff-old { color: color-mix(in srgb, var(--diff-del) 55%, var(--muted-foreground)); }
+    .diff-new { color: var(--foreground); }
+    .diff-code-chip {
+      display: inline-block; font-family: var(--font-mono); font-size: 10.5px;
+      padding: 1px 6px; border-radius: 4px;
+      background: var(--surface-2); border: 1px solid var(--border); color: var(--secondary-fg);
+    }
 
     /* Tables */
     .table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; }
     table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
     th { text-align: left; padding: 9px 11px; background: var(--sidebar); color: var(--muted-foreground); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid var(--border); white-space: nowrap; }
-    td { padding: 9px 11px; border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent); vertical-align: top; }
+    td { padding: 9px 11px; border-bottom: 1px solid var(--border-subtle); vertical-align: top; }
     tr:last-child td { border-bottom: none; }
     tr:hover td { background: color-mix(in srgb, var(--muted) 45%, transparent); }
 
     /* Bars */
+    .bar-track-wrap { position: relative; padding: 2px 0; }
     .bar-track { height: 10px; border-radius: 999px; background: var(--muted); overflow: hidden; display: flex; }
+    .bar-track-overflow { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--error) 55%, transparent); background: color-mix(in srgb, var(--error) 10%, var(--muted)); }
     .bar-fill { height: 100%; transition: width .2s ease; }
+    .bar-limit-marker {
+      position: absolute; top: -2px; bottom: -2px; width: 2px;
+      background: var(--error); border-radius: 1px; z-index: 2; pointer-events: none;
+    }
 
     /* Markdown Prose */
     .md-prose h1 { font-size: 1.35rem; font-weight: 800; margin: 0 0 .8rem; }
     .md-prose h2 { font-size: 1.08rem; font-weight: 700; margin: 1.4rem 0 .55rem; padding-bottom: .35rem; border-bottom: 1px solid var(--border); }
-    .md-prose h3 { font-size: .95rem; font-weight: 700; margin: 1rem 0 .35rem; color: #cbd5e1; }
+    .md-prose h3 { font-size: .95rem; font-weight: 700; margin: 1rem 0 .35rem; color: var(--secondary-fg); }
     .md-prose p { margin: 0 0 .65rem; }
     .md-prose ul, .md-prose ol { margin: .35rem 0 .8rem 1.3rem; padding: 0; }
     .md-prose li { margin-bottom: .3rem; }
-    .md-prose code { font-size: 12px; padding: 1px 5px; border-radius: 4px; background: color-mix(in srgb, var(--muted-foreground) 15%, transparent); color: var(--code-foreground); }
+    .md-prose code { font-size: 12px; padding: 1px 5px; border-radius: 4px; background: color-mix(in srgb, var(--muted-foreground) 14%, transparent); color: var(--code-foreground); }
     .md-prose pre { font-size: 12px; padding: 10px 12px; border-radius: 8px; background: var(--sidebar); border: 1px solid var(--border); overflow-x: auto; margin: .65rem 0; }
-    .md-prose pre code { background: transparent; padding: 0; color: #e2e8f0; }
-    .md-prose blockquote { border-left: 3px solid var(--primary); background: color-mix(in srgb, var(--primary) 9%, transparent); padding: 8px 12px; border-radius: 0 6px 6px 0; margin: .7rem 0; }
+    .md-prose pre code { background: transparent; padding: 0; color: var(--foreground); }
+    .md-prose blockquote { border-left: 3px solid var(--primary); background: color-mix(in srgb, var(--primary) 8%, transparent); padding: 8px 12px; border-radius: 0 6px 6px 0; margin: .7rem 0; }
     .md-prose table { margin: .75rem 0; border: 1px solid var(--border); border-radius: 6px; }
     .toast {
       position: fixed; bottom: 20px; right: 20px; z-index: 999;
@@ -330,7 +475,7 @@ export function renderStudioHtml(spec) {
           markdown: "6. Report, CLI & MCP",
         },
         envLabel: "Environment",
-        modeSingle: "Single View",
+        modeSingle: "Single",
         modeCompare: "Compare A ⇄ B",
         flowLabel: "Flow",
         labelsLabel: "Labels",
@@ -350,17 +495,18 @@ export function renderStudioHtml(spec) {
         noFindings: "No findings linked to this component.",
         compareBase: "Base (A)",
         compareTarget: "Target (B)",
-        compareFlip: "Flip A ⇄ B (Full Size)",
-        compareStacked: "Stacked 100%",
-        compareSide: "Side by Side",
-        exportDiffJson: "Export ADR Diff JSON",
-        copyAdrPrompt: "Copy Agent ADR Prompt",
-        exportEnvJson: "Export Active Env JSON",
+        compareFlip: "Flip (100%)",
+        compareStacked: "Stacked",
+        compareSide: "Side-by-Side",
+        compareFocusDelta: "Focus Δ",
+        exportDiffJson: "ADR JSON",
+        copyAdrPrompt: "Copy Agent Prompt",
+        exportEnvJson: "Export Env JSON",
         diffTitle: "Architectural Diff",
-        addedNodes: "Added Nodes",
-        removedNodes: "Removed Nodes",
+        addedNodes: "Topology Lifecycle",
+        removedNodes: "Removed",
         changedNodes: "Modified Components",
-        edgeChanges: "Edge / Route Changes",
+        edgeChanges: "Route & Edge Deltas",
         rationaleTitle: "Architectural Decisions & Trade-offs",
         whyDecision: "Why this decision (code evidence):",
         hybridNuance: "Recommended hybrid / phased path:",
@@ -424,7 +570,7 @@ export function renderStudioHtml(spec) {
           markdown: "6. Reporte MD, CLI y MCP",
         },
         envLabel: "Entorno",
-        modeSingle: "Vista Única",
+        modeSingle: "Única",
         modeCompare: "Comparar A ⇄ B",
         flowLabel: "Flujo",
         labelsLabel: "Etiquetas",
@@ -444,17 +590,18 @@ export function renderStudioHtml(spec) {
         noFindings: "Sin hallazgos vinculados a este componente.",
         compareBase: "Base (A)",
         compareTarget: "Objetivo (B)",
-        compareFlip: "Flip A ⇄ B (Tamaño Real)",
-        compareStacked: "Apilado 100%",
+        compareFlip: "Flip (100%)",
+        compareStacked: "Apilado",
         compareSide: "Lado a Lado",
-        exportDiffJson: "Exportar ADR Diff JSON",
-        copyAdrPrompt: "Copiar Prompt Agente ADR",
+        compareFocusDelta: "Enfocar Δ",
+        exportDiffJson: "ADR JSON",
+        copyAdrPrompt: "Copiar Prompt Agente",
         exportEnvJson: "Exportar Entorno JSON",
         diffTitle: "Diferencias Arquitectónicas",
-        addedNodes: "Nodos Nuevos",
-        removedNodes: "Nodos Eliminados",
+        addedNodes: "Ciclo de Vida de Nodos",
+        removedNodes: "Eliminados",
         changedNodes: "Componentes Modificados",
-        edgeChanges: "Cambios en Enlaces / Rutas",
+        edgeChanges: "Deltas de Rutas y Enlaces",
         rationaleTitle: "Decisiones y Trade-offs Detrás de Este Cambio",
         whyDecision: "Por qué tomamos esta decisión (evidencia en código):",
         hybridNuance: "Variante híbrida / ruta recomendada:",
@@ -543,6 +690,7 @@ export function renderStudioHtml(spec) {
       compareB: ENV_KEYS[ENV_KEYS.length - 1],
       compareLayout: _hp.get("layout") || "flip",
       compareFlipSide: _hp.get("side") || "B",
+      compareFocusDelta: _hp.get("focus") === "1",
       sevFilter: "all",
       repoFilter: "all",
       searchQuery: "",
@@ -788,49 +936,98 @@ export function renderStudioHtml(spec) {
       return '<g transform="translate(' + x + ',' + y + ')" fill="none" stroke="' + color + '" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" opacity="0.9">' + p + '</g>';
     }
 
+    function computeTightViewBox(env, pad = 12) {
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      const expand = (x, y) => {
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      };
+      for (const z of env.zones || []) { expand(z.x, z.y); expand(z.x + z.w, z.y + z.h); }
+      for (const n of env.nodes || []) { expand(n.x, n.y); expand(n.x + n.w, n.y + n.h); }
+      for (const e of env.edges || []) {
+        for (const p of e.pts || []) expand(p[0], p[1]);
+      }
+      if (!Number.isFinite(minX) || !Number.isFinite(maxX) || maxX <= minX || maxY <= minY) {
+        return env.viewBox || "0 0 1200 600";
+      }
+      const x = Math.round(minX - pad);
+      const y = Math.round(minY - pad);
+      const w = Math.round((maxX - minX) + pad * 2);
+      const h = Math.round((maxY - minY) + pad * 2);
+      return x + " " + y + " " + w + " " + h;
+    }
+
     function renderTopologySvg(envKey, opts = {}) {
       const env = SPEC.environments[envKey];
       if (!env) return "";
-      const vb = env.viewBox || "0 0 1200 600";
+      const vb = opts.tightViewBox ? computeTightViewBox(env, 12) : (env.viewBox || "0 0 1200 600");
       const nodes = env.nodes || [];
       const edges = env.edges || [];
       const nodeMap = new Map(nodes.map((n) => [n.id, n]));
       const activeFlow = opts.flow || "all";
       const selectedId = opts.selectedNode || null;
+      const isCompare = Boolean(opts.isCompare);
+      const focusDelta = Boolean(opts.focusDelta);
       const diffTags = opts.diffTags || {}; // nodeId -> "NEW" | "REMOVED" | "CHANGED"
+      const diffEdgeTags = opts.diffEdgeTags || {}; // "from->to" -> "NEW" | "REMOVED" | "CHANGED"
       const uid = opts.uid || envKey;
 
       const defs = [
         '<defs>',
         '<linearGradient id="node-grad-' + uid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--svg-node-top)"/><stop offset="100%" stop-color="var(--svg-node-bot)"/></linearGradient>',
-        '<linearGradient id="zone-grad-' + uid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--svg-zone-top)"/><stop offset="100%" stop-color="var(--svg-zone-bot)"/></linearGradient>',
-        '<filter id="node-shadow-' + uid + '" x="-12%" y="-12%" width="124%" height="132%"><feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#020617" flood-opacity="0.24"/></filter>',
-        '<filter id="sel-glow-' + uid + '" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="4" stdDeviation="7" flood-color="#3b82f6" flood-opacity="0.38"/></filter>',
-        '<filter id="pill-shadow-' + uid + '" x="-15%" y="-20%" width="130%" height="150%"><feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#020617" flood-opacity="0.32"/></filter>',
-        '<marker id="arr-def-' + uid + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#64748b"/></marker>',
-        '<marker id="arr-ok-' + uid + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#22c55e"/></marker>',
-        '<marker id="arr-warn-' + uid + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#eab308"/></marker>',
-        '<marker id="arr-crit-' + uid + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#ef4444"/></marker>',
-        '<marker id="arr-pri-' + uid + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#3b82f6"/></marker>',
+        '<filter id="node-shadow-' + uid + '" x="-10%" y="-10%" width="120%" height="128%"><feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#000000" flood-opacity="0.16"/></filter>',
+        '<marker id="arr-def-' + uid + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--svg-edge)"/></marker>',
+        '<marker id="arr-ok-' + uid + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--success)"/></marker>',
+        '<marker id="arr-warn-' + uid + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--warning)"/></marker>',
+        '<marker id="arr-crit-' + uid + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--error)"/></marker>',
+        '<marker id="arr-pri-' + uid + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--primary)"/></marker>',
+        '<marker id="arr-add-' + uid + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--diff-add)"/></marker>',
+        '<marker id="arr-del-' + uid + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--diff-del)"/></marker>',
+        '<marker id="arr-mod-' + uid + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--diff-mod)"/></marker>',
         '</defs>',
       ].join("");
 
       const zonesSvg = (env.zones || []).map((z) => {
-        const zLblW = Math.min(z.w - 20, Math.max(76, (z.label || "").length * 6.8 + 18));
-        return '<g><rect x="' + z.x + '" y="' + z.y + '" width="' + z.w + '" height="' + z.h + '" rx="14" fill="url(#zone-grad-' + uid + ')" stroke="var(--svg-zone-stroke)" stroke-dasharray="4 4"/>' +
-          '<rect x="' + (z.x + 10) + '" y="' + (z.y + 8) + '" width="' + zLblW + '" height="19" rx="6" fill="var(--svg-pill-bg)" stroke="var(--svg-zone-stroke)" stroke-width="0.8"/>' +
-          '<text x="' + (z.x + 19) + '" y="' + (z.y + 20.5) + '" fill="var(--svg-sub)" font-size="9.5" font-weight="700" letter-spacing="0.08em">' + esc(z.label) + '</text></g>';
+        const zLblW = Math.min(z.w - 20, Math.max(76, (z.label || "").length * 6.5 + 18));
+        return '<g><rect x="' + z.x + '" y="' + z.y + '" width="' + z.w + '" height="' + z.h + '" rx="12" fill="var(--svg-zone-fill)" stroke="var(--svg-zone-stroke)" stroke-dasharray="4 4"/>' +
+          '<rect x="' + (z.x + 10) + '" y="' + (z.y + 8) + '" width="' + zLblW + '" height="18" rx="5" fill="var(--svg-pill-bg)" stroke="var(--svg-zone-stroke)" stroke-width="0.8"/>' +
+          '<text x="' + (z.x + 19) + '" y="' + (z.y + 20) + '" fill="var(--svg-sub)" font-size="9.2" font-weight="700" letter-spacing="0.08em">' + esc(z.label) + '</text></g>';
       }).join("");
 
       const edgesSvg = edges.map((e) => {
         const a = nodeMap.get(e.from);
         const b = nodeMap.get(e.to);
         if (!a || !b) return "";
+        const ek = e.from + "->" + e.to;
+        const edt = isCompare ? diffEdgeTags[ek] : null;
         const matchFlow = activeFlow === "all" || (e.flows || []).includes(activeFlow);
-        const opacity = matchFlow ? 0.96 : 0.14;
+        const isDimmed = isCompare && focusDelta && !edt;
+        const baseOpacity = !matchFlow ? 0.14 : (isDimmed ? 0.35 : 0.94);
         const tone = e.tone || "default";
-        const stroke = (tone === "critical" || tone === "error") ? "#ef4444" : tone === "warn" ? "#eab308" : tone === "ok" ? "#22c55e" : tone === "primary" ? "#3b82f6" : "#64748b";
-        const marker = (tone === "critical" || tone === "error") ? "arr-crit" : tone === "warn" ? "arr-warn" : tone === "ok" ? "arr-ok" : tone === "primary" ? "arr-pri" : "arr-def";
+
+        let stroke = "var(--svg-edge)";
+        let marker = "arr-def";
+        let dashAttr = e.dashed ? 'class="edge-flow"' : "";
+        let strokeW = (matchFlow && activeFlow !== "all") ? 2.1 : 1.65;
+
+        if (isCompare) {
+          if (edt === "NEW") {
+            stroke = "var(--diff-add)"; marker = "arr-add"; strokeW = 1.95;
+          } else if (edt === "REMOVED") {
+            stroke = "var(--diff-del)"; marker = "arr-del"; strokeW = 1.8; dashAttr = 'stroke-dasharray="5 4"';
+          } else if (edt === "CHANGED") {
+            stroke = "var(--diff-mod)"; marker = "arr-mod"; strokeW = 1.95;
+          } else {
+            stroke = "var(--svg-edge)"; marker = "arr-def"; strokeW = 1.5;
+          }
+        } else {
+          if (tone === "critical" || tone === "error") { stroke = "var(--error)"; marker = "arr-crit"; }
+          else if (tone === "warn") { stroke = "var(--warning)"; marker = "arr-warn"; }
+          else if (tone === "ok") { stroke = "var(--svg-edge)"; marker = "arr-def"; }
+          else if (tone === "primary") { stroke = "var(--primary)"; marker = "arr-pri"; }
+        }
 
         let pathD = "";
         let lx = e.lx;
@@ -848,52 +1045,136 @@ export function renderStudioHtml(spec) {
           lx = xm; ly = Math.round((y1 + y2) / 2) - 10;
         }
 
-        const showLabel = e.label && (opts.labelMode !== "compact" || matchFlow && activeFlow !== "all" || tone !== "default");
-        const pillW = e.label ? Math.max(66, e.label.length * 6.5 + 18) : 0;
+        const isSideCompact = isCompare && opts.compareLayout === "side";
+        const hoverOnlyLabel = isSideCompact && !edt;
+        const showLabel = e.label && (isCompare ? true : (opts.labelMode !== "compact" || (matchFlow && activeFlow !== "all") || tone === "critical" || tone === "warn"));
+        const fontSz = isSideCompact ? 9.8 : 10.2;
+        const pillH = isSideCompact ? 19 : 20;
+        const pillW = e.label ? Math.max(58, e.label.length * (isSideCompact ? 6.1 : 6.4) + 16) : 0;
+        const pillBorder = isCompare
+          ? (edt ? stroke : "var(--svg-node-border)")
+          : ((tone === "critical" || tone === "error" || tone === "warn") ? stroke : "var(--svg-node-border)");
+        const pillBorderOp = (isCompare ? Boolean(edt) : (tone === "critical" || tone === "error" || tone === "warn")) ? "0.52" : "0.9";
         const labelSvg = showLabel
-          ? '<g filter="url(#pill-shadow-' + uid + ')"><rect x="' + (lx - pillW / 2) + '" y="' + (ly - 10.5) + '" width="' + pillW + '" height="21" rx="6.5" fill="var(--svg-pill-bg)" stroke="' + stroke + '" stroke-opacity="0.62" stroke-width="1"/>' +
-            '<text x="' + lx + '" y="' + (ly + 3.5) + '" text-anchor="middle" fill="var(--svg-title)" font-size="10.2" font-weight="600">' + esc(e.label) + '</text></g>'
+          ? '<g class="' + (hoverOnlyLabel ? 'edge-label-hover-only' : '') + '"><rect x="' + (lx - pillW / 2) + '" y="' + (ly - pillH / 2) + '" width="' + pillW + '" height="' + pillH + '" rx="5.5" fill="var(--svg-pill-bg)" stroke="' + pillBorder + '" stroke-opacity="' + pillBorderOp + '" stroke-width="0.9"/>' +
+            '<text x="' + lx + '" y="' + (ly + 3.4) + '" text-anchor="middle" fill="var(--svg-title)" font-size="' + fontSz + '" font-weight="600">' + esc(e.label) + '</text></g>'
           : "";
 
-        return '<g class="edge-group" data-from="' + esc(e.from) + '" data-to="' + esc(e.to) + '" opacity="' + opacity + '">' +
-          '<path d="' + pathD + '" fill="none" stroke="' + stroke + '" stroke-width="' + (matchFlow && activeFlow !== "all" ? 2.2 : 1.75) + '" ' +
-          (e.dashed ? 'class="edge-flow"' : '') + ' marker-end="url(#' + marker + '-' + uid + ')" stroke-linejoin="round" stroke-linecap="round"/>' +
+        return '<g class="edge-group' + (isDimmed ? ' is-dimmed' : '') + '" data-from="' + esc(e.from) + '" data-to="' + esc(e.to) + '" opacity="' + baseOpacity + '">' +
+          '<path d="' + pathD + '" fill="none" stroke="' + stroke + '" stroke-width="' + strokeW + '" ' +
+          dashAttr + ' marker-end="url(#' + marker + '-' + uid + ')" stroke-linejoin="round" stroke-linecap="round"/>' +
           labelSvg + '</g>';
       }).join("");
 
       const nodesSvg = nodes.map((n) => {
-        const isSel = selectedId === n.id;
+        const isSel = !isCompare && selectedId === n.id;
+        const isRisk = n.status === "warn" || n.status === "critical";
         const c = statusColor(n.status);
-        const dt = diffTags[n.id];
-        const diffBadge = dt
-          ? '<g><rect x="' + (n.x + n.w - 64) + '" y="' + (n.y - 10) + '" width="62" height="18" rx="5" fill="' +
-            (dt === "NEW" ? "#15803d" : dt === "REMOVED" ? "#b91c1c" : "#1d4ed8") + '"/>' +
-            '<text x="' + (n.x + n.w - 33) + '" y="' + (n.y + 2) + '" text-anchor="middle" fill="#fff" font-size="9.5" font-weight="700" letter-spacing="0.04em">' + dt + '</text></g>'
+        const dt = isCompare ? diffTags[n.id] : null;
+        const isDimmed = isCompare && focusDelta && !dt;
+
+        // Card border & accent logic: Monochrome-first for healthy, semantic punctuation for risks/diffs
+        let rectStroke = "var(--svg-node-border)";
+        let rectStrokeW = 1.1;
+        let rectDash = "";
+        let leftBarSvg = "";
+        let topTintSvg = "";
+        let iconBg = "var(--surface-2)";
+        let iconBorder = "var(--svg-node-border)";
+        let iconStroke = "var(--muted-foreground)";
+        let topRightSvg = "";
+        let cardOpacity = "";
+
+        if (isCompare) {
+          if (dt === "NEW") {
+            rectStroke = "var(--diff-add)";
+            rectStrokeW = 1.5;
+            topTintSvg = '<rect x="' + (n.x + 1) + '" y="' + (n.y + 1) + '" width="' + (n.w - 2) + '" height="31" rx="9" fill="var(--diff-add-bg)" pointer-events="none"/>';
+            topRightSvg = '<g><rect x="' + (n.x + n.w - 41) + '" y="' + (n.y + 9) + '" width="33" height="16" rx="4" fill="var(--diff-add-bg)" stroke="var(--diff-add)" stroke-opacity="0.45" stroke-width="0.8"/>' +
+              '<text x="' + (n.x + n.w - 24.5) + '" y="' + (n.y + 19.6) + '" text-anchor="middle" fill="var(--diff-add)" font-family="var(--font-mono)" font-size="8.2" font-weight="700">+NEW</text></g>';
+          } else if (dt === "REMOVED") {
+            rectStroke = "var(--diff-del)";
+            rectStrokeW = 1.5;
+            rectDash = ' stroke-dasharray="5 3"';
+            cardOpacity = ' opacity="0.78"';
+            topRightSvg = '<g><rect x="' + (n.x + n.w - 41) + '" y="' + (n.y + 9) + '" width="33" height="16" rx="4" fill="var(--diff-del-bg)" stroke="var(--diff-del)" stroke-opacity="0.45" stroke-width="0.8"/>' +
+              '<text x="' + (n.x + n.w - 24.5) + '" y="' + (n.y + 19.6) + '" text-anchor="middle" fill="var(--diff-del)" font-family="var(--font-mono)" font-size="8.2" font-weight="700">−DEL</text></g>';
+          } else if (dt === "CHANGED") {
+            rectStroke = opts.compareSide === "B" ? "var(--diff-mod)" : "var(--svg-node-border)";
+            rectStrokeW = opts.compareSide === "B" ? 1.5 : 1.15;
+            topRightSvg = '<g><rect x="' + (n.x + n.w - 41) + '" y="' + (n.y + 9) + '" width="33" height="16" rx="4" fill="var(--diff-mod-bg)" stroke="var(--diff-mod)" stroke-opacity="0.45" stroke-width="0.8"/>' +
+              '<text x="' + (n.x + n.w - 24.5) + '" y="' + (n.y + 19.6) + '" text-anchor="middle" fill="var(--diff-mod)" font-family="var(--font-mono)" font-size="8.2" font-weight="700">ΔMOD</text></g>';
+          } else {
+            topRightSvg = '<circle cx="' + (n.x + n.w - 14) + '" cy="' + (n.y + 18) + '" r="3" fill="' + c + '"/>';
+          }
+        } else {
+          if (isRisk) {
+            rectStroke = 'color-mix(in srgb, ' + c + ' 52%, var(--svg-node-border))';
+            rectStrokeW = 1.25;
+            leftBarSvg = '<rect x="' + (n.x + 0.6) + '" y="' + (n.y + 10) + '" width="2.5" height="' + (n.h - 20) + '" rx="1.25" fill="' + c + '"/>';
+            iconBg = 'color-mix(in srgb, ' + c + ' 11%, var(--surface-2))';
+            iconBorder = 'color-mix(in srgb, ' + c + ' 34%, var(--svg-node-border))';
+            iconStroke = c;
+          }
+          const pulseSvg = n.status === "critical"
+            ? '<circle class="pulse-ring" cx="' + (n.x + n.w - 14) + '" cy="' + (n.y + 18) + '" r="3.5" fill="none" stroke="' + c + '" stroke-width="1.3"/>'
+            : "";
+          topRightSvg = pulseSvg + '<circle cx="' + (n.x + n.w - 14) + '" cy="' + (n.y + 18) + '" r="3" fill="' + c + '"/>';
+        }
+
+        if (isSel) {
+          rectStroke = "var(--primary)";
+          rectStrokeW = 2;
+        }
+        const selRingSvg = isSel
+          ? '<rect x="' + (n.x - 3) + '" y="' + (n.y - 3) + '" width="' + (n.w + 6) + '" height="' + (n.h + 6) + '" rx="13" fill="none" stroke="var(--primary)" stroke-width="3" stroke-opacity="0.22" pointer-events="none"/>'
           : "";
 
-        const badgeSvg = n.badge
-          ? '<rect x="' + (n.x + 12) + '" y="' + (n.y + n.h - 26) + '" width="' + Math.min(n.w - 24, Math.max(72, n.badge.length * 6.4 + 16)) + '" height="18" rx="5" fill="color-mix(in srgb, ' + c + ' 12%, transparent)" stroke="' + c + '" stroke-opacity="0.45"/>' +
-            '<text x="' + (n.x + 19) + '" y="' + (n.y + n.h - 13.5) + '" fill="' + c + '" font-size="9.8" font-weight="600">' + esc(n.badge) + '</text>'
-          : "";
+        // Bottom metadata chip: neutral monospace for healthy, semantic tint for risk
+        let badgeSvg = "";
+        if (n.badge) {
+          const chipW = Math.min(n.w - 24, Math.max(64, n.badge.length * 6.2 + 16));
+          const chipFill = (!isCompare && isRisk) ? ('color-mix(in srgb, ' + c + ' 11%, transparent)') : "var(--svg-chip-bg)";
+          const chipStroke = (!isCompare && isRisk) ? ('color-mix(in srgb, ' + c + ' 38%, transparent)') : "var(--svg-node-border)";
+          const chipText = (!isCompare && isRisk) ? (n.status === "critical" ? "var(--error-fg)" : "var(--warning-fg)") : "var(--muted-foreground)";
+          badgeSvg = '<rect x="' + (n.x + 12) + '" y="' + (n.y + n.h - 25) + '" width="' + chipW + '" height="17" rx="4.5" fill="' + chipFill + '" stroke="' + chipStroke + '" stroke-width="0.85"/>' +
+            '<text x="' + (n.x + 19) + '" y="' + (n.y + n.h - 13.5) + '" fill="' + chipText + '" font-family="var(--font-mono)" font-size="9.6" font-weight="500">' + esc(n.badge) + '</text>';
+        }
 
-        const pulseSvg = n.status === "critical"
-          ? '<circle class="pulse-ring" cx="' + (n.x + n.w - 14) + '" cy="' + (n.y + 18) + '" r="4" fill="none" stroke="' + c + '" stroke-width="1.5"/>'
-          : "";
+        // Proportional width estimate to avoid unnecessary truncation while preventing badge overlap
+        const estTextW = (str, fs) => {
+          let units = 0;
+          for (const ch of String(str || "")) {
+            units += /[iIl1.,·\s]/.test(ch) ? 0.32 : /[A-Z]/.test(ch) ? 0.62 : 0.53;
+          }
+          return units * fs;
+        };
+        const rawTitle = String(n.label || "");
+        const titleX = isCompare && dt ? (n.x + 35) : (n.x + 38);
+        const titleMaxW = isCompare && dt ? (n.w - 78) : (n.w - 60);
+        let titleFontSz = 12.4;
+        if (isCompare && dt) {
+          if (estTextW(rawTitle, 12.4) > titleMaxW) titleFontSz = 11.4;
+          if (estTextW(rawTitle, titleFontSz) > titleMaxW) titleFontSz = 10.8;
+        }
+        let displayTitle = rawTitle;
+        if (isCompare && dt && estTextW(rawTitle, titleFontSz) > titleMaxW) {
+          let cut = rawTitle.length - 1;
+          while (cut > 4 && estTextW(rawTitle.slice(0, cut) + "…", titleFontSz) > titleMaxW) cut--;
+          displayTitle = rawTitle.slice(0, cut) + "…";
+        }
 
-        const cardFilter = isSel ? ' filter="url(#sel-glow-' + uid + ')"' : ' filter="url(#node-shadow-' + uid + ')"';
-        const cardDash = dt === "REMOVED" ? ' stroke-dasharray="5 3"' : '';
-        const cardOpacity = dt === "REMOVED" ? ' opacity="0.72"' : '';
-
-        return '<g class="node-group" data-node="' + esc(n.id) + '" data-env="' + esc(envKey) + '"' + cardFilter + cardOpacity + '>' +
-          '<rect class="node-rect" x="' + n.x + '" y="' + n.y + '" width="' + n.w + '" height="' + n.h + '" rx="11" fill="url(#node-grad-' + uid + ')" stroke="' + (isSel ? "var(--primary)" : c) + '" stroke-width="' + (isSel ? 2.4 : 1.35) + '" stroke-opacity="' + (isSel ? 1 : 0.72) + '"' + cardDash + '/>' +
-          '<rect x="' + n.x + '" y="' + (n.y + 8) + '" width="3.5" height="' + (n.h - 16) + '" rx="2" fill="' + c + '"/>' +
-          '<rect x="' + (n.x + 11) + '" y="' + (n.y + 10) + '" width="22" height="22" rx="6" fill="color-mix(in srgb, ' + c + ' 13%, transparent)" stroke="' + c + '" stroke-opacity="0.32" stroke-width="0.9"/>' +
-          nodeCategoryIcon(n, n.x + 15, n.y + 14, c) +
-          pulseSvg +
-          '<circle cx="' + (n.x + n.w - 14) + '" cy="' + (n.y + 18) + '" r="4" fill="' + c + '"/>' +
-          '<text x="' + (n.x + 39) + '" y="' + (n.y + 24.5) + '" fill="var(--svg-title)" font-size="12" font-weight="700" letter-spacing="-0.01em">' + esc(n.label) + '</text>' +
-          '<text x="' + (n.x + 13) + '" y="' + (n.y + 46) + '" fill="var(--svg-sub)" font-size="10.4">' + esc(n.sub || "") + '</text>' +
-          badgeSvg + diffBadge + '</g>';
+        return '<g class="node-group' + (isDimmed ? ' is-dimmed' : '') + '" data-node="' + esc(n.id) + '" data-env="' + esc(envKey) + '" filter="url(#node-shadow-' + uid + ')"' + cardOpacity + '>' +
+          selRingSvg +
+          '<rect class="node-rect" x="' + n.x + '" y="' + n.y + '" width="' + n.w + '" height="' + n.h + '" rx="10" fill="url(#node-grad-' + uid + ')" stroke="' + rectStroke + '" stroke-width="' + rectStrokeW + '"' + rectDash + '/>' +
+          topTintSvg +
+          leftBarSvg +
+          '<rect x="' + (n.x + 10) + '" y="' + (n.y + 9) + '" width="21" height="21" rx="5.5" fill="' + iconBg + '" stroke="' + iconBorder + '" stroke-width="0.85"/>' +
+          nodeCategoryIcon(n, n.x + 13.5, n.y + 12.5, iconStroke) +
+          topRightSvg +
+          '<text x="' + titleX + '" y="' + (n.y + 23.5) + '" fill="var(--svg-title)" font-size="' + titleFontSz + '" font-weight="650" letter-spacing="-0.015em">' + esc(displayTitle) + '</text>' +
+          '<text x="' + (n.x + 12) + '" y="' + (n.y + 45.5) + '" fill="var(--svg-sub)" font-size="10.6">' + esc(n.sub || "") + '</text>' +
+          badgeSvg + '</g>';
       }).join("");
 
       const transform = opts.zoom && opts.zoom !== 1 ? ' style="transform: scale(' + opts.zoom + ');"' : "";
@@ -917,24 +1198,29 @@ export function renderStudioHtml(spec) {
       const activeEnv = SPEC.environments[state.env] || {};
       const costPreview = estimateCost(SPEC, state.cost);
       const costDisplay = SPEC.project?.costSummary || ("~$" + costPreview.totalMonthlyUsd + "/mo");
+      const nodesDisplay = (state.compareMode && ENV_KEYS.length > 1)
+        ? ((SPEC.environments[state.compareA]?.nodes || []).length + " → " + (SPEC.environments[state.compareB]?.nodes || []).length)
+        : String((activeEnv.nodes || []).length);
 
       return '<header class="card col" style="gap:10px;">' +
         '<div class="row-between">' +
           '<div class="row" style="gap:12px;">' +
-            '<div style="width:40px;height:40px;border-radius:11px;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg, color-mix(in srgb,var(--primary) 26%,transparent), color-mix(in srgb,var(--chart-2) 18%,transparent));border:1px solid color-mix(in srgb,var(--primary) 48%,transparent);box-shadow:0 0 22px color-mix(in srgb,var(--primary) 22%,transparent);">' +
-              '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2"><rect x="2" y="3" width="8" height="7" rx="1.5"/><rect x="14" y="3" width="8" height="7" rx="1.5"/><rect x="8" y="14" width="8" height="7" rx="1.5"/><path d="M6 10v2a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-2"/><path d="M12 12v2"/></svg>' +
+            '<div style="width:38px;height:38px;border-radius:9px;display:flex;align-items:center;justify-content:center;background:var(--surface-2);border:1px solid var(--border);">' +
+              '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="var(--foreground)" stroke-width="1.9"><rect x="2" y="3" width="8" height="7" rx="1.5"/><rect x="14" y="3" width="8" height="7" rx="1.5"/><rect x="8" y="14" width="8" height="7" rx="1.5"/><path d="M6 10v2a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-2"/><path d="M12 12v2"/></svg>' +
             '</div>' +
             '<div>' +
-              '<div class="row" style="gap:8px;"><span class="lg" style="letter-spacing:-0.02em;">' + esc(SPEC.project?.name || "Project") + '</span><span class="badge badge-primary">' + T.studioTag + '</span>' +
+              '<div class="row" style="gap:8px;"><span class="lg" style="letter-spacing:-0.02em;">' + esc(SPEC.project?.name || "Project") + '</span><span class="badge badge-neutral">' + T.studioTag + '</span>' +
               (SPEC.project?.org ? '<span class="xs muted">' + esc(SPEC.project.org) + '</span>' : '') + '</div>' +
               '<div class="xs muted">' + esc(SPEC.project?.subtitle || SPEC.project?.tagline || "") + '</div>' +
             '</div>' +
           '</div>' +
-          '<div class="row" style="gap:8px;">' +
-            '<div class="kpi" style="--kpi-accent:var(--error);"><div class="kpi-label">' + T.kpiCritical + '</div><div class="kpi-val" style="color:var(--error);">' + fSummary.critical + '</div></div>' +
-            '<div class="kpi" style="--kpi-accent:var(--warning);"><div class="kpi-label">' + T.kpiHigh + '</div><div class="kpi-val" style="color:var(--warning);">' + fSummary.high + '</div></div>' +
-            '<div class="kpi" style="--kpi-accent:var(--primary);"><div class="kpi-label">' + T.kpiNodes + '</div><div class="kpi-val">' + (activeEnv.nodes || []).length + '</div></div>' +
-            '<div class="kpi" style="--kpi-accent:var(--chart-2);"><div class="kpi-label">' + T.kpiCost + '</div><div class="kpi-val" style="color:var(--chart-2);">' + esc(costDisplay) + '</div></div>' +
+          '<div class="row" style="gap:10px;">' +
+            '<div class="metric-cluster">' +
+              '<div class="metric-item"><span class="metric-label">' + T.kpiCritical + '</span><span class="metric-val">' + (fSummary.critical > 0 ? '<span class="dot" style="background:var(--error);"></span>' : '') + fSummary.critical + '</span></div>' +
+              '<div class="metric-item"><span class="metric-label">' + T.kpiHigh + '</span><span class="metric-val">' + (fSummary.high > 0 ? '<span class="dot" style="background:var(--warning);"></span>' : '') + fSummary.high + '</span></div>' +
+              '<div class="metric-item"><span class="metric-label">' + T.kpiNodes + '</span><span class="metric-val">' + esc(nodesDisplay) + '</span></div>' +
+              '<div class="metric-item"><span class="metric-label">' + T.kpiCost + '</span><span class="metric-val">' + esc(costDisplay) + '</span></div>' +
+            '</div>' +
             '<div class="toolbar-group">' +
               '<button class="btn btn-sm" data-action="toggle-theme" title="Toggle theme (T)">' + (currentTheme === "dark" ? "☀ Light" : "☾ Dark") + '</button>' +
               '<button class="btn btn-sm" data-action="import-spec">' + (LOCALE === "es" ? "Importar" : "Import") + '</button>' +
@@ -943,7 +1229,7 @@ export function renderStudioHtml(spec) {
             '</div>' +
           '</div>' +
         '</div>' +
-        '<div class="row-between" style="border-top:1px solid var(--border);padding-top:10px;">' +
+        '<div class="row-between" style="border-top:1px solid var(--border);padding-top:9px;">' +
           '<nav class="tabs" style="border-top:none;padding-top:0;">' +
             Object.entries(T.tabs).map(([k, lbl]) =>
               '<button class="tab-btn' + (state.tab === k ? " active" : "") + '" data-tab="' + k + '">' + esc(lbl) + '</button>'
@@ -960,69 +1246,236 @@ export function renderStudioHtml(spec) {
       const node = (env.nodes || []).find((n) => n.id === state.selectedNode) || (env.nodes || [])[0];
       const linkedFindings = node ? (SPEC.findings || []).filter((f) => (f.nodeIds || []).includes(node.id)) : [];
 
-      const topBar = '<div class="card row-between">' +
+      const zoomCluster = '<div class="toolbar-group">' +
+        '<button class="btn btn-sm btn-icon" data-action="zoom" data-val="out" title="Zoom out (−)">−</button>' +
+        '<span class="xs mono muted" style="padding:0 5px;">' + Math.round(state.zoom * 100) + '%</span>' +
+        '<button class="btn btn-sm btn-icon" data-action="zoom" data-val="in" title="Zoom in (+)">+</button>' +
+        '<button class="btn btn-sm" data-action="zoom" data-val="reset" title="Reset zoom (0)">' + T.zoomFit + '</button>' +
+      '</div>';
+
+      const topBar = '<div class="card row-between" style="padding:9px 12px;">' +
         '<div class="row" style="gap:8px;">' +
-          '<button class="btn' + (!state.compareMode ? " active" : "") + '" data-action="set-compare" data-val="false">' + T.modeSingle + '</button>' +
-          (ENV_KEYS.length > 1 ? '<button class="btn' + (state.compareMode ? " active" : "") + '" data-action="set-compare" data-val="true">' + T.modeCompare + '</button>' : '') +
+          '<div class="toolbar-group">' +
+            '<button class="btn btn-sm' + (!state.compareMode ? " active" : "") + '" data-action="set-compare" data-val="false">' + T.modeSingle + '</button>' +
+            (ENV_KEYS.length > 1 ? '<button class="btn btn-sm' + (state.compareMode ? " active" : "") + '" data-action="set-compare" data-val="true">' + T.modeCompare + '</button>' : '') +
+          '</div>' +
           (!state.compareMode
-            ? ENV_KEYS.map((k) => '<button class="btn btn-sm' + (state.env === k ? " active" : "") + '" data-action="set-env" data-val="' + esc(k) + '">' + esc(SPEC.environments[k].shortName || SPEC.environments[k].name || k) + '</button>').join("")
-            : '<label class="xs muted">' + T.compareBase + ' <select class="select" id="sel-comp-a">' + ENV_KEYS.map((k) => '<option value="' + esc(k) + '"' + (state.compareA === k ? " selected" : "") + '>' + esc(SPEC.environments[k].shortName || k) + '</option>').join("") + '</select></label>' +
-              '<label class="xs muted">' + T.compareTarget + ' <select class="select" id="sel-comp-b">' + ENV_KEYS.map((k) => '<option value="' + esc(k) + '"' + (state.compareB === k ? " selected" : "") + '>' + esc(SPEC.environments[k].shortName || k) + '</option>').join("") + '</select></label>'
+            ? '<div class="toolbar-group">' + ENV_KEYS.map((k) => '<button class="btn btn-sm' + (state.env === k ? " active" : "") + '" data-action="set-env" data-val="' + esc(k) + '">' + esc(SPEC.environments[k].shortName || SPEC.environments[k].name || k) + '</button>').join("") + '</div>'
+            : '<div class="row" style="gap:5px;">' +
+                '<span class="cmp-pill">A</span>' +
+                '<select class="select select-sm" id="sel-comp-a">' + ENV_KEYS.map((k) => '<option value="' + esc(k) + '"' + (state.compareA === k ? " selected" : "") + '>' + esc(SPEC.environments[k].shortName || k) + '</option>').join("") + '</select>' +
+                '<button class="btn btn-sm btn-icon" data-action="swap-compare" title="Swap A ⇄ B">⇄</button>' +
+                '<span class="cmp-pill">B</span>' +
+                '<select class="select select-sm" id="sel-comp-b">' + ENV_KEYS.map((k) => '<option value="' + esc(k) + '"' + (state.compareB === k ? " selected" : "") + '>' + esc(SPEC.environments[k].shortName || k) + '</option>').join("") + '</select>' +
+              '</div>'
           ) +
         '</div>' +
-        '<div class="row" style="gap:6px;">' +
+        '<div class="row" style="gap:8px;">' +
           (!state.compareMode
-            ? '<button class="btn btn-sm" data-action="zoom" data-val="out">−</button>' +
-              '<span class="xs mono muted">' + Math.round(state.zoom * 100) + '%</span>' +
-              '<button class="btn btn-sm" data-action="zoom" data-val="in">+</button>' +
-              '<button class="btn btn-sm" data-action="zoom" data-val="reset">' + T.zoomFit + '</button>' +
+            ? zoomCluster +
               '<button class="btn btn-sm" data-action="export-env">' + T.exportEnvJson + '</button>'
-            : '<button class="btn btn-sm' + (state.compareLayout === "flip" ? " active" : "") + '" data-action="set-clayout" data-val="flip">' + T.compareFlip + '</button>' +
-              '<button class="btn btn-sm' + (state.compareLayout === "stacked" ? " active" : "") + '" data-action="set-clayout" data-val="stacked">' + T.compareStacked + '</button>' +
-              '<button class="btn btn-sm' + (state.compareLayout === "side" ? " active" : "") + '" data-action="set-clayout" data-val="side">' + T.compareSide + '</button>' +
-              '<button class="btn btn-sm btn-primary" data-action="export-diff">' + T.exportDiffJson + '</button>' +
-              '<button class="btn btn-sm" data-action="copy-adr-prompt">' + T.copyAdrPrompt + '</button>'
+            : '<div class="toolbar-group">' +
+                '<button class="btn btn-sm' + (state.compareLayout === "flip" ? " active" : "") + '" data-action="set-clayout" data-val="flip">' + T.compareFlip + '</button>' +
+                '<button class="btn btn-sm' + (state.compareLayout === "side" ? " active" : "") + '" data-action="set-clayout" data-val="side">' + T.compareSide + '</button>' +
+                '<button class="btn btn-sm' + (state.compareLayout === "stacked" ? " active" : "") + '" data-action="set-clayout" data-val="stacked">' + T.compareStacked + '</button>' +
+              '</div>' +
+              '<button class="btn btn-sm' + (state.compareFocusDelta ? " active" : "") + '" data-action="toggle-focus-delta" title="Dim unchanged nodes and edges">' + T.compareFocusDelta + '</button>' +
+              zoomCluster +
+              '<div class="row" style="gap:5px;">' +
+                '<button class="btn btn-sm" data-action="export-diff">' + T.exportDiffJson + '</button>' +
+                '<button class="btn btn-sm" data-action="copy-adr-prompt">' + T.copyAdrPrompt + '</button>' +
+              '</div>'
           ) +
         '</div>' +
       '</div>';
 
       if (state.compareMode && ENV_KEYS.length > 1) {
         const diff = diffEnvironments(SPEC, state.compareA, state.compareB);
+        const envAObj = SPEC.environments[state.compareA] || {};
+        const envBObj = SPEC.environments[state.compareB] || {};
         const tagsA = {};
         const tagsB = {};
         for (const n of diff.removedNodes) tagsA[n.id] = "REMOVED";
         for (const n of diff.addedNodes) tagsB[n.id] = "NEW";
         for (const n of diff.changedNodes) { tagsA[n.id] = "CHANGED"; tagsB[n.id] = "CHANGED"; }
 
+        const edgeTagsA = {};
+        const edgeTagsB = {};
+        for (const e of diff.removedEdges) edgeTagsA[e.from + "->" + e.to] = "REMOVED";
+        for (const e of diff.addedEdges) edgeTagsB[e.from + "->" + e.to] = "NEW";
+        for (const e of diff.changedEdges) {
+          edgeTagsA[e.from + "->" + e.to] = "CHANGED";
+          edgeTagsB[e.from + "->" + e.to] = "CHANGED";
+        }
+
+        const labelById = new Map();
+        for (const n of envAObj.nodes || []) labelById.set(n.id, n.label);
+        for (const n of envBObj.nodes || []) labelById.set(n.id, n.label);
+        const resolveLabel = (id) => labelById.get(id) || id;
+
+        const summaryA = '<span class="xs mono muted nowrap">' + diff.fromEnv.nodeCount + ' ' + T.kpiNodes.toLowerCase() +
+          (diff.summary.removedNodes ? ' · <span style="color:var(--diff-del);">−' + diff.summary.removedNodes + '</span>' : '') +
+          (diff.summary.changedNodes ? ' · <span style="color:var(--diff-mod);">Δ' + diff.summary.changedNodes + '</span>' : '') + '</span>';
+        const summaryB = '<span class="xs mono muted nowrap">' + diff.toEnv.nodeCount + ' ' + T.kpiNodes.toLowerCase() +
+          (diff.summary.addedNodes ? ' · <span style="color:var(--diff-add);">+' + diff.summary.addedNodes + '</span>' : '') +
+          (diff.summary.changedNodes ? ' · <span style="color:var(--diff-mod);">Δ' + diff.summary.changedNodes + '</span>' : '') + '</span>';
+
         let canvasHtml = "";
         if (state.compareLayout === "flip") {
           const showingA = state.compareFlipSide === "A";
           const activeKey = showingA ? state.compareA : state.compareB;
-          canvasHtml = '<div class="card col">' +
-            '<div class="row-between">' +
-              '<div class="row">' +
-                '<button class="btn' + (showingA ? " active" : "") + '" data-action="set-flip" data-val="A">A: ' + esc(diff.fromEnv.name) + '</button>' +
-                '<button class="btn' + (!showingA ? " active" : "") + '" data-action="set-flip" data-val="B">B: ' + esc(diff.toEnv.name) + '</button>' +
+          canvasHtml = '<div class="canvas-wrap">' +
+            '<div class="canvas-header">' +
+              '<div class="row" style="gap:6px;">' +
+                '<div class="toolbar-group">' +
+                  '<button class="btn btn-sm' + (showingA ? " active" : "") + '" data-action="set-flip" data-val="A">A · ' + esc(diff.fromEnv.name) + '</button>' +
+                  '<button class="btn btn-sm' + (!showingA ? " active" : "") + '" data-action="set-flip" data-val="B">B · ' + esc(diff.toEnv.name) + '</button>' +
+                '</div>' +
               '</div>' +
-              '<span class="xs muted">+' + diff.summary.addedNodes + ' / -' + diff.summary.removedNodes + ' / Δ' + diff.summary.changedNodes + '</span>' +
+              '<span class="xs mono muted">' +
+                '<span style="color:var(--diff-add);">+' + diff.summary.addedNodes + '</span> / ' +
+                '<span style="color:var(--diff-del);">−' + diff.summary.removedNodes + '</span> / ' +
+                '<span style="color:var(--diff-mod);">Δ' + diff.summary.changedNodes + '</span>' +
+              '</span>' +
             '</div>' +
-            '<div class="canvas-wrap"><div class="canvas-viewport">' + renderTopologySvg(activeKey, { diffTags: showingA ? tagsA : tagsB, uid: "flip-" + activeKey }) + '</div></div>' +
+            '<div class="canvas-viewport">' + renderTopologySvg(activeKey, {
+              isCompare: true,
+              compareSide: showingA ? "A" : "B",
+              compareLayout: "flip",
+              focusDelta: state.compareFocusDelta,
+              diffTags: showingA ? tagsA : tagsB,
+              diffEdgeTags: showingA ? edgeTagsA : edgeTagsB,
+              zoom: state.zoom,
+              uid: "flip-" + activeKey,
+            }) + '</div>' +
           '</div>';
         } else {
-          const cls = state.compareLayout === "side" ? "grid-compare-side" : "col";
+          const isSide = state.compareLayout === "side";
+          const cls = isSide ? "grid-compare-side" : "col";
           canvasHtml = '<div class="' + cls + '">' +
-            '<div class="card col"><div class="row-between"><span class="semibold">A: ' + esc(diff.fromEnv.name) + '</span><span class="xs muted">' + diff.fromEnv.nodeCount + ' ' + T.kpiNodes.toLowerCase() + '</span></div>' +
-            '<div class="canvas-wrap"><div class="canvas-viewport">' + renderTopologySvg(state.compareA, { diffTags: tagsA, uid: "cmp-a" }) + '</div></div></div>' +
-            '<div class="card col"><div class="row-between"><span class="semibold">B: ' + esc(diff.toEnv.name) + '</span><span class="xs muted">' + diff.toEnv.nodeCount + ' ' + T.kpiNodes.toLowerCase() + '</span></div>' +
-            '<div class="canvas-wrap"><div class="canvas-viewport">' + renderTopologySvg(state.compareB, { diffTags: tagsB, uid: "cmp-b" }) + '</div></div></div>' +
+            '<div class="canvas-wrap">' +
+              '<div class="canvas-header">' +
+                '<div class="row truncate" style="gap:7px;flex-wrap:nowrap;min-width:0;"><span class="cmp-pill">A</span><span class="semibold xs truncate">' + esc(diff.fromEnv.name) + '</span></div>' +
+                summaryA +
+              '</div>' +
+              '<div class="canvas-viewport">' + renderTopologySvg(state.compareA, {
+                isCompare: true,
+                compareSide: "A",
+                compareLayout: state.compareLayout,
+                tightViewBox: isSide,
+                focusDelta: state.compareFocusDelta,
+                diffTags: tagsA,
+                diffEdgeTags: edgeTagsA,
+                zoom: state.zoom,
+                uid: "cmp-a",
+              }) + '</div>' +
+            '</div>' +
+            '<div class="canvas-wrap">' +
+              '<div class="canvas-header">' +
+                '<div class="row truncate" style="gap:7px;flex-wrap:nowrap;min-width:0;"><span class="cmp-pill">B</span><span class="semibold xs truncate">' + esc(diff.toEnv.name) + '</span></div>' +
+                summaryB +
+              '</div>' +
+              '<div class="canvas-viewport">' + renderTopologySvg(state.compareB, {
+                isCompare: true,
+                compareSide: "B",
+                compareLayout: state.compareLayout,
+                tightViewBox: isSide,
+                focusDelta: state.compareFocusDelta,
+                diffTags: tagsB,
+                diffEdgeTags: edgeTagsB,
+                zoom: state.zoom,
+                uid: "cmp-b",
+              }) + '</div>' +
+            '</div>' +
           '</div>';
         }
+
+        const FIELD_PRIORITY = { label: 1, sub: 2, badge: 3, scaling: 4, tech: 5, role: 6 };
+        const FIELD_NAMES = { label: "name", sub: "detail", badge: "tag", scaling: "scale", tech: "stack", role: "role" };
+        const truncDelta = (s, n = 28) => {
+          const str = String(s || "").trim();
+          return str.length > n ? str.slice(0, n - 1) + "…" : str;
+        };
+
+        const lifecycleRows =
+          diff.addedNodes.map((n) =>
+            '<div class="diff-row" data-diff-node="' + esc(n.id) + '">' +
+              '<span class="diff-gutter diff-gutter-add">+</span>' +
+              '<div class="col" style="gap:1px;min-width:0;flex:1;">' +
+                '<span class="xs semibold">' + esc(n.label) + '</span>' +
+                '<span class="xs muted truncate">' + esc(n.sub || n.role || "") + '</span>' +
+              '</div>' +
+            '</div>'
+          ).join("") +
+          diff.removedNodes.map((n) =>
+            '<div class="diff-row" data-diff-node="' + esc(n.id) + '">' +
+              '<span class="diff-gutter diff-gutter-del">−</span>' +
+              '<div class="col" style="gap:1px;min-width:0;flex:1;">' +
+                '<span class="xs semibold">' + esc(n.label) + '</span>' +
+                '<span class="xs muted truncate">' + esc(n.sub || n.role || "") + '</span>' +
+              '</div>' +
+            '</div>'
+          ).join("");
+
+        const modifiedRows = diff.changedNodes.map((c) => {
+          const statusChanged = c.statusFrom && c.statusTo && c.statusFrom !== c.statusTo;
+          const statusPill = statusChanged
+            ? '<span class="badge ' + (c.statusTo === "ok" ? "badge-ok" : c.statusTo === "critical" ? "badge-critical" : "badge-warn") + '" style="font-size:10px;padding:1px 6px;">' + esc(c.statusFrom) + ' → ' + esc(c.statusTo) + '</span>'
+            : "";
+          const propChanges = (c.changes || [])
+            .filter((ch) => ch.field !== "status")
+            .sort((a, b) => (FIELD_PRIORITY[a.field] || 9) - (FIELD_PRIORITY[b.field] || 9))
+            .slice(0, 3);
+          const propLines = propChanges.map((ch) =>
+            '<div class="diff-delta-line">' +
+              '<span class="diff-key">' + esc(FIELD_NAMES[ch.field] || ch.field) + ':</span>' +
+              (ch.from ? '<span class="diff-old">' + esc(truncDelta(ch.from, 24)) + '</span><span class="muted">→</span>' : '') +
+              '<span class="diff-new">' + esc(truncDelta(ch.to || "—", 28)) + '</span>' +
+            '</div>'
+          ).join("");
+          return '<div class="diff-row" data-diff-node="' + esc(c.id) + '">' +
+            '<span class="diff-gutter diff-gutter-mod">Δ</span>' +
+            '<div class="col" style="gap:3px;min-width:0;flex:1;">' +
+              '<div class="row-between" style="gap:6px;"><span class="xs semibold">' + esc(c.label) + '</span>' + statusPill + '</div>' +
+              propLines +
+            '</div>' +
+          '</div>';
+        }).join("");
+
+        const edgeRows =
+          diff.addedEdges.map((e) =>
+            '<div class="diff-row" data-diff-edge="' + esc(e.from + "->" + e.to) + '">' +
+              '<span class="diff-gutter diff-gutter-add">+</span>' +
+              '<div class="col" style="gap:2px;min-width:0;flex:1;">' +
+                '<span class="xs semibold">' + esc(resolveLabel(e.from)) + ' → ' + esc(resolveLabel(e.to)) + '</span>' +
+                (e.label ? '<div><span class="diff-code-chip">' + esc(e.label) + '</span></div>' : '') +
+              '</div>' +
+            '</div>'
+          ).join("") +
+          diff.removedEdges.map((e) =>
+            '<div class="diff-row" data-diff-edge="' + esc(e.from + "->" + e.to) + '">' +
+              '<span class="diff-gutter diff-gutter-del">−</span>' +
+              '<div class="col" style="gap:2px;min-width:0;flex:1;">' +
+                '<span class="xs semibold">' + esc(resolveLabel(e.from)) + ' → ' + esc(resolveLabel(e.to)) + '</span>' +
+                (e.label ? '<div><span class="diff-code-chip">' + esc(e.label) + '</span></div>' : '') +
+              '</div>' +
+            '</div>'
+          ).join("") +
+          diff.changedEdges.map((e) =>
+            '<div class="diff-row" data-diff-edge="' + esc(e.from + "->" + e.to) + '">' +
+              '<span class="diff-gutter diff-gutter-mod">Δ</span>' +
+              '<div class="col" style="gap:2px;min-width:0;flex:1;">' +
+                '<span class="xs semibold">' + esc(resolveLabel(e.from)) + ' → ' + esc(resolveLabel(e.to)) + '</span>' +
+                '<div class="diff-delta-line"><span class="diff-old">' + esc(e.labelFrom || "—") + '</span><span class="muted">→</span><span class="diff-new">' + esc(e.labelTo || "—") + '</span></div>' +
+              '</div>' +
+            '</div>'
+          ).join("");
 
         const rationaleHtml = (diff.decisionRationale || []).length
           ? '<div class="card col"><div class="semibold">' + T.rationaleTitle + '</div>' +
             diff.decisionRationale.map((r) =>
               '<div class="subcard col" style="gap:6px;">' +
-                '<div class="row-between"><span class="bold">' + esc(r.decision) + '</span><span class="badge badge-primary">' + esc(r.id) + '</span></div>' +
+                '<div class="row-between"><span class="bold">' + esc(r.decision) + '</span><span class="badge badge-neutral">' + esc(r.id) + '</span></div>' +
                 '<div class="xs muted">' + T.whyDecision + '</div>' +
                 '<ul class="sm" style="margin:0 0 4px 18px;">' + (r.why || []).map((w) => '<li>' + esc(w) + '</li>').join("") + '</ul>' +
                 (r.hybridNuance ? '<div class="banner banner-ok sm"><strong>' + T.hybridNuance + '</strong> ' + esc(r.hybridNuance) + '</div>' : '') +
@@ -1032,32 +1485,40 @@ export function renderStudioHtml(spec) {
           : '';
 
         return topBar + canvasHtml +
-          '<div class="card col">' +
-            '<div class="row-between"><span class="bold">' + T.diffTitle + ': ' + esc(diff.fromEnv.key) + ' → ' + esc(diff.toEnv.key) + '</span>' +
-              '<div class="row"><span class="badge badge-ok">+' + diff.summary.addedNodes + '</span><span class="badge badge-critical">-' + diff.summary.removedNodes + '</span><span class="badge badge-primary">Δ ' + diff.summary.changedNodes + '</span></div>' +
+          '<div class="card col" style="gap:10px;">' +
+            '<div class="row-between">' +
+              '<div class="row" style="gap:8px;"><span class="bold">' + T.diffTitle + '</span><span class="xs mono muted">' + esc(diff.fromEnv.key) + ' → ' + esc(diff.toEnv.key) + '</span></div>' +
+              '<div class="row xs mono" style="gap:10px;">' +
+                '<span style="color:var(--diff-add);">+' + diff.summary.addedNodes + ' added</span>' +
+                '<span style="color:var(--diff-del);">−' + diff.summary.removedNodes + ' removed</span>' +
+                '<span style="color:var(--diff-mod);">Δ ' + diff.summary.changedNodes + ' modified</span>' +
+              '</div>' +
             '</div>' +
             '<div class="grid-3">' +
-              '<div class="subcard col"><div class="semibold sm">' + T.addedNodes + ' / ' + T.removedNodes + '</div>' +
-                (diff.addedNodes.map((n) => '<div class="xs"><span class="badge badge-ok">+</span> <strong>' + esc(n.label) + '</strong> <span class="muted">' + esc(n.sub) + '</span></div>').join("") +
-                 diff.removedNodes.map((n) => '<div class="xs"><span class="badge badge-critical">−</span> <strong>' + esc(n.label) + '</strong> <span class="muted">' + esc(n.sub) + '</span></div>').join("") || '<div class="xs muted">' + T.noChanges + '</div>') +
+              '<div class="subcard col" style="gap:4px;"><div class="row-between" style="margin-bottom:4px;"><span class="semibold sm">' + T.addedNodes + '</span><span class="xs mono muted">+' + diff.addedNodes.length + ' / −' + diff.removedNodes.length + '</span></div>' +
+                (lifecycleRows || '<div class="xs muted">' + T.noChanges + '</div>') +
               '</div>' +
-              '<div class="subcard col"><div class="semibold sm">' + T.changedNodes + ' (' + diff.changedNodes.length + ')</div>' +
-                (diff.changedNodes.map((c) => '<div class="xs"><strong>' + esc(c.label) + '</strong> <span class="muted">(' + esc(c.statusFrom) + ' → ' + esc(c.statusTo) + ')</span></div>').join("") || '<div class="xs muted">' + T.noChanges + '</div>') +
+              '<div class="subcard col" style="gap:4px;"><div class="row-between" style="margin-bottom:4px;"><span class="semibold sm">' + T.changedNodes + '</span><span class="xs mono muted">Δ ' + diff.changedNodes.length + '</span></div>' +
+                (modifiedRows || '<div class="xs muted">' + T.noChanges + '</div>') +
               '</div>' +
-              '<div class="subcard col"><div class="semibold sm">' + T.edgeChanges + ' (' + (diff.addedEdges.length + diff.removedEdges.length + diff.changedEdges.length) + ')</div>' +
-                (diff.addedEdges.map((e) => '<div class="xs"><span class="badge badge-ok">+</span> ' + esc(e.from) + ' → ' + esc(e.to) + ': ' + esc(e.label) + '</div>').join("") +
-                 diff.removedEdges.map((e) => '<div class="xs"><span class="badge badge-critical">−</span> ' + esc(e.from) + ' → ' + esc(e.to) + ': ' + esc(e.label) + '</div>').join("") +
-                 diff.changedEdges.map((e) => '<div class="xs"><span class="badge badge-primary">Δ</span> ' + esc(e.from) + ' → ' + esc(e.to) + ': ' + esc(e.labelTo) + '</div>').join("") || '<div class="xs muted">' + T.noChanges + '</div>') +
+              '<div class="subcard col" style="gap:4px;"><div class="row-between" style="margin-bottom:4px;"><span class="semibold sm">' + T.edgeChanges + '</span><span class="xs mono muted">+' + diff.addedEdges.length + ' / −' + diff.removedEdges.length + ' / Δ' + diff.changedEdges.length + '</span></div>' +
+                (edgeRows || '<div class="xs muted">' + T.noChanges + '</div>') +
               '</div>' +
             '</div>' +
           '</div>' + rationaleHtml;
       }
 
       // Single Environment View
-      const bannerTone = (env.bannerTone === "critical" || env.bannerTone === "error") ? "banner-critical" : env.bannerTone === "ok" ? "banner-ok" : "banner-warning";
+      const stripAccent = (env.bannerTone === "critical" || env.bannerTone === "error") ? "var(--error)" : env.bannerTone === "ok" ? "var(--success)" : "var(--warning)";
+      const statusStrip = env.bannerText
+        ? '<div class="status-strip" style="--strip-accent:' + stripAccent + ';"><span class="dot" style="background:' + stripAccent + ';"></span><div><strong>' + esc(env.name) + '</strong> — ' + esc(env.bannerText) + '</div></div>'
+        : '';
+
       const flowBar = '<div class="row-between">' +
         '<div class="row" style="gap:6px;"><span class="xs muted">' + T.flowLabel + ':</span>' +
-          flowKeys.map((fk) => '<button class="btn btn-sm' + (state.flow === fk ? " active" : "") + '" data-action="set-flow" data-val="' + esc(fk) + '">' + esc((SPEC.flowLabels && SPEC.flowLabels[fk]) || fk) + '</button>').join("") +
+          '<div class="toolbar-group">' +
+            flowKeys.map((fk) => '<button class="btn btn-sm' + (state.flow === fk ? " active" : "") + '" data-action="set-flow" data-val="' + esc(fk) + '">' + esc((SPEC.flowLabels && SPEC.flowLabels[fk]) || fk) + '</button>').join("") +
+          '</div>' +
         '</div>' +
         '<div class="row xs muted" style="gap:10px;">' +
           '<button class="btn btn-sm" data-action="toggle-labels">' + T.labelsLabel + ': ' + (state.labelMode === "all" ? T.labelsAll : T.labelsCompact) + '</button>' +
@@ -1089,9 +1550,8 @@ export function renderStudioHtml(spec) {
         : '<aside class="card xs muted">' + T.inspectorHint + '</aside>';
 
       return topBar +
-        (env.bannerText ? '<div class="banner ' + bannerTone + '"><strong>' + esc(env.name) + ':</strong> ' + esc(env.bannerText) + '</div>' : '') +
         '<div class="grid-topo">' +
-          '<div class="card col">' + flowBar +
+          '<div class="card col" style="gap:10px;">' + statusStrip + flowBar +
             '<div class="canvas-wrap"><div class="canvas-viewport">' +
               renderTopologySvg(state.env, { flow: state.flow, selectedNode: state.selectedNode, labelMode: state.labelMode, zoom: state.zoom, uid: "main" }) +
             '</div></div>' +
@@ -1102,27 +1562,43 @@ export function renderStudioHtml(spec) {
         '</div>';
     }
 
+    function fmtUsd(v) {
+      const n = Number(v || 0);
+      if (!Number.isFinite(n)) return "0";
+      return Number.isInteger(n) ? String(n) : n.toFixed(2);
+    }
+
     function renderCapResultInner(res) {
-      const statusBadge = res.status === "OVERFLOW" ? "badge-critical" : res.status === "TIGHT" ? "badge-warn" : "badge-ok";
-      const barColor = res.status === "OVERFLOW" ? "var(--error)" : res.status === "TIGHT" ? "var(--warning)" : "var(--success)";
-      let segHtml = '<div class="bar-fill" style="width:' + Math.min(100, res.utilizationPct) + '%;background:' + barColor + ';"></div>';
+      const isOverflow = res.status === "OVERFLOW";
+      const statusBadge = isOverflow ? "badge-critical" : res.status === "TIGHT" ? "badge-warn" : "badge-ok";
+      const denom = Math.max(res.maxCapacity, res.totalPeak, 1);
+      const limitPct = Math.min(100, Math.max(2, (res.maxCapacity / denom) * 100));
+      let segHtml = '<div class="bar-fill" style="width:' + Math.min(100, (res.totalPeak / denom) * 100).toFixed(1) + '%;background:' + (res.status === "TIGHT" ? "var(--warning)" : "var(--chart-1)") + ';"></div>';
       let legendHtml = "";
       if (res.kind === "connection-pool" && res.breakdown) {
-        const denom = Math.max(res.maxCapacity, res.totalPeak, 1);
         const segs = [
           { lbl: "API ×2", val: res.breakdown.apiRollingConnections || 0, color: "var(--chart-1)" },
           { lbl: "Worker ×2", val: res.breakdown.workerRollingConnections || 0, color: "var(--chart-3)" },
           { lbl: "Job", val: res.breakdown.jobConnections || 0, color: "var(--chart-2)" },
         ].filter((s) => s.val > 0);
-        segHtml = segs.map((s) => '<div class="bar-fill" style="width:' + ((s.val / denom) * 100).toFixed(1) + '%;background:' + (res.status === "OVERFLOW" ? "var(--error)" : s.color) + ';" title="' + s.lbl + ': ' + s.val + '"></div>').join("");
-        legendHtml = '<div class="row xs muted num" style="gap:12px;">' +
-          segs.map((s) => '<span class="row" style="gap:5px;"><span class="dot" style="background:' + s.color + ';"></span>' + s.lbl + ': <strong style="color:var(--foreground);">' + s.val + '</strong></span>').join("") +
-          '<span class="row" style="gap:5px;">' + (LOCALE === "es" ? "Margen:" : "Headroom:") + ' <strong style="color:' + (res.breakdown.adminHeadroom < 0 ? "var(--error)" : "var(--success)") + ';">' + res.breakdown.adminHeadroom + '</strong></span>' +
+        segHtml = segs.map((s) => '<div class="bar-fill" style="width:' + ((s.val / denom) * 100).toFixed(1) + '%;background:' + s.color + ';" title="' + s.lbl + ': ' + s.val + '"></div>').join("");
+        legendHtml = '<div class="row-between xs muted num" style="gap:10px;">' +
+          '<div class="row" style="gap:12px;">' +
+            segs.map((s) => '<span class="row" style="gap:5px;"><span class="dot" style="background:' + s.color + ';"></span>' + s.lbl + ': <strong style="color:var(--foreground);">' + s.val + '</strong></span>').join("") +
+            '<span class="row" style="gap:5px;">' + (LOCALE === "es" ? "Margen:" : "Headroom:") + ' <strong style="color:' + (res.breakdown.adminHeadroom < 0 ? "var(--error)" : "var(--success)") + ';">' + res.breakdown.adminHeadroom + '</strong></span>' +
+          '</div>' +
+          (isOverflow ? '<span class="mono" style="color:var(--error-fg);font-size:10.5px;">' + (LOCALE === "es" ? "Límite: " : "Limit: ") + res.maxCapacity + '</span>' : '') +
         '</div>';
       }
+      const limitMarker = isOverflow
+        ? '<div class="bar-limit-marker" style="left:' + limitPct.toFixed(1) + '%;" title="' + (LOCALE === "es" ? "Límite de capacidad: " : "Capacity Limit: ") + res.maxCapacity + '"></div>'
+        : '';
       return '<div class="row-between"><span class="semibold sm">' + T.capPeak + '</span>' +
-        '<span class="badge num ' + statusBadge + '">' + res.totalPeak + ' / ' + res.maxCapacity + ' ' + esc(CM.unit) + ' (' + res.utilizationPct + '%)</span></div>' +
-        '<div class="bar-track" style="gap:2px;">' + segHtml + '</div>' +
+        '<span class="badge num ' + statusBadge + '">' + (isOverflow ? 'OVERFLOW · ' : '') + res.totalPeak + ' / ' + res.maxCapacity + ' ' + esc(CM.unit) + ' (' + res.utilizationPct + '%)</span></div>' +
+        '<div class="bar-track-wrap">' +
+          '<div class="bar-track' + (isOverflow ? ' bar-track-overflow' : '') + '" style="gap:2px;">' + segHtml + '</div>' +
+          limitMarker +
+        '</div>' +
         legendHtml +
         '<div class="xs">' + esc(res.verdict) + '</div>';
     }
@@ -1133,9 +1609,11 @@ export function renderStudioHtml(spec) {
 
     function renderCapacitySimulatorCard() {
       const res = simulateCapacity(SPEC, state.cap);
-      const tierBtns = CM.tiers.map((t) =>
-        '<button class="btn btn-sm' + (state.cap.tier === t.id ? " active" : "") + '" data-action="cap-tier" data-val="' + esc(t.id) + '">' + esc(t.label) + ' (' + t.maxCapacity + ')</button>'
-      ).join("");
+      const tierBtns = CM.tiers.map((t) => {
+        const capStr = String(t.maxCapacity);
+        const lbl = String(t.label || "").includes(capStr) ? t.label : (t.label + " (" + capStr + ")");
+        return '<button class="btn btn-sm' + (state.cap.tier === t.id ? " active" : "") + '" data-action="cap-tier" data-val="' + esc(t.id) + '">' + esc(lbl) + '</button>';
+      }).join("");
 
       const es = LOCALE === "es";
       let sliders = "";
@@ -1191,16 +1669,15 @@ export function renderStudioHtml(spec) {
       const slaBadgeText = res.slaTier === "regional" ? CORE_I18N[LOCALE].slaRegional : res.slaTier === "zonal" ? CORE_I18N[LOCALE].slaZonal : CORE_I18N[LOCALE].slaNone;
       const slaBadgeCls = res.slaTier === "regional" ? "badge-ok" : res.slaTier === "zonal" ? "badge-primary" : "badge-warn";
       return '<div class="grid-3">' +
-        '<div class="subcard"><div class="xs muted">' + T.costPerUnit(res.unitMetricLabel) + '</div><div class="bold num">$' + res.unitCostUsd + '</div></div>' +
+        '<div class="subcard"><div class="xs muted">' + T.costPerUnit(res.unitMetricLabel) + '</div><div class="bold num">$' + fmtUsd(res.unitCostUsd) + '</div></div>' +
         '<div class="subcard"><div class="xs muted">' + T.costBilling + '</div><div class="bold sm">' + esc(res.billingModeApi) + '</div></div>' +
         '<div class="subcard"><div class="xs muted">' + T.costSla + '</div><div><span class="badge ' + slaBadgeCls + '">' + esc(slaBadgeText) + '</span></div></div>' +
       '</div>' +
       '<div class="col" style="gap:8px;">' + res.lineItems.map((l) => {
         const pct = Math.round((l.monthlyUsd / total) * 100);
-        const col = esc(l.color || "var(--chart-1)");
         return '<div class="col" style="gap:3px;">' +
-          '<div class="row-between xs"><span>' + esc(l.component) + '</span><span class="mono num"><span class="muted" style="margin-right:8px;">' + pct + '%</span><strong style="color:var(--foreground);">$' + l.monthlyUsd + '</strong></span></div>' +
-          '<div class="bar-track" style="height:6px;"><div class="bar-fill" style="width:' + Math.max(3, Math.round((l.monthlyUsd / maxLine) * 100)) + '%;background:linear-gradient(90deg,' + col + ',color-mix(in srgb,' + col + ' 68%,white));"></div></div>' +
+          '<div class="row-between xs"><span>' + esc(l.component) + '</span><span class="mono num"><span class="muted" style="margin-right:8px;">' + pct + '%</span><strong style="color:var(--foreground);">$' + fmtUsd(l.monthlyUsd) + '</strong></span></div>' +
+          '<div class="bar-track" style="height:5px;"><div class="bar-fill" style="width:' + Math.max(2, Math.round((l.monthlyUsd / maxLine) * 100)) + '%;background:var(--bar-cost);"></div></div>' +
         '</div>';
       }).join("") + '</div>';
     }
@@ -1253,7 +1730,7 @@ export function renderStudioHtml(spec) {
       return '<div class="card col">' +
         '<div class="row-between">' +
           '<div><div class="bold">' + T.costTitle + ' (' + esc(res.cloudName) + ')</div><div class="xs muted">' + esc(COST_M.subtitle || "") + '</div></div>' +
-          '<div id="cost-total-badge" class="badge badge-primary" style="font-size:15px;padding:4px 12px;">~$' + res.totalMonthlyUsd + ' ' + esc(res.currency) + '/mo</div>' +
+          '<div id="cost-total-badge" class="badge badge-neutral num" style="font-size:14px;padding:4px 11px;color:var(--foreground);">~$' + fmtUsd(res.totalMonthlyUsd) + ' ' + esc(res.currency) + '/mo</div>' +
         '</div>' +
         (scenarios.length
           ? '<div class="row" style="gap:6px;">' + scenarios.map((s) =>
@@ -1471,16 +1948,15 @@ export function renderStudioHtml(spec) {
         el.addEventListener("click", () => { state.tab = el.dataset.tab; render(); });
       });
 
-      document.querySelectorAll(".node-group").forEach((el) => {
-        el.addEventListener("click", () => {
-          state.selectedNode = el.dataset.node;
-          render();
-        });
-        el.addEventListener("mouseenter", () => {
-          const svg = el.closest("svg");
-          if (!svg) return;
-          const nid = el.dataset.node;
+      const highlightNodeAcrossCanvases = (nid, scopeSvg) => {
+        const svgs = scopeSvg && !state.compareMode ? [scopeSvg] : Array.from(document.querySelectorAll(".canvas-svg"));
+        svgs.forEach((svg) => {
           const hotNodes = new Set([nid]);
+          let found = false;
+          svg.querySelectorAll(".node-group").forEach((ng) => {
+            if (ng.dataset.node === nid) found = true;
+          });
+          if (!found && !state.compareMode) return;
           svg.classList.add("has-hover");
           svg.querySelectorAll(".edge-group").forEach((eg) => {
             if (eg.dataset.from === nid || eg.dataset.to === nid) {
@@ -1495,12 +1971,53 @@ export function renderStudioHtml(spec) {
             ng.classList.toggle("is-hot", hotNodes.has(ng.dataset.node));
           });
         });
-        el.addEventListener("mouseleave", () => {
-          const svg = el.closest("svg");
-          if (!svg) return;
+      };
+
+      const highlightEdgeAcrossCanvases = (fromId, toId) => {
+        document.querySelectorAll(".canvas-svg").forEach((svg) => {
+          svg.classList.add("has-hover");
+          svg.querySelectorAll(".edge-group").forEach((eg) => {
+            const match = eg.dataset.from === fromId && eg.dataset.to === toId;
+            eg.classList.toggle("is-hot", match);
+          });
+          svg.querySelectorAll(".node-group").forEach((ng) => {
+            const match = ng.dataset.node === fromId || ng.dataset.node === toId;
+            ng.classList.toggle("is-hot", match);
+          });
+        });
+      };
+
+      const clearAllCanvasHover = () => {
+        document.querySelectorAll(".canvas-svg").forEach((svg) => {
           svg.classList.remove("has-hover");
           svg.querySelectorAll(".is-hot").forEach((x) => x.classList.remove("is-hot"));
         });
+      };
+
+      document.querySelectorAll(".node-group").forEach((el) => {
+        el.addEventListener("click", () => {
+          if (!state.compareMode) {
+            state.selectedNode = el.dataset.node;
+            render();
+          }
+        });
+        el.addEventListener("mouseenter", () => {
+          highlightNodeAcrossCanvases(el.dataset.node, el.closest("svg"));
+        });
+        el.addEventListener("mouseleave", clearAllCanvasHover);
+      });
+
+      document.querySelectorAll("[data-diff-node]").forEach((el) => {
+        el.addEventListener("mouseenter", () => highlightNodeAcrossCanvases(el.dataset.diffNode, null));
+        el.addEventListener("mouseleave", clearAllCanvasHover);
+      });
+
+      document.querySelectorAll("[data-diff-edge]").forEach((el) => {
+        el.addEventListener("mouseenter", () => {
+          const parts = String(el.dataset.diffEdge || "").split("->");
+          if (parts.length === 2) highlightEdgeAcrossCanvases(parts[0], parts[1]);
+        });
+        el.addEventListener("mouseleave", clearAllCanvasHover);
       });
 
       document.querySelectorAll("[data-action]").forEach((el) => {
@@ -1513,6 +2030,14 @@ export function renderStudioHtml(spec) {
             render();
           } else if (act === "set-compare") {
             state.compareMode = val === "true";
+            render();
+          } else if (act === "swap-compare") {
+            const tmp = state.compareA;
+            state.compareA = state.compareB;
+            state.compareB = tmp;
+            render();
+          } else if (act === "toggle-focus-delta") {
+            state.compareFocusDelta = !state.compareFocusDelta;
             render();
           } else if (act === "set-clayout") {
             state.compareLayout = val;
@@ -1654,6 +2179,10 @@ export function renderStudioHtml(spec) {
           } else if (e.key === "0") {
             state.zoom = 1;
             render();
+          } else if ((e.key === "f" || e.key === "F") && state.tab === "topology" && state.compareMode) {
+            state.compareLayout = "flip";
+            state.compareFlipSide = state.compareFlipSide === "A" ? "B" : "A";
+            render();
           } else if (e.key === "/") {
             e.preventDefault();
             state.tab = "iam";
@@ -1714,7 +2243,7 @@ export function renderStudioHtml(spec) {
         const box = document.getElementById("cost-result-box");
         if (box) box.innerHTML = renderCostResultInner(res);
         const badge = document.getElementById("cost-total-badge");
-        if (badge) badge.textContent = "~$" + res.totalMonthlyUsd + " " + res.currency + "/mo";
+        if (badge) badge.textContent = "~$" + fmtUsd(res.totalMonthlyUsd) + " " + res.currency + "/mo";
       };
       const updateValLabel = (key, val) => {
         const lbl = document.querySelector('[data-val-for="' + key + '"]');
