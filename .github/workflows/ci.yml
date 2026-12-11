@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Validate example spec strictly
+        run: node .agents/skills/infra-lens-onboarding/scripts/validate-spec.mjs infra-lens/examples/acme-saas.json --strict
+
+      - name: Build offline Studio HTML, Markdown report & materialize VFS
+        run: |
+          node infra-lens/bin/infra-lens.mjs build-ui --spec infra-lens/examples/acme-saas.json --out /tmp/acme-studio.html
+          node infra-lens/bin/infra-lens.mjs export-md --spec infra-lens/examples/acme-saas.json --out /tmp/acme.md
+          node infra-lens/bin/infra-lens.mjs materialize --spec infra-lens/examples/acme-saas.json --out /tmp/mcpfs
+
+      - name: Verify CLI commands & MCP stdio JSON-RPC 2.0 protocol
+        run: |
+          node infra-lens/bin/infra-lens.mjs findings --spec infra-lens/examples/acme-saas.json --sev critical --ndjson
+          node infra-lens/bin/infra-lens.mjs capacity --spec infra-lens/examples/acme-saas.json --maxInstances 2 --workerInstances 0 --apiPool 5 --tier standard
+          node infra-lens/bin/infra-lens.mjs cost --spec infra-lens/examples/acme-saas.json --scenario pilot
+          node infra-lens/bin/infra-lens.mjs diff --spec infra-lens/examples/acme-saas.json --fromEnv staging --toEnv recommended
+          node -e "
+            import { spawnSync } from 'node:child_process';
+            const reqs = [
+              { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
+              { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
+              { jsonrpc: '2.0', id: 3, method: 'resources/list', params: {} },
+              { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'infra_tickets', arguments: { format: 'jira-csv' } } },
+            ].map((x) => JSON.stringify(x)).join('\n') + '\n';
+            const res = spawnSync('node', ['infra-lens/bin/infra-lens.mjs', 'mcp', '--spec', 'infra-lens/examples/acme-saas.json'], { input: reqs, encoding: 'utf8' });
+            const out = res.stdout.trim().split('\n').map((l) => JSON.parse(l));
+            if (out[0].result.serverInfo.version !== '2.0.0') throw new Error('Bad MCP version');
+            if (out[1].result.tools.length !== 13) throw new Error('Expected 13 MCP tools');
+            if (out[2].result.resources.length !== 13) throw new Error('Expected 13 resources (11 base + 2 envs)');
+            if (!out[3].result.content[0].text.startsWith('Issue Type,Summary')) throw new Error('Expected raw CSV');
+            console.log('MCP JSON-RPC 2.0 protocol checks PASSED');
+          "
+
+      - name: Verify polyglot scanner output passes strict validation
+        run: |
+          node infra-lens/bin/infra-lens.mjs scan ./infra-lens --name "SelfScan" --out /tmp/self-scan.json
+          node .agents/skills/infra-lens-onboarding/scripts/validate-spec.mjs /tmp/self-scan.json --strict

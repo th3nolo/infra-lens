@@ -34,30 +34,69 @@ export function renderStudioHtml(spec) {
   <title>${escapeHtml(title)}</title>
   <style>
     :root {
-      --background: #0b0e14;
-      --content: #0e121a;
-      --card: #131822;
-      --card-elevated: #181f2c;
-      --sidebar: #0d1118;
-      --foreground: #e6edf7;
-      --muted: #1b2230;
+      --background: #090c12;
+      --content: #0c1018;
+      --card: #121722;
+      --card-elevated: #171e2d;
+      --sidebar: #0d121b;
+      --foreground: #edf2fa;
+      --muted: #1a2233;
       --muted-foreground: #94a3b8;
-      --border: #243044;
+      --border: #232f45;
       --primary: #3b82f6;
+      --primary-fg: #dbeafe;
       --success: #22c55e;
+      --success-fg: #86efac;
       --warning: #eab308;
+      --warning-fg: #fde047;
       --error: #ef4444;
+      --error-fg: #fca5a5;
       --destructive: #ef4444;
       --code-foreground: #93c5fd;
+      --svg-node-bg: #131926;
+      --svg-pill-bg: #0c111a;
+      --svg-zone-fill: rgba(255, 255, 255, 0.018);
+      --svg-zone-stroke: rgba(148, 163, 184, 0.22);
+      --svg-title: #f8fafc;
+      --svg-sub: #94a3b8;
+      --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.22);
       --chart-1: #3b82f6;
       --chart-2: #06b6d4;
       --chart-3: #8b5cf6;
       --chart-4: #f59e0b;
       --chart-5: #ec4899;
       --chart-6: #10b981;
-      --radius: 10px;
+      --radius: 11px;
       --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    [data-theme="light"] {
+      --background: #f5f7fb;
+      --content: #eef2f8;
+      --card: #ffffff;
+      --card-elevated: #ffffff;
+      --sidebar: #f8fafc;
+      --foreground: #0f172a;
+      --muted: #e8eef7;
+      --muted-foreground: #475569;
+      --border: #d5deec;
+      --primary: #2563eb;
+      --primary-fg: #1e40af;
+      --success: #16a34a;
+      --success-fg: #166534;
+      --warning: #ca8a04;
+      --warning-fg: #854d0e;
+      --error: #dc2626;
+      --error-fg: #991b1b;
+      --destructive: #dc2626;
+      --code-foreground: #1d4ed8;
+      --svg-node-bg: #ffffff;
+      --svg-pill-bg: #ffffff;
+      --svg-zone-fill: rgba(15, 23, 42, 0.025);
+      --svg-zone-stroke: rgba(71, 85, 105, 0.28);
+      --svg-title: #0f172a;
+      --svg-sub: #475569;
+      --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.06), 0 6px 18px rgba(15, 23, 42, 0.05);
     }
     *, *::before, *::after { box-sizing: border-box; }
     html, body {
@@ -75,7 +114,7 @@ export function renderStudioHtml(spec) {
 
     /* Layout primitives */
     .shell { max-width: 1460px; margin: 0 auto; padding: 16px 18px 36px; display: flex; flex-direction: column; gap: 14px; }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow-card); }
     .subcard { background: var(--sidebar); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
     .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     .row-between { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
@@ -112,14 +151,14 @@ export function renderStudioHtml(spec) {
     }
     .btn:hover { border-color: color-mix(in srgb, var(--primary) 65%, var(--border)); background: var(--muted); }
     .btn.active, .btn-primary {
-      background: color-mix(in srgb, var(--primary) 18%, var(--sidebar));
+      background: color-mix(in srgb, var(--primary) 16%, var(--sidebar));
       border-color: color-mix(in srgb, var(--primary) 65%, transparent);
-      color: #dbeafe;
+      color: var(--primary-fg);
     }
     .btn-danger {
-      background: color-mix(in srgb, var(--error) 16%, var(--sidebar));
+      background: color-mix(in srgb, var(--error) 14%, var(--sidebar));
       border-color: color-mix(in srgb, var(--error) 55%, transparent);
-      color: #fecaca;
+      color: var(--error-fg);
     }
     .btn-sm { padding: 4px 8px; font-size: 11px; }
     .tabs { display: flex; flex-wrap: wrap; gap: 6px; border-top: 1px solid var(--border); padding-top: 10px; }
@@ -147,11 +186,12 @@ export function renderStudioHtml(spec) {
       padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
       white-space: nowrap; line-height: 1.4;
     }
-    .badge-critical { background: color-mix(in srgb, var(--error) 15%, transparent); color: #fca5a5; border: 1px solid color-mix(in srgb, var(--error) 45%, transparent); }
-    .badge-high, .badge-warn { background: color-mix(in srgb, var(--warning) 16%, transparent); color: #fde047; border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent); }
-    .badge-medium, .badge-primary { background: color-mix(in srgb, var(--primary) 15%, transparent); color: #93c5fd; border: 1px solid color-mix(in srgb, var(--primary) 40%, transparent); }
-    .badge-low { background: color-mix(in srgb, var(--muted-foreground) 15%, transparent); color: #cbd5e1; border: 1px solid color-mix(in srgb, var(--muted-foreground) 35%, transparent); }
-    .badge-ok { background: color-mix(in srgb, var(--success) 15%, transparent); color: #86efac; border: 1px solid color-mix(in srgb, var(--success) 42%, transparent); }
+    .badge-critical { background: color-mix(in srgb, var(--error) 14%, transparent); color: var(--error-fg); border: 1px solid color-mix(in srgb, var(--error) 45%, transparent); }
+    .badge-high, .badge-warn { background: color-mix(in srgb, var(--warning) 15%, transparent); color: var(--warning-fg); border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent); }
+    .badge-medium, .badge-primary { background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary-fg); border: 1px solid color-mix(in srgb, var(--primary) 40%, transparent); }
+    .badge-low { background: color-mix(in srgb, var(--muted-foreground) 14%, transparent); color: var(--muted-foreground); border: 1px solid color-mix(in srgb, var(--muted-foreground) 35%, transparent); }
+    .badge-ok { background: color-mix(in srgb, var(--success) 14%, transparent); color: var(--success-fg); border: 1px solid color-mix(in srgb, var(--success) 42%, transparent); }
+    .kbd { font-family: var(--font-mono); font-size: 10px; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--border); background: var(--sidebar); color: var(--muted-foreground); }
     .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
 
     /* KPI Strip */
@@ -182,6 +222,8 @@ export function renderStudioHtml(spec) {
     .node-group:hover .node-rect { stroke-width: 2.3px; }
     .edge-flow { stroke-dasharray: 6 5; animation: flowDash 1.4s linear infinite; }
     @keyframes flowDash { to { stroke-dashoffset: -22; } }
+    .pulse-ring { animation: pulseRing 2.1s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+    @keyframes pulseRing { 0% { transform: scale(1); opacity: 0.75; } 100% { transform: scale(2.3); opacity: 0; } }
 
     /* Tables */
     .table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; }
@@ -445,18 +487,22 @@ export function renderStudioHtml(spec) {
       } catch {}
     }
 
+    const _hp = new URLSearchParams(String(window.location.hash || "").replace(/^#/, ""));
+    const _initTab = _hp.get("tab") && UI_I18N.en.tabs[_hp.get("tab")] ? _hp.get("tab") : "topology";
+    const _initEnv = _hp.get("env") && SPEC.environments[_hp.get("env")] ? _hp.get("env") : (SPEC.defaultEnv && SPEC.environments[SPEC.defaultEnv] ? SPEC.defaultEnv : ENV_KEYS[0]);
+
     const state = {
-      tab: "topology",
-      env: SPEC.defaultEnv && SPEC.environments[SPEC.defaultEnv] ? SPEC.defaultEnv : ENV_KEYS[0],
-      selectedNode: SPEC.defaultNode || (SPEC.environments[ENV_KEYS[0]]?.nodes?.[0]?.id || null),
+      tab: _initTab,
+      env: _initEnv,
+      selectedNode: SPEC.defaultNode && (SPEC.environments[_initEnv]?.nodes || []).some((n) => n.id === SPEC.defaultNode) ? SPEC.defaultNode : (SPEC.environments[_initEnv]?.nodes?.[0]?.id || null),
       flow: "all",
       labelMode: "all",
       zoom: 1,
-      compareMode: false,
+      compareMode: _hp.get("compare") === "1",
       compareA: ENV_KEYS[0],
       compareB: ENV_KEYS[ENV_KEYS.length - 1],
-      compareLayout: "flip",
-      compareFlipSide: "B",
+      compareLayout: _hp.get("layout") || "flip",
+      compareFlipSide: _hp.get("side") || "B",
       sevFilter: "all",
       repoFilter: "all",
       searchQuery: "",
@@ -659,6 +705,49 @@ export function renderStudioHtml(spec) {
       return s === "critical" ? "var(--error)" : s === "warn" ? "var(--warning)" : "var(--success)";
     }
 
+    function buildRoundedPath(pts, radius = 12) {
+      if (!pts || pts.length < 2) return "";
+      if (pts.length === 2) return "M " + pts[0][0] + " " + pts[0][1] + " L " + pts[1][0] + " " + pts[1][1];
+      let d = "M " + pts[0][0] + " " + pts[0][1];
+      for (let i = 1; i < pts.length - 1; i++) {
+        const prev = pts[i - 1], curr = pts[i], next = pts[i + 1];
+        const dx1 = curr[0] - prev[0], dy1 = curr[1] - prev[1];
+        const dx2 = next[0] - curr[0], dy2 = next[1] - curr[1];
+        const len1 = Math.hypot(dx1, dy1), len2 = Math.hypot(dx2, dy2);
+        const r = Math.min(radius, len1 / 2, len2 / 2);
+        if (r < 1) {
+          d += " L " + curr[0] + " " + curr[1];
+          continue;
+        }
+        const x1 = curr[0] - (dx1 / len1) * r;
+        const y1 = curr[1] - (dy1 / len1) * r;
+        const x2 = curr[0] + (dx2 / len2) * r;
+        const y2 = curr[1] + (dy2 / len2) * r;
+        d += " L " + x1.toFixed(1) + " " + y1.toFixed(1) + " Q " + curr[0] + " " + curr[1] + " " + x2.toFixed(1) + " " + y2.toFixed(1);
+      }
+      const last = pts[pts.length - 1];
+      return d + " L " + last[0] + " " + last[1];
+    }
+
+    function nodeCategoryIcon(n, x, y, color) {
+      const hay = ((n.id || "") + " " + (n.label || "") + " " + (n.sub || "") + " " + (n.role || "")).toLowerCase();
+      let p = '<rect x="2" y="3" width="10" height="4" rx="1"/><rect x="2" y="8" width="10" height="4" rx="1"/>'; // compute/server
+      if (/pg|sql|db|postgres|mysql|dynamo|mongo|data|storage/.test(hay) && !/cdn|bucket/.test(hay)) {
+        p = '<ellipse cx="7" cy="3.5" rx="4.5" ry="1.8"/><path d="M2.5 3.5v7c0 1 2 1.8 4.5 1.8s4.5-.8 4.5-1.8v-7"/><path d="M2.5 7c0 1 2 1.8 4.5 1.8s4.5-.8 4.5-1.8"/>';
+      } else if (/queue|valkey|redis|sqs|kafka|bus|rabbit|bull/.test(hay)) {
+        p = '<polygon points="7,1.8 12.5,4.8 7,7.8 1.5,4.8"/><polyline points="1.5,8.2 7,11.2 12.5,8.2"/>';
+      } else if (/kms|secret|iam|auth|vault|key/.test(hay)) {
+        p = '<circle cx="5" cy="7.5" r="2.5"/><path d="M7.3 7.5H12.5v2M10.5 7.5v1.6"/>';
+      } else if (/alb|waf|proxy|nginx|envoy|traefik|edge|armor|tunnel|gateway/.test(hay)) {
+        p = '<path d="M7 1.5l4.8 2v3.6c0 3-2 4.8-4.8 5.8-2.8-1-4.8-2.8-4.8-5.8V3.5z"/>';
+      } else if (/browser|spa|web|cdn|client|frontend|telegram|external/.test(hay)) {
+        p = '<circle cx="7" cy="7" r="5.2"/><path d="M1.8 7h10.4M7 1.8c1.6 1.5 2.4 3.3 2.4 5.2S8.6 10.7 7 12.2M7 1.8C5.4 3.3 4.6 5.1 4.6 7s.8 3.7 2.4 5.2"/>';
+      } else if (/worker|job|migrate|ci|github|terraform/.test(hay)) {
+        p = '<polyline points="2.5,4.5 5.5,7 2.5,9.5"/><line x1="6.8" y1="9.5" x2="11.5" y2="9.5"/>';
+      }
+      return '<g transform="translate(' + x + ',' + y + ')" fill="none" stroke="' + color + '" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" opacity="0.9">' + p + '</g>';
+    }
+
     function renderTopologySvg(envKey, opts = {}) {
       const env = SPEC.environments[envKey];
       if (!env) return "";
@@ -673,6 +762,7 @@ export function renderStudioHtml(spec) {
 
       const defs = [
         '<defs>',
+        '<filter id="sel-glow-' + uid + '" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#3b82f6" flood-opacity="0.32"/></filter>',
         '<marker id="arr-def-' + uid + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#64748b"/></marker>',
         '<marker id="arr-ok-' + uid + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#22c55e"/></marker>',
         '<marker id="arr-warn-' + uid + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#eab308"/></marker>',
@@ -682,8 +772,8 @@ export function renderStudioHtml(spec) {
       ].join("");
 
       const zonesSvg = (env.zones || []).map((z) =>
-        '<g><rect x="' + z.x + '" y="' + z.y + '" width="' + z.w + '" height="' + z.h + '" rx="12" fill="rgba(255,255,255,0.018)" stroke="rgba(148,163,184,0.18)" stroke-dasharray="4 4"/>' +
-        '<text x="' + (z.x + 12) + '" y="' + (z.y + 20) + '" fill="#94a3b8" font-size="10.5" font-weight="700" letter-spacing="0.08em">' + esc(z.label) + '</text></g>'
+        '<g><rect x="' + z.x + '" y="' + z.y + '" width="' + z.w + '" height="' + z.h + '" rx="12" fill="var(--svg-zone-fill)" stroke="var(--svg-zone-stroke)" stroke-dasharray="4 4"/>' +
+        '<text x="' + (z.x + 12) + '" y="' + (z.y + 20) + '" fill="var(--svg-sub)" font-size="10.5" font-weight="700" letter-spacing="0.08em">' + esc(z.label) + '</text></g>'
       ).join("");
 
       const edgesSvg = edges.map((e) => {
@@ -700,7 +790,7 @@ export function renderStudioHtml(spec) {
         let lx = e.lx;
         let ly = e.ly;
         if (Array.isArray(e.pts) && e.pts.length >= 2) {
-          pathD = e.pts.map((p, idx) => (idx === 0 ? "M" : "L") + " " + p[0] + " " + p[1]).join(" ");
+          pathD = buildRoundedPath(e.pts, 12);
           if (typeof lx !== "number" || typeof ly !== "number") {
             const mid = e.pts[Math.floor(e.pts.length / 2)];
             lx = mid[0]; ly = mid[1] - 10;
@@ -708,18 +798,18 @@ export function renderStudioHtml(spec) {
         } else {
           const x1 = a.x + a.w, y1 = a.y + a.h / 2, x2 = b.x, y2 = b.y + b.h / 2;
           const xm = Math.round((x1 + x2) / 2);
-          pathD = "M " + x1 + " " + y1 + " L " + xm + " " + y1 + " L " + xm + " " + y2 + " L " + x2 + " " + y2;
+          pathD = buildRoundedPath([[x1, y1], [xm, y1], [xm, y2], [x2, y2]], 12);
           lx = xm; ly = Math.round((y1 + y2) / 2) - 10;
         }
 
         const showLabel = e.label && (opts.labelMode !== "compact" || matchFlow && activeFlow !== "all" || tone !== "default");
         const pillW = e.label ? Math.max(66, e.label.length * 6.5 + 16) : 0;
         const labelSvg = showLabel
-          ? '<g opacity="' + opacity + '"><rect x="' + (lx - pillW / 2) + '" y="' + (ly - 10) + '" width="' + pillW + '" height="20" rx="5" fill="#0d1118" stroke="' + stroke + '" stroke-opacity="0.55" stroke-width="1"/>' +
-            '<text x="' + lx + '" y="' + (ly + 3.5) + '" text-anchor="middle" fill="#e2e8f0" font-size="10.5" font-weight="600">' + esc(e.label) + '</text></g>'
+          ? '<g opacity="' + opacity + '"><rect x="' + (lx - pillW / 2) + '" y="' + (ly - 10) + '" width="' + pillW + '" height="20" rx="6" fill="var(--svg-pill-bg)" stroke="' + stroke + '" stroke-opacity="0.58" stroke-width="1"/>' +
+            '<text x="' + lx + '" y="' + (ly + 3.5) + '" text-anchor="middle" fill="var(--svg-title)" font-size="10.5" font-weight="600">' + esc(e.label) + '</text></g>'
           : "";
 
-        return '<g opacity="' + opacity + '"><path d="' + pathD + '" fill="none" stroke="' + stroke + '" stroke-width="' + (matchFlow && activeFlow !== "all" ? 2.2 : 1.6) + '" ' +
+        return '<g opacity="' + opacity + '"><path d="' + pathD + '" fill="none" stroke="' + stroke + '" stroke-width="' + (matchFlow && activeFlow !== "all" ? 2.2 : 1.7) + '" ' +
           (e.dashed ? 'class="edge-flow"' : '') + ' marker-end="url(#' + marker + '-' + uid + ')" stroke-linejoin="round" stroke-linecap="round"/></g>' + labelSvg;
       }).join("");
 
@@ -734,22 +824,38 @@ export function renderStudioHtml(spec) {
           : "";
 
         const badgeSvg = n.badge
-          ? '<rect x="' + (n.x + 12) + '" y="' + (n.y + n.h - 26) + '" width="' + Math.min(n.w - 24, Math.max(72, n.badge.length * 6.5 + 14)) + '" height="18" rx="4" fill="rgba(255,255,255,0.05)" stroke="' + c + '" stroke-opacity="0.45"/>' +
+          ? '<rect x="' + (n.x + 12) + '" y="' + (n.y + n.h - 26) + '" width="' + Math.min(n.w - 24, Math.max(72, n.badge.length * 6.5 + 14)) + '" height="18" rx="5" fill="color-mix(in srgb, ' + c + ' 10%, transparent)" stroke="' + c + '" stroke-opacity="0.45"/>' +
             '<text x="' + (n.x + 19) + '" y="' + (n.y + n.h - 13.5) + '" fill="' + c + '" font-size="10" font-weight="600">' + esc(n.badge) + '</text>'
           : "";
 
-        return '<g class="node-group" data-node="' + esc(n.id) + '" data-env="' + esc(envKey) + '">' +
-          '<rect class="node-rect" x="' + n.x + '" y="' + n.y + '" width="' + n.w + '" height="' + n.h + '" rx="9" fill="#131822" stroke="' + (isSel ? "#3b82f6" : c) + '" stroke-width="' + (isSel ? 2.6 : 1.4) + '" stroke-opacity="' + (isSel ? 1 : 0.72) + '"/>' +
-          '<rect x="' + n.x + '" y="' + (n.y + 6) + '" width="3.5" height="' + (n.h - 12) + '" rx="2" fill="' + c + '"/>' +
+        const pulseSvg = n.status === "critical"
+          ? '<circle class="pulse-ring" cx="' + (n.x + n.w - 14) + '" cy="' + (n.y + 16) + '" r="4" fill="none" stroke="' + c + '" stroke-width="1.5"/>'
+          : "";
+
+        return '<g class="node-group" data-node="' + esc(n.id) + '" data-env="' + esc(envKey) + '"' + (isSel ? ' filter="url(#sel-glow-' + uid + ')"' : '') + '>' +
+          '<rect class="node-rect" x="' + n.x + '" y="' + n.y + '" width="' + n.w + '" height="' + n.h + '" rx="10" fill="var(--svg-node-bg)" stroke="' + (isSel ? "var(--primary)" : c) + '" stroke-width="' + (isSel ? 2.4 : 1.4) + '" stroke-opacity="' + (isSel ? 1 : 0.72) + '"/>' +
+          '<rect x="' + n.x + '" y="' + (n.y + 7) + '" width="3.5" height="' + (n.h - 14) + '" rx="2" fill="' + c + '"/>' +
+          pulseSvg +
           '<circle cx="' + (n.x + n.w - 14) + '" cy="' + (n.y + 16) + '" r="4" fill="' + c + '"/>' +
-          '<text x="' + (n.x + 13) + '" y="' + (n.y + 25) + '" fill="#f8fafc" font-size="12.5" font-weight="700">' + esc(n.label) + '</text>' +
-          '<text x="' + (n.x + 13) + '" y="' + (n.y + 42) + '" fill="#94a3b8" font-size="10.5">' + esc(n.sub || "") + '</text>' +
+          nodeCategoryIcon(n, n.x + 12, n.y + 12, c) +
+          '<text x="' + (n.x + 30) + '" y="' + (n.y + 24) + '" fill="var(--svg-title)" font-size="12" font-weight="700">' + esc(n.label) + '</text>' +
+          '<text x="' + (n.x + 13) + '" y="' + (n.y + 42) + '" fill="var(--svg-sub)" font-size="10.5">' + esc(n.sub || "") + '</text>' +
           badgeSvg + diffBadge + '</g>';
       }).join("");
 
       const transform = opts.zoom && opts.zoom !== 1 ? ' style="transform: scale(' + opts.zoom + ');"' : "";
       return '<svg class="canvas-svg" viewBox="' + vb + '"' + transform + '>' + defs + zonesSvg + edgesSvg + nodesSvg + '</svg>';
     }
+
+    function loadTheme() {
+      try { return localStorage.getItem("infra-lens-theme") === "light" ? "light" : "dark"; } catch { return "dark"; }
+    }
+    function applyTheme(t) {
+      document.documentElement.dataset.theme = t;
+      try { localStorage.setItem("infra-lens-theme", t); } catch {}
+    }
+    let currentTheme = loadTheme();
+    applyTheme(currentTheme);
 
     function renderHeader() {
       const fSummary = queryFindings(SPEC).summary;
@@ -760,8 +866,8 @@ export function renderStudioHtml(spec) {
       return '<header class="card col" style="gap:10px;">' +
         '<div class="row-between">' +
           '<div class="row" style="gap:12px;">' +
-            '<div style="width:36px;height:36px;border-radius:8px;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--primary) 18%,transparent);border:1px solid color-mix(in srgb,var(--primary) 40%,transparent);">' +
-              '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2"><rect x="2" y="3" width="8" height="7" rx="1.5"/><rect x="14" y="3" width="8" height="7" rx="1.5"/><rect x="8" y="14" width="8" height="7" rx="1.5"/><path d="M6 10v2a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-2"/><path d="M12 12v2"/></svg>' +
+            '<div style="width:38px;height:38px;border-radius:10px;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg, color-mix(in srgb,var(--primary) 26%,transparent), color-mix(in srgb,var(--chart-2) 16%,transparent));border:1px solid color-mix(in srgb,var(--primary) 45%,transparent);box-shadow:0 0 18px color-mix(in srgb,var(--primary) 18%,transparent);">' +
+              '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2"><rect x="2" y="3" width="8" height="7" rx="1.5"/><rect x="14" y="3" width="8" height="7" rx="1.5"/><rect x="8" y="14" width="8" height="7" rx="1.5"/><path d="M6 10v2a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-2"/><path d="M12 12v2"/></svg>' +
             '</div>' +
             '<div>' +
               '<div class="row" style="gap:8px;"><span class="lg">' + esc(SPEC.project?.name || "Project") + '</span><span class="badge badge-primary">' + T.studioTag + '</span>' +
@@ -775,17 +881,23 @@ export function renderStudioHtml(spec) {
             '<div class="kpi"><div class="kpi-label">' + T.kpiNodes + '</div><div class="kpi-val">' + (activeEnv.nodes || []).length + '</div></div>' +
             '<div class="kpi"><div class="kpi-label">' + T.kpiCost + '</div><div class="kpi-val" style="color:var(--chart-2);">' + esc(costDisplay) + '</div></div>' +
             '<div class="col" style="gap:4px;">' +
-              '<button class="btn btn-sm" data-action="import-spec">' + (LOCALE === "es" ? "Importar JSON" : "Import JSON") + '</button>' +
+              '<div class="row" style="gap:4px;">' +
+                '<button class="btn btn-sm" data-action="toggle-theme" title="Toggle theme (T)">' + (currentTheme === "dark" ? "Light" : "Dark") + '</button>' +
+                '<button class="btn btn-sm" data-action="import-spec">' + (LOCALE === "es" ? "Importar JSON" : "Import JSON") + '</button>' +
+              '</div>' +
               '<button class="btn btn-sm" data-action="export-spec">' + (LOCALE === "es" ? "Exportar Spec" : "Export Spec") + '</button>' +
               '<input type="file" id="spec-file-input" accept=".json,application/json" class="hidden" />' +
             '</div>' +
           '</div>' +
         '</div>' +
-        '<nav class="tabs">' +
-          Object.entries(T.tabs).map(([k, lbl]) =>
-            '<button class="tab-btn' + (state.tab === k ? " active" : "") + '" data-tab="' + k + '">' + esc(lbl) + '</button>'
-          ).join("") +
-        '</nav>' +
+        '<div class="row-between" style="border-top:1px solid var(--border);padding-top:10px;">' +
+          '<nav class="tabs" style="border-top:none;padding-top:0;">' +
+            Object.entries(T.tabs).map(([k, lbl]) =>
+              '<button class="tab-btn' + (state.tab === k ? " active" : "") + '" data-tab="' + k + '">' + esc(lbl) + '</button>'
+            ).join("") +
+          '</nav>' +
+          '<span class="xs muted" style="display:flex;align-items:center;gap:5px;"><span class="kbd">1-6</span><span class="kbd">T</span><span class="kbd">+/-</span></span>' +
+        '</div>' +
       '</header>';
     }
 
@@ -1383,6 +1495,10 @@ export function renderStudioHtml(spec) {
             copyText(md, T.copied);
           } else if (act === "copy-md") {
             copyText(exportMarkdown(SPEC), T.copied);
+          } else if (act === "toggle-theme") {
+            currentTheme = currentTheme === "dark" ? "light" : "dark";
+            applyTheme(currentTheme);
+            render();
           } else if (act === "import-spec") {
             const inp = document.getElementById("spec-file-input");
             if (inp) inp.click();
@@ -1411,6 +1527,39 @@ export function renderStudioHtml(spec) {
             }
           };
           reader.readAsText(file);
+        });
+      }
+
+      // Global keyboard shortcuts (1-6 tabs, T theme, +/-/0 zoom, / search) — bound once
+      if (!window.__infraLensKeysBound) {
+        window.__infraLensKeysBound = true;
+        const tabOrder = ["topology", "capacity", "multicloud", "iam", "compliance", "markdown"];
+        window.addEventListener("keydown", (e) => {
+          const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "";
+          if (tag === "input" || tag === "textarea" || tag === "select" || e.metaKey || e.ctrlKey || e.altKey) return;
+          if (e.key >= "1" && e.key <= "6") {
+            state.tab = tabOrder[Number(e.key) - 1];
+            render();
+          } else if (e.key === "t" || e.key === "T") {
+            currentTheme = currentTheme === "dark" ? "light" : "dark";
+            applyTheme(currentTheme);
+            render();
+          } else if (e.key === "+" || e.key === "=") {
+            state.zoom = Math.min(2.2, Number((state.zoom + 0.15).toFixed(2)));
+            render();
+          } else if (e.key === "-") {
+            state.zoom = Math.max(0.6, Number((state.zoom - 0.15).toFixed(2)));
+            render();
+          } else if (e.key === "0") {
+            state.zoom = 1;
+            render();
+          } else if (e.key === "/") {
+            e.preventDefault();
+            state.tab = "iam";
+            render();
+            const inp = document.getElementById("finding-search");
+            if (inp) inp.focus();
+          }
         });
       }
 
