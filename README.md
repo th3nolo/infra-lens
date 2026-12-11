@@ -36,11 +36,12 @@ Most infrastructure docs rot in stale diagrams, spreadsheets, and scattered ADRs
 
 ### Key Capabilities
 
-- **100% Offline Standalone Visual Studio (`.html`)** — Zero external CDN scripts, built-in **Dark / Light mode**, English & Spanish i18n, tinted category icon tiles, rounded orthogonal SVG edges with **interactive hover-focus path highlighting**, **Zoom / Drag-to-Pan**, keyboard shortcuts (`1–6`, `T`, `+/-`, `/`), and hot **Import / Export JSON**.
-- **Environment Diff & Agent-Ready ADR Export** — Compare any two topologies (`Current VPS → Recommended Cloud`, `Staging → Prod`) via **Flip A ⇄ B**, **Stacked**, or **Side-by-Side** mode, export structured ADR Diff JSON, and generate component-linked **Jira / Linear CSV** tickets.
+- **100% Offline Standalone Visual Studio (`.html`)** — Zero external CDN scripts, built-in **Dark / Light mode**, English & Spanish i18n, monochrome-first cards with crisp selection rings, rounded orthogonal SVG edges with **interactive hover-focus path highlighting**, **Zoom / Drag-to-Pan**, keyboard shortcuts (`1–6`, `T`, `+/-`, `Esc`, `/`), and hot **Import / Export JSON**.
+- **IcePanel-Style C4 Drill-Down & Numbered Flow Playback** — Double-click any service with a `⊞ N` badge (or click **Open Internals** in the Inspector) to drill from L2 Containers into **C4 Level 3/4 Service Internals** with breadcrumb trails (`Esc` to step back), dashed **External Boundary** context nodes (`EXT`), and **step-by-step numbered flow playback** (`◀` / `▶`) that seamlessly flies across L2 and L3 views.
+- **Recursive Environment Compare A ⇄ B & Agent-Ready ADR Export** — Compare any two topologies (`Current VPS → Recommended Cloud`, `Staging → Prod`) via **Flip A ⇄ B**, **Stacked**, or **Side-by-Side** mode, drill recursively into **L3 Internal Diffs** (`⊞ ΔN` / **Compare Internals →**), export structured ADR Diff JSON, and generate component-linked **Jira / Linear CSV** tickets.
 - **Polymorphic Capacity & Cost Simulators** — Supports `connection-pool` (SQL rolling-deploy math with multi-segment stacked capacity breakdown), `serverless-concurrency` (Lambda/DynamoDB/SQS), `k8s-replicas` (pods/vCPU/maxSurge), and declarative `formula` FinOps cost models with `%` share bars — mathematically identical across Studio UI, CLI, and MCP.
-- **Polyglot Repo Auto-Scanner & Strict Geometry Validator** — Scans Node/TS, Python, Go, .NET, Java/Kotlin, Rust, Terraform, AWS CDK, SAM/CloudFormation, Bicep, Pulumi, Helm/K8s, Docker, and CI pipelines; validates specs with **Liang-Barsky segment-vs-node intersection detection**.
-- **Build Like MCP, Consume Like UNIX** — Run as a local stdio JSON-RPC 2.0 MCP server (13 tools, `11 + N` virtual resources, 2 dynamic prompts), mount as a filesystem with [`openai/mcpfs`](https://github.com/openai/mcpfs), or materialize portable `.sh`/`.ps1` wrappers on Windows/macOS/Linux.
+- **Polyglot Repo Auto-Scanner & Strict Geometry Validator** — Scans Node/TS, Python, Go, .NET, Java/Kotlin, Rust, Terraform, AWS CDK, SAM/CloudFormation, Bicep, Pulumi, Helm/K8s, Docker, and CI pipelines (auto-generating L3 service internals from source folders); validates all L2/L3 views recursively with **Liang-Barsky segment-vs-node intersection detection** and **DFS cycle checks**.
+- **Build Like MCP, Consume Like UNIX** — Run as a local stdio JSON-RPC 2.0 MCP server (**15 tools**, **`12 + N + V` virtual resources**, 2 dynamic prompts), mount as a filesystem with [`openai/mcpfs`](https://github.com/openai/mcpfs), or materialize portable `.sh`/`.ps1` wrappers on Windows/macOS/Linux.
 
 ---
 
@@ -49,12 +50,20 @@ Most infrastructure docs rot in stale diagrams, spreadsheets, and scattered ADRs
 <table>
   <tr>
     <td width="50%">
-      <strong>Compare A ⇄ B &amp; Architectural Diff</strong><br />
-      <sub>Visual node/edge deltas (<code>NEW</code> / <code>REMOVED</code> / <code>CHANGED</code>) + one-click ADR Diff JSON &amp; Agent Prompt export.</sub>
+      <strong>C4 Level 3 Service Internals &amp; Numbered Flow Playback</strong><br />
+      <sub>Drill into service internals with breadcrumbs, dashed external boundary nodes (<code>EXT</code>), and cross-level step-by-step flow walkthroughs.</sub>
+      <br /><br />
+      <img src="assets/studio-drilldown.png" alt="C4 Level 3 Service Internals and Numbered Flow Playback" width="100%" />
+    </td>
+    <td width="50%">
+      <strong>Compare A ⇄ B &amp; Recursive Architectural Diff</strong><br />
+      <sub>Visual node/edge deltas (<code>+NEW</code> / <code>−DEL</code> / <code>ΔMOD</code>), recursive L3 internal diffs, and one-click ADR Diff JSON &amp; Agent Prompt export.</sub>
       <br /><br />
       <img src="assets/studio-compare.png" alt="Compare Mode and Architectural Diff" width="100%" />
     </td>
-    <td width="50%">
+  </tr>
+  <tr>
+    <td colspan="2">
       <strong>Live Capacity &amp; Monthly Cost Simulators</strong><br />
       <sub>Catch rolling-deploy DB pool overflows, serverless concurrency ceilings, and per-tenant unit economics before production.</sub>
       <br /><br />
@@ -77,13 +86,13 @@ Most infrastructure docs rot in stale diagrams, spreadsheets, and scattered ADRs
 flowchart LR
     Repo["Any Local Repository\n(Node / Py / Go / .NET / Java / Rust\nTerraform / CDK / Bicep / Helm / Docker)"]
     Scan["infra-lens scan\n+ AI Audit Skills"]
-    Spec[("infra-spec.json\n(Portable v2.0 Contract)")]
+    Spec[("infra-spec.json\n(Portable v2.1 Contract)")]
     Core["src/core.mjs\n(Single Source of Truth · 0 deps)"]
 
-    Studio["1. Offline Visual Studio (.html)\n6 Tabs · Compare A⇄B · Dark/Light"]
-    Md["2. Executive Report (.md)\nTables · Risks · IAM · GDPR"]
-    Cli["3. UNIX CLI (--ndjson / --tsv)\ngrep · jq · Jira/Linear CSV"]
-    Mcp["4. Stdio MCP Server\n13 Tools · 11+N Resources · openai/mcpfs"]
+    Studio["1. Offline Visual Studio (.html)\n6 Tabs · C4 L2→L3 · Flows · Compare A⇄B"]
+    Md["2. Executive Report (.md)\nTables · Internals · Flows · IAM · GDPR"]
+    Cli["3. UNIX CLI (--ndjson / --tsv)\ninternals · flow · diff · Jira/Linear CSV"]
+    Mcp["4. Stdio MCP Server\n15 Tools · 12+N+V Resources · openai/mcpfs"]
 
     Repo --> Scan --> Spec --> Core
     Core --> Studio
@@ -102,11 +111,12 @@ flowchart LR
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | **Primary Focus** | Repo-grounded SRE audit, topology diff, capacity + FinOps studio | Architecture-as-Code & multi-level C4 models | Interactive C4 SaaS / perspective drill-downs | Live cloud account visualization / visual Terraform | Text-to-diagram & collaborative engineering docs | Exact Terraform FinOps cost diffs in CI/PRs |
 | **100% Offline Single-File HTML, Zero Deps** | ✅ **Yes (`0` npm deps)** | ⚠️ Local CLI/SPA build (Node toolchain) | ❌ SaaS (Ilograph has paid Desktop app) | ❌ Cloud SaaS | ⚠️ D2/Mermaid CLI yes; Eraser is SaaS | ⚠️ CLI binary + pricing API |
-| **Environment Compare A ⇄ B + ADR Diff** | ✅ **Visual + JSON/Prompt** | ⚠️ Git text diff | ⚠️ Branch/version views | ⚠️ Brainboard Git/TF diff | ❌ Static / manual | 💰 Cost diff only |
+| **Drill-Down C4 L2→L3 + Numbered Flows** | ✅ **Breadcrumbs, `EXT` boundary, step playback** | ✅ Multi-level C4 views + dynamic views | ✅ Interactive C4 drill-down + flows | ❌ Single-level cloud canvas | ❌ Static diagrams | ❌ No |
+| **Environment Compare A ⇄ B + ADR Diff** | ✅ **Recursive L2+L3 Visual + JSON/Prompt** | ⚠️ Git text diff | ⚠️ Branch/version views | ⚠️ Brainboard Git/TF diff | ❌ Static / manual | 💰 Cost diff only |
 | **Rolling-Deploy Capacity + Cost Simulators** | ✅ **SQL / FaaS / K8s + FinOps** | ❌ No | ❌ No | 💰 Cloudcraft live AWS/Azure cost; no pool math | ❌ No | 💰 Deep vendor SKU pricing; no capacity math |
 | **Code-Evidenced SRE Audit (`file:line` → Tickets)** | ✅ **IAM, ILB, GDPR, Jira/Linear CSV** | ❌ No | ❌ No | ❌ No | ❌ No | ❌ No |
-| **Layout & Geometry Approach** | Deterministic orthogonal SVG + Liang-Barsky validator | Automatic Graphviz / WASM C4 auto-layout | Drag-and-drop canvas / auto-perspective layout | Isometric 3D/2D manual & imported canvas | Auto-layout (D2/Mermaid) or hybrid canvas | N/A (CLI / PR table) |
-| **UNIX CLI + Local MCP / `openai/mcpfs`** | ✅ **13 MCP tools + `mcpfs` + NDJSON/TSV** | ✅ LikeC4 includes MCP server + CLI | ❌ SaaS integrations | ❌ SaaS APIs | ❌ No native `mcpfs` | ✅ CLI + CI integrations |
+| **Layout & Geometry Approach** | Deterministic orthogonal SVG + recursive Liang-Barsky validator | Automatic Graphviz / WASM C4 auto-layout | Drag-and-drop canvas / auto-perspective layout | Isometric 3D/2D manual & imported canvas | Auto-layout (D2/Mermaid) or hybrid canvas | N/A (CLI / PR table) |
+| **UNIX CLI + Local MCP / `openai/mcpfs`** | ✅ **15 MCP tools + `mcpfs` + NDJSON/TSV** | ✅ LikeC4 includes MCP server + CLI | ❌ SaaS integrations | ❌ SaaS APIs | ❌ No native `mcpfs` | ✅ CLI + CI integrations |
 | **License / Hosting** | **MIT · 100% Local** | MIT (LikeC4) / Open-Core (Structurizr) | Commercial SaaS (Free tiers) | Commercial SaaS | OSS (D2/Mermaid) / Commercial (Eraser) | Apache 2.0 CLI + Cloud |
 
 > **When to pair `infra-lens` with other tools:** Use **LikeC4** or **Ilograph** when authoring sprawling multi-team L1–L4 C4 catalogs with auto-layout; use **Infracost** in CI when pricing 500+ exact Terraform SKUs; use **`infra-lens`** when you want one zero-dependency spec that turns a codebase audit into an offline interactive topology & environment diff studio, rolling-deploy capacity simulator, executive Markdown report, Jira/Linear backlog, and `openai/mcpfs`-mountable AI context.
@@ -150,8 +160,13 @@ node infra-lens/bin/infra-lens.mjs findings --spec infra-lens/examples/acme-saas
 node infra-lens/bin/infra-lens.mjs capacity --spec infra-lens/examples/acme-saas.json --maxInstances 2 --apiPool 5 --tier standard
 node infra-lens/bin/infra-lens.mjs cost --spec infra-lens/examples/acme-saas.json --scenario pilot
 
-# Export an agent-ready ADR diff & component-linked Jira/Linear CSV tickets
+# Inspect C4 Level 3 service internals & numbered cross-level flow walkthroughs
+node infra-lens/bin/infra-lens.mjs internals --spec infra-lens/examples/acme-saas.json --env recommended --node api
+node infra-lens/bin/infra-lens.mjs flow --spec infra-lens/examples/acme-saas.json --flow web --tsv
+
+# Export an agent-ready ADR diff (top-level environments OR L3 internal views) & Jira/Linear CSV tickets
 node infra-lens/bin/infra-lens.mjs diff --spec infra-lens/examples/acme-saas.json --fromEnv staging --toEnv recommended --out diff.json
+node infra-lens/bin/infra-lens.mjs diff --spec infra-lens/examples/acme-saas.json --fromView staging-api --toView recommended-api
 node infra-lens/bin/infra-lens.mjs tickets --spec infra-lens/examples/acme-saas.json --format jira-csv --out tickets.csv
 ```
 
@@ -180,7 +195,7 @@ This repository includes two model-agnostic, project-agnostic Agent Skills under
 
 | Skill | Purpose |
 | :--- | :--- |
-| **[`infra-lens-onboarding`](.agents/skills/infra-lens-onboarding/SKILL.md)** | End-to-end orchestration workflow, `v2.0` JSON schema reference, CLI/MCP/`mcpfs` guide, and strict geometric/E2E validator (`validate-spec.mjs`). |
+| **[`infra-lens-onboarding`](.agents/skills/infra-lens-onboarding/SKILL.md)** | End-to-end orchestration workflow, `v2.1` JSON schema reference (C4 L3 `views` & `flowSteps`), CLI/MCP/`mcpfs` guide, and recursive strict geometric validator (`validate-spec.mjs`). |
 | **[`infra-audit-blueprint`](.agents/skills/infra-audit-blueprint/SKILL.md)** | Deep-dive 6-pillar SRE audit runbook parameterized by archetype (Self-Hosted→Cloud, Serverless FaaS, Managed Containers/SQL, Kubernetes Microservices, No-PII Internal). |
 
 Copy `.agents/skills/` into any workspace using Antigravity, Claude Code, Codex, or Cursor to run consistent, code-evidenced infrastructure audits on any project.
@@ -192,7 +207,7 @@ Copy `.agents/skills/` into any workspace using Antigravity, Claude Code, Codex,
 ```text
 .
 ├── .agents/skills/
-│   ├── infra-lens-onboarding/       # Onboarding skill, v2 schema, CLI/mcpfs guide & strict validator
+│   ├── infra-lens-onboarding/       # Onboarding skill, v2.1 schema, CLI/mcpfs guide & strict validator
 │   └── infra-audit-blueprint/       # 6-pillar deep-dive audit blueprint (references 01–06)
 ├── .github/workflows/ci.yml         # Automated strict spec, CLI, MCP & scanner verification
 ├── assets/                          # Vector logo + high-res Studio UI screenshots

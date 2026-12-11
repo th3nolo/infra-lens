@@ -69,7 +69,7 @@ function buildOrthogonalEdge(fromNode, toNode, label, flows, laneIdx = 0, totalL
  * Inspects Node/TS, Python, Go, .NET, Java/Kotlin, Rust, IaC (Terraform, CDK, SAM/CFN, Pulumi, Bicep),
  * Kubernetes/Helm/Kustomize, Docker/Compose, Edge proxies (Nginx/Traefik/Caddy/Envoy/Istio),
  * Datastores (PG, MySQL, SQL Server, DynamoDB, Mongo), and Messaging (Redis/Valkey, SQS, Kafka, Service Bus, RabbitMQ).
- * Emits a valid schemaVersion 2.0.0 starter spec that passes `validate-spec.mjs --strict`.
+ * Emits a valid schemaVersion 2.1.0 starter spec (with drillable L3 views) that passes `validate-spec.mjs --strict`.
  */
 export function scanRepository(repoPath, projectName, orgName) {
   const root = resolve(repoPath);
@@ -197,6 +197,16 @@ export function scanRepository(repoPath, projectName, orgName) {
   }
   const discoveredServices = [...serviceDirs.values()].slice(0, 6);
 
+  // Discover L3 internal source layers across common polyglot source folders
+  const sourceFiles = files.map(rel);
+  const matchFiles = (re) => sourceFiles.filter((r) => re.test(r)).slice(0, 3);
+  const mwFiles = matchFiles(/(^|\/)(middleware|middlewares|auth|guards|interceptors|security)(\/|$)/i);
+  const routeFiles = matchFiles(/(^|\/)(routes|router|controllers|handlers|endpoints|api|cmd)(\/|$)/i);
+  const serviceFiles = matchFiles(/(^|\/)(services|domain|usecases|internal|src|app)(\/|$)/i);
+  const workerFiles = matchFiles(/(^|\/)(workers|jobs|queues|consumers|cron|tasks)(\/|$)/i);
+  const dataFiles = matchFiles(/(^|\/)(db|database|repositories|repos|models|prisma|drizzle|migrations|schemas|dao|store)(\/|$)/i);
+  const hasWorkerLayer = workerFiles.length > 0;
+
   // Build collision-free topology with explicit orthogonal pts/lx/ly
   const nodes = [];
   const edges = [];
@@ -304,6 +314,7 @@ export function scanRepository(repoPath, projectName, orgName) {
   // Zone 3: Datastores & Queues
   const dataColX = 940;
   const primaryApp = appNodes[0];
+  primaryApp.childViewId = "current-api";
   datastores.slice(0, 4).forEach((ds, idx) => {
     const y = 76 + idx * rowPitch;
     const dsNode = {
@@ -480,8 +491,338 @@ export function scanRepository(repoPath, projectName, orgName) {
         { x: 916, y: 18, w: 262, h: vbH - 36, label: "DATA & MESSAGING" },
       ];
 
+  // Build collision-free, zero-crossing C4 Level 3 internal view (`views["current-api"]`)
+  const fallbackEv = primaryApp.files.length ? primaryApp.files : [rel(root)];
+  const primaryDb = datastores.find((d) => d.id.startsWith("db-"));
+  const primaryQueue = datastores.find((d) => d.id.startsWith("queue-"));
+  const rowTopY = hasWorkerLayer ? 68 : 96;
+  const rowMidY = 230;
+  const rowBotY = hasWorkerLayer ? 392 : 332;
+  const nodeH = hasWorkerLayer ? 84 : 88;
+  const midY = (y) => Math.round(y + nodeH / 2);
+
+  const l3Nodes = [
+    {
+      id: "ext-edge",
+      external: true,
+      x: 28,
+      y: rowTopY,
+      w: 168,
+      h: nodeH,
+      label: trunc(proxyNode ? proxyNode.label : "Clients / Edge", 22),
+      sub: trunc(proxyNode ? proxyNode.sub : "HTTPS Ingress", 26),
+      status: proxyNode ? proxyNode.status : "ok",
+      repo: proxyNode ? proxyNode.repo : "cross",
+      badge: "External",
+      role: "External ingress boundary feeding this service",
+      tech: proxyNode ? proxyNode.tech : "TLS / HTTP ingress",
+      files: proxyNode ? proxyNode.files : fallbackEv,
+      notes: "External context boundary node representing upstream caller.",
+    },
+    {
+      id: "auth-mw",
+      x: 288,
+      y: rowTopY,
+      w: 204,
+      h: nodeH,
+      label: "Auth & Middleware",
+      sub: trunc(mwFiles.length ? `${mwFiles.length} middleware file(s)` : "Request Pipeline", 26),
+      status: usesRateLimit ? "ok" : "warn",
+      repo: primaryApp.repo,
+      badge: usesRateLimit ? "Rate Limited" : "Verify Limits",
+      role: "Authentication, validation, CORS, and rate-limit middleware",
+      tech: stackHint,
+      files: mwFiles.length ? mwFiles : fallbackEv,
+      notes: mwFiles.length
+        ? `Auto-detected middleware/auth modules: ${mwFiles.join(", ")}.`
+        : "Verify auth verification, request validation, and rate limiting in ingress middleware.",
+    },
+    {
+      id: "api-router",
+      x: 288,
+      y: rowBotY,
+      w: 204,
+      h: nodeH,
+      label: "Routes & Controllers",
+      sub: trunc(routeFiles.length ? `${routeFiles.length} route/cmd file(s)` : "HTTP Handlers", 26),
+      status: "ok",
+      repo: primaryApp.repo,
+      badge: trunc(isServerless ? "Handlers" : "REST / RPC", 18),
+      role: "Endpoint routing, request parsing, and response serialization",
+      tech: stackHint,
+      files: routeFiles.length ? routeFiles : fallbackEv,
+      notes: routeFiles.length
+        ? `Auto-detected routing/handler modules: ${routeFiles.join(", ")}.`
+        : "Auto-inferred API entrypoint router.",
+    },
+    {
+      id: "domain-services",
+      x: 628,
+      y: rowTopY,
+      w: 212,
+      h: nodeH,
+      label: "Domain Services",
+      sub: trunc(serviceFiles.length ? `${serviceFiles.length} service/src file(s)` : "Business Logic", 26),
+      status: usesOtel ? "ok" : "warn",
+      repo: primaryApp.repo,
+      badge: usesOtel ? "OTel Traced" : "Add OTel",
+      role: "Core domain logic, orchestration, and downstream calls",
+      tech: stackHint,
+      files: serviceFiles.length ? serviceFiles : fallbackEv,
+      notes: serviceFiles.length
+        ? `Auto-detected service modules: ${serviceFiles.join(", ")}.`
+        : "Core business logic layer.",
+    },
+    ...(hasWorkerLayer
+      ? [
+          {
+            id: "bg-workers",
+            x: 628,
+            y: rowMidY,
+            w: 212,
+            h: nodeH,
+            label: "Workers & Jobs",
+            sub: trunc(`${workerFiles.length} worker/job file(s)`, 26),
+            status: "warn",
+            repo: primaryApp.repo,
+            badge: "Async Jobs",
+            role: "Background job consumers, scheduled tasks, and async relays",
+            tech: stackHint,
+            files: workerFiles,
+            notes: `Auto-detected worker/job modules: ${workerFiles.join(", ")}. Verify graceful SIGTERM drain.`,
+          },
+        ]
+      : []),
+    {
+      id: "data-repo",
+      x: 628,
+      y: rowBotY,
+      w: 212,
+      h: nodeH,
+      label: "Data & Repositories",
+      sub: trunc(dataFiles.length ? `${dataFiles.length} db/model file(s)` : "Persistence Layer", 26),
+      status: primaryDb ? "warn" : "ok",
+      repo: primaryApp.repo,
+      badge: primaryDb ? "Verify Pool Cap" : "Data Layer",
+      role: "Database clients, repositories, models, and transaction boundaries",
+      tech: primaryDb ? `${stackHint} · ${primaryDb.label}` : stackHint,
+      files: dataFiles.length ? dataFiles : fallbackEv,
+      notes: dataFiles.length
+        ? `Auto-detected data/repository modules: ${dataFiles.join(", ")}.`
+        : "Audit connection pooling, query timeouts, and migrations.",
+    },
+    {
+      id: "ext-obs",
+      external: true,
+      x: 960,
+      y: rowTopY,
+      w: 204,
+      h: nodeH,
+      label: trunc(usesKms ? "KMS & Telemetry" : "Observability", 22),
+      sub: trunc(usesOtel ? "OTel / APM" : "Logs & Metrics", 26),
+      status: usesOtel ? "ok" : "warn",
+      repo: "cross",
+      badge: "External",
+      role: "External telemetry, tracing, and key management boundary",
+      tech: usesOtel ? "OpenTelemetry / APM" : "Structured logging",
+      files: fallbackEv,
+      notes: "External observability / security dependency.",
+    },
+    ...(hasWorkerLayer
+      ? [
+          {
+            id: "ext-queue",
+            external: true,
+            x: 960,
+            y: rowMidY,
+            w: 204,
+            h: nodeH,
+            label: trunc(primaryQueue ? primaryQueue.label : "Async Broker", 22),
+            sub: trunc(primaryQueue ? primaryQueue.sub : "Queue / Events", 26),
+            status: "warn",
+            repo: primaryApp.repo,
+            badge: "External",
+            role: "External message queue / event broker boundary",
+            tech: primaryQueue ? primaryQueue.tech : "Async queue broker",
+            files: fallbackEv,
+            notes: "External messaging boundary.",
+          },
+        ]
+      : []),
+    {
+      id: "ext-db",
+      external: true,
+      x: 960,
+      y: rowBotY,
+      w: 204,
+      h: nodeH,
+      label: trunc(primaryDb ? primaryDb.label : primaryQueue ? primaryQueue.label : "External Store", 22),
+      sub: trunc(primaryDb ? primaryDb.sub : primaryQueue ? primaryQueue.sub : "Downstream Data", 26),
+      status: primaryDb || primaryQueue ? "warn" : "ok",
+      repo: primaryApp.repo,
+      badge: "External",
+      role: "External persistence boundary outside service process",
+      tech: primaryDb ? primaryDb.tech : primaryQueue ? primaryQueue.tech : "Downstream API / Store",
+      files: fallbackEv,
+      notes: "External datastore boundary.",
+    },
+  ];
+
+  const l3Edges = [
+    {
+      from: "ext-edge",
+      to: "auth-mw",
+      label: "HTTP In",
+      flows: ["browser"],
+      pts: [[196, midY(rowTopY)], [288, midY(rowTopY)]],
+      lx: 242,
+      ly: rowTopY - 14,
+    },
+    {
+      from: "auth-mw",
+      to: "api-router",
+      label: "Authorized",
+      flows: ["browser"],
+      pts: [[390, rowTopY + nodeH], [390, rowBotY]],
+      lx: 390,
+      ly: Math.round((rowTopY + nodeH + rowBotY) / 2),
+    },
+    {
+      from: "api-router",
+      to: "domain-services",
+      label: "Dispatch",
+      flows: ["browser"],
+      pts: [[492, midY(rowBotY)], [560, midY(rowBotY)], [560, midY(rowTopY)], [628, midY(rowTopY)]],
+      lx: 560,
+      ly: Math.round((midY(rowTopY) + midY(rowBotY)) / 2),
+    },
+    ...(hasWorkerLayer
+      ? [
+          {
+            from: "domain-services",
+            to: "bg-workers",
+            label: "Enqueue",
+            flows: ["outbound"],
+            pts: [[734, rowTopY + nodeH], [734, rowMidY]],
+            lx: 734,
+            ly: Math.round((rowTopY + nodeH + rowMidY) / 2),
+          },
+          {
+            from: "bg-workers",
+            to: "data-repo",
+            label: "Persist",
+            flows: ["outbound"],
+            pts: [[734, rowMidY + nodeH], [734, rowBotY]],
+            lx: 734,
+            ly: Math.round((rowMidY + nodeH + rowBotY) / 2),
+          },
+          {
+            from: "bg-workers",
+            to: "ext-queue",
+            label: "Broker",
+            flows: ["outbound"],
+            pts: [[840, midY(rowMidY)], [960, midY(rowMidY)]],
+            lx: 900,
+            ly: midY(rowMidY) - 18,
+          },
+        ]
+      : [
+          {
+            from: "domain-services",
+            to: "data-repo",
+            label: "Query / TX",
+            flows: ["browser"],
+            pts: [[734, rowTopY + nodeH], [734, rowBotY]],
+            lx: 734,
+            ly: Math.round((rowTopY + nodeH + rowBotY) / 2),
+          },
+        ]),
+    {
+      from: "domain-services",
+      to: "ext-obs",
+      label: "Traces",
+      flows: ["browser"],
+      dashed: true,
+      pts: [[840, midY(rowTopY)], [960, midY(rowTopY)]],
+      lx: 900,
+      ly: midY(rowTopY) - 18,
+    },
+    {
+      from: "data-repo",
+      to: "ext-db",
+      label: "Data I/O",
+      flows: ["browser"],
+      pts: [[840, midY(rowBotY)], [960, midY(rowBotY)]],
+      lx: 900,
+      ly: midY(rowBotY) - 18,
+    },
+  ];
+
+  const views = {
+    "current-api": {
+      id: "current-api",
+      parentEnv: "detected",
+      parentNodeId: primaryApp.id,
+      title: `${primaryApp.label} Internals`,
+      subtitle: `Auto-scanned C4 Level 3 component layout (${stackHint})`,
+      level: "L3",
+      bannerTone: !usesRateLimit || !usesOtel ? "warning" : "ok",
+      bannerText: `Inferred internal service architecture from source directories (${l3Nodes.filter((n) => !n.external).length} internal components, ${l3Nodes.filter((n) => n.external).length} external boundaries).`,
+      viewBox: "0 0 1200 540",
+      zones: [
+        { x: 16, y: 18, w: 196, h: 504, label: "EXTERNAL INGRESS" },
+        { x: 244, y: 18, w: 628, h: 504, label: "SERVICE INTERNALS (C4 L3)" },
+        { x: 904, y: 18, w: 280, h: 504, label: "EXTERNAL DEPENDENCIES" },
+      ],
+      nodes: l3Nodes,
+      edges: l3Edges,
+    },
+  };
+
+  const flowSteps = {
+    browser: {
+      title: "Request Lifecycle (L2 -> L3)",
+      description: `Auto-generated request flow entering ${primaryApp.label} and traversing inferred internal layers.`,
+      steps: [
+        {
+          step: 1,
+          viewId: "detected",
+          from: proxyNode ? proxyNode.id : clientNode.id,
+          to: primaryApp.id,
+          label: "Ingress Request",
+          note: `External traffic enters ${primaryApp.label}.`,
+        },
+        {
+          step: 2,
+          viewId: "current-api",
+          from: "ext-edge",
+          to: "auth-mw",
+          label: "Middleware Pipeline",
+          note: "Request passes authentication, validation, and rate limiting.",
+        },
+        {
+          step: 3,
+          viewId: "current-api",
+          from: "api-router",
+          to: "domain-services",
+          label: "Service Dispatch",
+          note: "Controller routes validated input to domain service layer.",
+        },
+        {
+          step: 4,
+          viewId: "current-api",
+          from: "data-repo",
+          to: "ext-db",
+          label: "Persistence Call",
+          note: "Repository layer reads/writes external datastore.",
+        },
+      ],
+    },
+  };
+
   return {
-    schemaVersion: "2.0.0",
+    schemaVersion: "2.1.0",
+    specVersion: "2.1",
     locale: "en",
     project: {
       id: slugify(name),
@@ -522,6 +863,8 @@ export function scanRepository(repoPath, projectName, orgName) {
         edges,
       },
     },
+    views,
+    flowSteps,
     findings,
     checklist: findings.map((f) => ({
       id: f.id,

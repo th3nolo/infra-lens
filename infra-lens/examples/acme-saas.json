@@ -1,5 +1,6 @@
 {
-  "schemaVersion": "2.0.0",
+  "schemaVersion": "2.1.0",
+  "specVersion": "2.1",
   "locale": "en",
   "project": {
     "id": "acme-saas",
@@ -7,7 +8,7 @@
     "org": "Acme Labs",
     "issuePrefix": "ACME",
     "primaryAdr": "ADR 0004",
-    "tagline": "Synthetic B2B workflow automation platform demonstrating infra-lens v2.0",
+    "tagline": "Synthetic B2B workflow automation platform demonstrating infra-lens v2.1",
     "subtitle": "acme-api (demo) & acme-web (demo) — 2-environment comparison example",
     "costSummary": "$95–155/mo",
     "repos": [
@@ -120,6 +121,7 @@
         },
         {
           "id": "api", "x": 620, "y": 106, "w": 196, "h": 96, "label": "API Server", "sub": "Node 22 · Fastify", "status": "critical", "repo": "acme-api", "badge": "Pool 10 · No KMS",
+          "childViewId": "staging-api",
           "role": "REST API + Auth + Webhook receiver",
           "tech": "Node.js 22, Fastify, pg.Pool",
           "scaling": "Pool hardcoded to 10; overflows 50-conn DB during rolling deploys.",
@@ -198,6 +200,7 @@
         },
         {
           "id": "api", "x": 584, "y": 72, "w": 196, "h": 96, "label": "API Service", "sub": "2+ inst · Pool 5", "status": "ok", "repo": "acme-api", "badge": "acme-api-sa",
+          "childViewId": "recommended-api",
           "role": "Stateless horizontal REST API",
           "tech": "Managed container service + /ready probe",
           "scaling": "Horizontal autoscaling with bounded DB pool (5).",
@@ -206,6 +209,7 @@
         },
         {
           "id": "worker", "x": 584, "y": 316, "w": 196, "h": 96, "label": "Worker Pool", "sub": "Pool 5 · Drain Safe", "status": "ok", "repo": "acme-api", "badge": "acme-worker-sa",
+          "childViewId": "recommended-worker",
           "role": "Async job processor",
           "tech": "Managed worker pool + SIGTERM drain",
           "scaling": "Scales independently from HTTP API",
@@ -245,6 +249,309 @@
         { "from": "api", "to": "queue", "label": "Enqueue", "flows": ["outbound"], "pts": [[780, 152], [856, 152], [856, 266], [934, 266]], "lx": 856, "ly": 208 },
         { "from": "worker", "to": "queue", "label": "Consume", "flows": ["outbound"], "pts": [[780, 348], [856, 348], [856, 298], [934, 298]], "lx": 856, "ly": 324 },
         { "from": "worker", "to": "kms", "label": "Decrypt + OTel", "flows": ["outbound"], "dashed": true, "pts": [[780, 384], [856, 384], [856, 433], [934, 433]], "lx": 856, "ly": 456 }
+      ]
+    }
+  },
+  "views": {
+    "staging-api": {
+      "id": "staging-api",
+      "parentEnv": "staging",
+      "parentNodeId": "api",
+      "title": "API Server Internals (Staging VPS)",
+      "subtitle": "C4 Level 3 — Monolithic request router, inline sessions, and hardcoded pg.Pool(10)",
+      "level": "L3",
+      "bannerTone": "warning",
+      "bannerText": "Inline webhook handling and hardcoded pg.Pool(10) saturate small DB tiers during rolling deploys and couple synchronous HTTP latency to outbound retries.",
+      "viewBox": "0 0 1200 540",
+      "zones": [
+        { "x": 16, "y": 18, "w": 196, "h": 504, "label": "EXTERNAL INGRESS" },
+        { "x": 244, "y": 18, "w": 628, "h": 504, "label": "API SERVER INTERNALS (C4 L3)" },
+        { "x": 904, "y": 18, "w": 280, "h": 504, "label": "EXTERNAL DATASTORES" }
+      ],
+      "nodes": [
+        {
+          "id": "ext-edge", "external": true, "x": 28, "y": 100, "w": 166, "h": 88,
+          "label": "Nginx Proxy", "sub": "nginx:1.27-alpine", "status": "warn", "repo": "acme-web", "badge": "External",
+          "role": "External reverse proxy forwarding /api/* requests",
+          "tech": "Nginx single-host proxy (no WAF/rate limit)",
+          "scaling": "Upstream boundary node",
+          "files": ["acme-web/deploy/nginx.conf:1-48"],
+          "notes": "Lacks edge rate limiting and CSP headers."
+        },
+        {
+          "id": "router", "x": 292, "y": 100, "w": 204, "h": 88,
+          "label": "Monolith Router", "sub": "Fastify · Unbounded", "status": "warn", "repo": "acme-api", "badge": "No /ready Probe",
+          "role": "Handles all REST endpoints and inline webhook routes in one process",
+          "tech": "Fastify HTTP router",
+          "scaling": "Coupled request and webhook traffic without backpressure",
+          "files": ["acme-api/src/routes/index.ts:1-55"],
+          "notes": "Extract webhooks to transactional outbox and add /ready probe."
+        },
+        {
+          "id": "auth", "x": 292, "y": 332, "w": 204, "h": 88,
+          "label": "Inline Auth + Sessions", "sub": "Cookie + Redis Lookup", "status": "warn", "repo": "acme-api", "badge": "No Rate Limit",
+          "role": "Validates session cookies synchronously on every request",
+          "tech": "Custom session middleware + Valkey",
+          "scaling": "Every request triggers synchronous session store lookup without burst cap",
+          "files": ["acme-api/src/middleware/auth.ts:1-64"],
+          "notes": "Upgrade to signed JWT verification with per-tenant rate limiter."
+        },
+        {
+          "id": "db-writer", "x": 628, "y": 100, "w": 212, "h": 88,
+          "label": "Hardcoded pg.Pool(10)", "sub": "No statement_timeout", "status": "critical", "repo": "acme-api", "badge": "Overflows DB",
+          "role": "Direct SQL pool executing transactional writes and reads",
+          "tech": "node-postgres pg.Pool({ max: 10 })",
+          "scaling": "Overflows 50-conn DB tier during rolling deploys (66 > 50)",
+          "files": ["acme-api/src/db/pool.ts:12-24"],
+          "notes": "Make DB_MAX_CONNECTIONS configurable (5) and enforce statement_timeout."
+        },
+        {
+          "id": "webhook", "x": 628, "y": 332, "w": 212, "h": 88,
+          "label": "Inline Webhook Handler", "sub": "Sync Enqueue · Raw PII", "status": "warn", "repo": "acme-api", "badge": "Removed in Target",
+          "role": "Parses and enqueues incoming webhook payloads inline during HTTP requests",
+          "tech": "Fastify route + direct Redis LPUSH",
+          "scaling": "Spikes tie up API event loop and risk partial writes without outbox TX",
+          "files": ["acme-api/src/routes/webhooks.ts:1-78"],
+          "notes": "Replaced by transactional Outbox TX Writer in recommended architecture."
+        },
+        {
+          "id": "ext-pg", "external": true, "x": 960, "y": 100, "w": 204, "h": 88,
+          "label": "PostgreSQL 17", "sub": "Local Docker Volume", "status": "warn", "repo": "acme-api", "badge": "External",
+          "role": "External primary relational database",
+          "tech": "Self-hosted PostgreSQL 17 single node",
+          "scaling": "50 max connections on small tier",
+          "files": ["compose.yaml:18-32"],
+          "notes": "Single-node local disk without HA."
+        },
+        {
+          "id": "ext-valkey", "external": true, "x": 960, "y": 332, "w": 204, "h": 88,
+          "label": "Valkey / Redis", "sub": "AOF · Single Node", "status": "warn", "repo": "acme-api", "badge": "External",
+          "role": "External session store and job queue",
+          "tech": "Valkey 8 single container",
+          "scaling": "No replica failover",
+          "files": ["compose.yaml:34-46"],
+          "notes": "Used for inline sessions and raw webhook jobs."
+        }
+      ],
+      "edges": [
+        { "from": "ext-edge", "to": "router", "label": "HTTP /api", "flows": ["browser"], "pts": [[194, 144], [292, 144]], "lx": 243, "ly": 126 },
+        { "from": "router", "to": "auth", "label": "Verify Session", "flows": ["browser"], "pts": [[394, 188], [394, 332]], "lx": 394, "ly": 260 },
+        { "from": "router", "to": "db-writer", "label": "SQL Queries", "flows": ["browser"], "pts": [[496, 144], [628, 144]], "lx": 562, "ly": 126 },
+        { "from": "router", "to": "webhook", "label": "Sync Webhook", "flows": ["outbound"], "pts": [[496, 170], [556, 170], [556, 356], [628, 356]], "lx": 562, "ly": 260 },
+        { "from": "auth", "to": "ext-valkey", "label": "Session Lookup", "flows": ["browser"], "dashed": true, "pts": [[394, 420], [394, 468], [1062, 468], [1062, 420]], "lx": 734, "ly": 468 },
+        { "from": "db-writer", "to": "ext-pg", "label": "Pool 10!", "flows": ["browser"], "tone": "critical", "dashed": true, "pts": [[840, 144], [960, 144]], "lx": 900, "ly": 126 },
+        { "from": "webhook", "to": "ext-valkey", "label": "Enqueue Raw", "flows": ["outbound"], "pts": [[840, 376], [960, 376]], "lx": 900, "ly": 358 }
+      ]
+    },
+    "recommended-api": {
+      "id": "recommended-api",
+      "parentEnv": "recommended",
+      "parentNodeId": "api",
+      "title": "API Service Internals (Recommended Cloud)",
+      "subtitle": "C4 Level 3 — Stateless JWT + rate limiting, transactional outbox (Pool 5), KMS signing, and /ready probe",
+      "level": "L3",
+      "bannerTone": "ok",
+      "bannerText": "Bounded DB pool (5), transactional outbox writes, envelope KMS signing, and /ready readiness probes allow zero-downtime horizontal autoscaling.",
+      "viewBox": "0 0 1200 560",
+      "zones": [
+        { "x": 16, "y": 18, "w": 190, "h": 524, "label": "EXTERNAL EDGE" },
+        { "x": 236, "y": 18, "w": 636, "h": 524, "label": "API SERVICE INTERNALS (C4 L3)" },
+        { "x": 904, "y": 18, "w": 280, "h": 524, "label": "MANAGED DEPENDENCIES" }
+      ],
+      "nodes": [
+        {
+          "id": "ext-edge", "external": true, "x": 28, "y": 76, "w": 166, "h": 84,
+          "label": "Unified Ext ALB", "sub": "URL Map + Edge WAF", "status": "ok", "repo": "cross", "badge": "External",
+          "role": "External load balancer and WAF enforcing TLS and 429 burst limits",
+          "tech": "Managed External ALB + Edge WAF",
+          "scaling": "Global managed edge",
+          "files": ["infra/terraform/edge.tf:1-60"],
+          "notes": "Forwards /api/* and probes GET /ready before routing traffic."
+        },
+        {
+          "id": "auth", "x": 288, "y": 76, "w": 204, "h": 84,
+          "label": "JWT + Rate Limiter", "sub": "Stateless · Tenant Quota", "status": "ok", "repo": "acme-api", "badge": "429 Retry-After",
+          "role": "Verifies short-lived JWT signatures and enforces per-tenant rate quotas",
+          "tech": "Fastify preHandler hook + sliding window limiter",
+          "scaling": "Stateless verification with shared Valkey counters",
+          "files": ["acme-api/src/middleware/auth.ts:1-64"],
+          "notes": "Eliminates per-request DB session lookups."
+        },
+        {
+          "id": "router", "x": 288, "y": 242, "w": 204, "h": 84,
+          "label": "REST Router", "sub": "Schema-Validated API", "status": "ok", "repo": "acme-api", "badge": "Stateless",
+          "role": "Strict JSON-schema request validation and domain dispatch",
+          "tech": "Fastify + TypeBox schema compiler",
+          "scaling": "Horizontally stateless across 2+ containers",
+          "files": ["acme-api/src/routes/index.ts:1-55"],
+          "notes": "Emits structured OpenTelemetry request spans."
+        },
+        {
+          "id": "ready-probe", "x": 288, "y": 416, "w": 204, "h": 84,
+          "label": "Health /ready Probe", "sub": "DB + Graceful Drain", "status": "ok", "repo": "acme-api", "badge": "Zero-5xx Rollout",
+          "role": "Reports container readiness to ALB only when DB pool is warm and not draining",
+          "tech": "GET /ready endpoint + SIGTERM hook",
+          "scaling": "Prevents traffic during cold start and rolling shutdown",
+          "files": ["acme-api/src/routes/health.ts:1-34"],
+          "notes": "Resolves finding F3 readiness probe gap."
+        },
+        {
+          "id": "db-writer", "x": 632, "y": 76, "w": 212, "h": 84,
+          "label": "Outbox TX Writer", "sub": "Pool 5 · Bounded", "status": "ok", "repo": "acme-api", "badge": "statement_timeout",
+          "role": "Atomic SQL writes + transactional outbox table insertion",
+          "tech": "pg.Pool({ max: 5 }) + 10s statement_timeout",
+          "scaling": "32/100 peak connections during rolling deploy",
+          "files": ["acme-api/src/db/pool.ts:12-24"],
+          "notes": "Guarantees at-least-once event publication without inline webhook coupling."
+        },
+        {
+          "id": "kms-signer", "x": 632, "y": 416, "w": 212, "h": 84,
+          "label": "KMS Envelope Signer", "sub": "Tenant DEK + OTel", "status": "ok", "repo": "acme-api", "badge": "acme-api-sa",
+          "role": "Performs envelope encryption/signing for tenant secrets and emits OTel traces",
+          "tech": "Cloud KMS SDK + OpenTelemetry exporter",
+          "scaling": "Caches wrapped DEKs in memory with short TTL",
+          "files": ["acme-api/src/security/kms.ts:1-52"],
+          "notes": "Uses dedicated least-privilege API service account."
+        },
+        {
+          "id": "ext-pg", "external": true, "x": 960, "y": 76, "w": 204, "h": 84,
+          "label": "Managed PG 17", "sub": "Private IP · SLA", "status": "ok", "repo": "acme-api", "badge": "External",
+          "role": "External managed PostgreSQL 17 with automated PITR backups",
+          "tech": "Managed PostgreSQL 17 (100 max conn)",
+          "scaling": "Private VPC endpoint",
+          "files": ["infra/terraform/db.tf:1-55"],
+          "notes": "68 connections of headroom during rolling deploys."
+        },
+        {
+          "id": "ext-valkey", "external": true, "x": 960, "y": 242, "w": 204, "h": 84,
+          "label": "Managed Valkey", "sub": "Private VPC · AOF", "status": "ok", "repo": "acme-api", "badge": "External",
+          "role": "External managed Valkey for rate-limit counters and async queues",
+          "tech": "Managed Valkey 8 (noeviction)",
+          "scaling": "Private VPC isolated",
+          "files": ["infra/terraform/queue.tf:1-35"],
+          "notes": "Zero public internet exposure."
+        },
+        {
+          "id": "ext-kms", "external": true, "x": 960, "y": 416, "w": 204, "h": 84,
+          "label": "KMS + OTel", "sub": "Secrets + Traces", "status": "ok", "repo": "cross", "badge": "External",
+          "role": "External cloud KMS, Secret Manager, and OpenTelemetry collector",
+          "tech": "Managed KMS + OTel Collector",
+          "scaling": "Serverless managed control plane",
+          "files": ["infra/terraform/iam.tf:1-70"],
+          "notes": "Per-environment key rings and trace correlation."
+        }
+      ],
+      "edges": [
+        { "from": "ext-edge", "to": "auth", "label": "TLS /api", "flows": ["browser"], "tone": "ok", "pts": [[194, 118], [288, 118]], "lx": 241, "ly": 98 },
+        { "from": "ext-edge", "to": "ready-probe", "label": "GET /ready", "flows": ["browser"], "dashed": true, "pts": [[111, 160], [111, 458], [288, 458]], "lx": 111, "ly": 320 },
+        { "from": "auth", "to": "router", "label": "Verified JWT", "flows": ["browser"], "tone": "ok", "pts": [[390, 160], [390, 242]], "lx": 390, "ly": 201 },
+        { "from": "router", "to": "db-writer", "label": "TX + Outbox", "flows": ["browser"], "tone": "ok", "pts": [[492, 266], [562, 266], [562, 118], [632, 118]], "lx": 562, "ly": 192 },
+        { "from": "router", "to": "ext-valkey", "label": "Rate + Cache", "flows": ["browser"], "pts": [[492, 284], [960, 284]], "lx": 738, "ly": 266 },
+        { "from": "router", "to": "kms-signer", "label": "Envelope Sign", "flows": ["browser"], "pts": [[492, 304], [562, 304], [562, 458], [632, 458]], "lx": 562, "ly": 378 },
+        { "from": "db-writer", "to": "ext-pg", "label": "Pool 5", "flows": ["browser"], "tone": "ok", "pts": [[844, 118], [960, 118]], "lx": 902, "ly": 98 },
+        { "from": "kms-signer", "to": "ext-kms", "label": "KMS + OTel", "flows": ["browser"], "dashed": true, "pts": [[844, 458], [960, 458]], "lx": 902, "ly": 438 }
+      ]
+    },
+    "recommended-worker": {
+      "id": "recommended-worker",
+      "parentEnv": "recommended",
+      "parentNodeId": "worker",
+      "title": "Worker Pool Internals (Recommended Cloud)",
+      "subtitle": "C4 Level 3 — BullMQ consumer, transactional outbox relay, and SIGTERM-safe graceful drain",
+      "level": "L3",
+      "bannerTone": "ok",
+      "bannerText": "Isolated worker identity (acme-worker-sa) processes async jobs with bounded DB pool (5), decrypt-only KMS access, and zero-loss SIGTERM draining.",
+      "viewBox": "0 0 1200 540",
+      "zones": [
+        { "x": 16, "y": 18, "w": 196, "h": 504, "label": "EXTERNAL BROKER" },
+        { "x": 244, "y": 18, "w": 628, "h": 504, "label": "WORKER POOL INTERNALS (C4 L3)" },
+        { "x": 904, "y": 18, "w": 280, "h": 504, "label": "MANAGED DATA & KMS" }
+      ],
+      "nodes": [
+        {
+          "id": "ext-valkey", "external": true, "x": 28, "y": 104, "w": 172, "h": 88,
+          "label": "Managed Valkey", "sub": "Private VPC · AOF", "status": "ok", "repo": "acme-api", "badge": "External",
+          "role": "External queue broker delivering asynchronous workflow jobs",
+          "tech": "Managed Valkey 8 (noeviction)",
+          "scaling": "Private VPC endpoint",
+          "files": ["infra/terraform/queue.tf:1-35"],
+          "notes": "Provides reliable BullMQ streams and retry queues."
+        },
+        {
+          "id": "consumer", "x": 296, "y": 104, "w": 208, "h": 88,
+          "label": "BullMQ Consumer", "sub": "Concurrency 5 · Retry", "status": "ok", "repo": "acme-api", "badge": "Idempotent",
+          "role": "Dequeues background workflow jobs with exponential backoff and DLQ routing",
+          "tech": "BullMQ worker + concurrency cap",
+          "scaling": "Horizontal worker replicas scale with queue depth",
+          "files": ["acme-api/src/worker.ts:1-42"],
+          "notes": "Pauses fetching immediately when Graceful Drain Ctrl signals SIGTERM."
+        },
+        {
+          "id": "drain-ctrl", "x": 296, "y": 332, "w": 208, "h": 88,
+          "label": "Graceful Drain Ctrl", "sub": "SIGTERM · 25s Budget", "status": "ok", "repo": "acme-api", "badge": "Zero Job Loss",
+          "role": "Intercepts SIGTERM, pauses queue intake, and awaits in-flight job completion",
+          "tech": "Node.js signal handler + worker.close()",
+          "scaling": "Safe rolling deploys without orphaned locks",
+          "files": ["acme-api/src/worker/drain.ts:1-38"],
+          "notes": "Ensures DB pool closes cleanly after in-flight jobs finish."
+        },
+        {
+          "id": "outbox-poller", "x": 632, "y": 104, "w": 212, "h": 88,
+          "label": "Outbox Relay Poller", "sub": "SKIP LOCKED · Pool 5", "status": "ok", "repo": "acme-api", "badge": "Exactly-Once TX",
+          "role": "Relays committed outbox rows and updates workflow execution status",
+          "tech": "PostgreSQL FOR UPDATE SKIP LOCKED + pg.Pool(5)",
+          "scaling": "Multi-replica safe via row-level SKIP LOCKED",
+          "files": ["acme-api/src/worker/outbox.ts:1-65"],
+          "notes": "Never accesses user AUTH_SECRET or OAuth tokens."
+        },
+        {
+          "id": "ext-pg", "external": true, "x": 960, "y": 104, "w": 204, "h": 88,
+          "label": "Managed PG 17", "sub": "Private IP · SLA", "status": "ok", "repo": "acme-api", "badge": "External",
+          "role": "External managed PostgreSQL 17 datastore",
+          "tech": "Managed PostgreSQL 17",
+          "scaling": "Private VPC access",
+          "files": ["infra/terraform/db.tf:1-55"],
+          "notes": "Stores outbox rows and workflow execution audit trail."
+        },
+        {
+          "id": "ext-kms", "external": true, "x": 960, "y": 332, "w": 204, "h": 88,
+          "label": "KMS + OTel", "sub": "Decrypt-Only + Traces", "status": "ok", "repo": "cross", "badge": "External",
+          "role": "External KMS decrypt endpoint and OpenTelemetry collector",
+          "tech": "Managed KMS (decrypt-only IAM) + OTel",
+          "scaling": "Serverless managed control plane",
+          "files": ["infra/terraform/iam.tf:1-70"],
+          "notes": "Worker identity has decrypt-only permissions (no key rotate/encrypt)."
+        }
+      ],
+      "edges": [
+        { "from": "ext-valkey", "to": "consumer", "label": "Pop Jobs", "flows": ["outbound"], "tone": "ok", "pts": [[200, 148], [296, 148]], "lx": 248, "ly": 128 },
+        { "from": "consumer", "to": "outbox-poller", "label": "Dispatch Work", "flows": ["outbound"], "tone": "ok", "pts": [[504, 148], [632, 148]], "lx": 568, "ly": 128 },
+        { "from": "drain-ctrl", "to": "consumer", "label": "SIGTERM Drain", "flows": ["outbound"], "dashed": true, "pts": [[400, 332], [400, 192]], "lx": 400, "ly": 262 },
+        { "from": "outbox-poller", "to": "ext-pg", "label": "Pool 5 TX", "flows": ["outbound"], "tone": "ok", "pts": [[844, 148], [960, 148]], "lx": 902, "ly": 128 },
+        { "from": "outbox-poller", "to": "ext-kms", "label": "Decrypt + OTel", "flows": ["outbound"], "dashed": true, "pts": [[738, 192], [738, 376], [960, 376]], "lx": 849, "ly": 354 }
+      ]
+    }
+  },
+  "flowSteps": {
+    "web": {
+      "title": "Web / API Request Lifecycle (L2 -> L3)",
+      "description": "End-to-end authenticated web request from Browser SPA through Unified External ALB into API Service internals and Managed PostgreSQL 17.",
+      "steps": [
+        { "step": 1, "viewId": "recommended", "from": "browser", "to": "alb", "label": "Same-Origin HTTPS", "note": "Browser SPA sends authenticated HTTPS requests to Unified External ALB without CORS preflights." },
+        { "step": 2, "viewId": "recommended", "from": "alb", "to": "api", "label": "WAF + /api/* Route", "note": "Edge WAF enforces 429 rate limits and routes /api/* directly to stateless API containers." },
+        { "step": 3, "viewId": "recommended-api", "from": "ext-edge", "to": "auth", "label": "JWT & Quota Check", "note": "Inside API Service (L3), incoming traffic passes stateless JWT verification and per-tenant quotas." },
+        { "step": 4, "viewId": "recommended-api", "from": "router", "to": "db-writer", "label": "Outbox TX Write", "note": "REST Router dispatches validated mutations to Outbox TX Writer with bounded pool (5 connections)." },
+        { "step": 5, "viewId": "recommended-api", "from": "db-writer", "to": "ext-pg", "label": "Private VPC Commit", "note": "Bounded connection pool commits state and outbox events to Managed PostgreSQL 17 over private VPC." }
+      ]
+    },
+    "async": {
+      "title": "Async Worker Job Execution (L2 -> L3)",
+      "description": "Asynchronous job handoff from API Service through Managed Valkey into Worker Pool internals, PostgreSQL 17, and KMS/OTel.",
+      "steps": [
+        { "step": 1, "viewId": "recommended", "from": "api", "to": "queue", "label": "Enqueue Async Job", "note": "API Service publishes background job IDs to private Managed Valkey broker." },
+        { "step": 2, "viewId": "recommended-worker", "from": "ext-valkey", "to": "consumer", "label": "Pop BullMQ Job", "note": "Inside Worker Pool (L3), BullMQ Consumer dequeues jobs under SIGTERM-safe Graceful Drain Control." },
+        { "step": 3, "viewId": "recommended-worker", "from": "outbox-poller", "to": "ext-pg", "label": "Idempotent TX Commit", "note": "Outbox Relay Poller updates workflow state in Managed PG 17 via SKIP LOCKED and Pool 5." },
+        { "step": 4, "viewId": "recommended-worker", "from": "outbox-poller", "to": "ext-kms", "label": "KMS Decrypt + OTel", "note": "Worker decrypts tenant payloads using decrypt-only IAM identity and emits distributed OpenTelemetry spans." }
       ]
     }
   },

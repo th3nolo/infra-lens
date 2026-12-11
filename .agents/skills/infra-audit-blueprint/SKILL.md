@@ -13,7 +13,7 @@ description: >-
 
 # Infrastructure Audit Blueprint (Project- & Cloud-Agnostic Runbook)
 
-Use this skill together with [`infra-lens-onboarding`](../infra-lens-onboarding/SKILL.md) to conduct a **senior infrastructure engineer audit** of **any** software project (serverless FaaS, managed containers, Kubernetes microservices, monoliths, or self-hosted VPS/bare-metal) and produce a complete, evidence-backed `infra-spec.json` (`schemaVersion: "2.0.0"`, `locale: "en" | "es"`).
+Use this skill together with [`infra-lens-onboarding`](../infra-lens-onboarding/SKILL.md) to conduct a **senior infrastructure engineer audit** of **any** software project (serverless FaaS, managed containers, Kubernetes microservices, monoliths, or self-hosted VPS/bare-metal) and produce a complete, evidence-backed `infra-spec.json` (`schemaVersion: "2.1.0"`, `locale: "en" | "es"`).
 
 ## Non-Negotiable Audit Standards
 
@@ -24,7 +24,7 @@ Use this skill together with [`infra-lens-onboarding`](../infra-lens-onboarding/
    - *Internal / Non-PII Systems*: set `compliance.notApplicable` with a clear reason instead of fabricating GDPR items.
 3. **Cross-Repo Contract Verification:** When a project spans multiple repositories or services, explicitly check for cross-repo mismatches (proxy missing webhook/gRPC routes, streaming buffering/timeouts, cookie vs CORS assumptions, OpenAPI/proto drift, branch lag).
 4. **Brutal Honesty on SPOFs, SLA & Scale-to-Zero:** Flag every single point of failure and warn whenever contractual SLAs exceed the underlying datastore/compute tier.
-5. **Zero Visual Overlap & Offline Standalone Fidelity:** Every topology map MUST pass `validate-spec.mjs --strict` (zero node overlaps, zero label collisions, zero edge segments crossing intermediate nodes, zero external CDN dependencies).
+5. **Zero Visual Overlap & Offline Standalone Fidelity:** Every topology map (both top-level L2 `environments` and child L3/L4 `views`) MUST pass `validate-spec.mjs --strict` (zero node overlaps, zero label collisions, zero Liang-Barsky edge segments crossing intermediate nodes, zero `childViewId` cycles, valid `flowSteps`, and zero external CDN dependencies).
 
 ---
 
@@ -36,6 +36,7 @@ Read each reference guide just-in-time as you audit that domain:
 Read: **[`01-topology-and-visual-rules.md`](./references/01-topology-and-visual-rules.md)**
 - Inspect all repos (manifests for Node/TS, Python, Go, .NET, Java, Rust; Dockerfiles/Compose; Nginx/Traefik/Caddy/Envoy/API GW; Terraform/CDK/SAM/Bicep/Pulumi/Helm; CI/CD).
 - Classify components into clear visual zones (typically Edge/Clients, Compute/Services, Data/Messaging/Security) with explicit orthogonal `pts` waypoints and `(lx, ly)` label coordinates. For >12 microservices, expand `viewBox` height cleanly (the Studio supports interactive zoom/pan).
+- For core services (API, Worker, Auth, Billing, etc.), model **C4 Level 3 `views`** linked via `childViewId` (marking upstream/downstream boundary dependencies with `external: true`) and author **numbered `flowSteps`** tracing critical user/async journeys across L2 → L3.
 
 ### Pillar 2 — Polymorphic Capacity Math, Cost Modeling, Stateless/Stateful & Scaling
 Read: **[`02-capacity-scaling-and-math.md`](./references/02-capacity-scaling-and-math.md)**

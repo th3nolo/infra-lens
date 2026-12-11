@@ -5,11 +5,16 @@ import { fileURLToPath } from "node:url";
 import {
   TOOL_DEFINITIONS,
   diffEnvironments,
+  diffViews,
   estimateCost,
   exportMarkdown,
   exportSingleEnvironment,
   generateTickets,
+  getFlowWalkthrough,
+  getNodeInternals,
   getToolDefinitions,
+  listDrillableNodes,
+  listFlows,
   loadSpec,
   queryChecklist,
   queryClouds,
@@ -115,7 +120,16 @@ function emit(data, flags, tsvConfig) {
   if (flags.ndjson) {
     const arr = Array.isArray(data)
       ? data
-      : data.findings || data.nodes || data.hits || data.providers || data.items || [data];
+      : data.findings
+        || data.nodes
+        || data.drillableNodes
+        || data.steps
+        || data.internalNodes
+        || data.availableFlows
+        || data.hits
+        || data.providers
+        || data.items
+        || [data];
     for (const row of arr) process.stdout.write(JSON.stringify(row) + "\n");
     return;
   }
@@ -132,7 +146,7 @@ function emit(data, flags, tsvConfig) {
 
 function printHelp() {
   const lines = [
-    "infra-lens v2.0.0 — Build like MCP, consume like a UNIX CLI (grep / jq / Select-String)",
+    "infra-lens v2.1.0 — Build like MCP, consume like a UNIX CLI (grep / jq / Select-String)",
     "",
     "Usage: node bin/infra-lens.mjs <command> [options]",
     "",
@@ -146,6 +160,8 @@ function printHelp() {
     "",
     "Commands (all accept both kebab-case CLI flags and exact camelCase MCP inputSchema keys):",
     "  nodes               [--env <envKey>] [--status ok|warn|critical] [--repo <name>]",
+    "  internals           [--env <envKey>] [--node|--nodeId <id>] [--view|--viewId <viewId>] Inspect C4 L3/L4 service internals (omit node/view to list drillables)",
+    "  flow [flowKey]      [--flow <flowKey>] Inspect numbered flow walkthrough steps across L2/L3 views (omit flow to list available flows)",
     "  findings            [--sev critical|high|medium|low] [--repo <name>] [--category <kw>] [--node <id>]",
     "  capacity            [--tier <id>] [--maxInstances|--inst N] [--workerInstances N] [--apiPool|--api N] [--workerPool|--worker N] [--jobPool|--job N] [--rps N --avgDurationMs N] [--serviceCount N --replicasPerService N]",
     "  cost                [--scenario <id>] [--tier <id>] [--sla true|false|--no-sla] [--apiInstances N] [--workerVcpu|--worker-vcpu N] [--activeHours|--sseHours|--sse-hours N] [--stagingMode off|zero|on] [--cdnFrontend|--no-gcs] [--wafEnabled]",
@@ -155,7 +171,7 @@ function printHelp() {
     "  compliance          [--area all|gdpr|dsar|reprocessing|customers|contracts]",
     "  checklist           [--status pending|done]",
     "  search <query>      [--query <text>] Full-text grep-friendly search across the entire infra spec",
-    "  diff                --from|--fromEnv <envA> --to|--toEnv <envB> [--out <diff.json>]",
+    "  diff                --from|--fromEnv <envA> --to|--toEnv <envB> OR --fromView <viewA> --toView <viewB> [--out <diff.json>]",
     "  export-env          --env <envKey> [--out <env.json>]",
     "  tickets             [--format json|jira-csv|linear-csv|md] [--sev ...] [--repo ...] [--from|--fromEnv <A> --to|--toEnv <B>] [--out <file>]",
     "  self-hosted         Inspect self-hosted/bare-metal playbook & cloud graduation triggers",
@@ -216,6 +232,51 @@ try {
       const spec = loadSpec(resolveSpecPath(merged));
       const res = queryNodes(spec, { env: merged.env, status: merged.status, repo: merged.repo });
       emit(res, merged, { rows: res.nodes, columns: ["id", "status", "repo", "label", "sub", "badge", "notes"] });
+      break;
+    }
+
+    case "internals": {
+      const spec = loadSpec(resolveSpecPath(merged));
+      const nodeId = merged.node ?? merged.nodeId;
+      const viewId = merged.view ?? merged.viewId;
+      if (!nodeId && !viewId) {
+        const drillableNodes = listDrillableNodes(spec, merged.env);
+        const res = { project: spec.project?.name || "Project", count: drillableNodes.length, drillableNodes };
+        emit(res, merged, {
+          rows: drillableNodes,
+          columns: ["env", "nodeId", "label", "childViewId", "level", "internalNodeCount", "internalEdgeCount"],
+        });
+      } else {
+        const res = getNodeInternals(spec, merged.env, nodeId, viewId);
+        const rows = [...res.internalNodes, ...res.boundaryNodes].map((n) => ({
+          ...n,
+          kind: n.external ? "external" : "internal",
+        }));
+        emit(res, merged, {
+          rows,
+          columns: ["id", "kind", "status", "label", "sub", "badge", "notes"],
+        });
+      }
+      break;
+    }
+
+    case "flow": {
+      const spec = loadSpec(resolveSpecPath(merged));
+      const flowKey = merged.flow ?? rest[0];
+      if (!flowKey) {
+        const availableFlows = listFlows(spec);
+        const res = { project: spec.project?.name || "Project", count: availableFlows.length, availableFlows };
+        emit(res, merged, {
+          rows: availableFlows,
+          columns: ["key", "title", "stepCount", "description"],
+        });
+      } else {
+        const res = getFlowWalkthrough(spec, flowKey);
+        emit(res, merged, {
+          rows: res.steps,
+          columns: ["step", "viewId", "viewLevel", "from", "to", "label", "note"],
+        });
+      }
       break;
     }
 
@@ -342,12 +403,20 @@ try {
 
     case "diff": {
       const spec = loadSpec(resolveSpecPath(merged));
-      const res = diffEnvironments(spec, merged.from ?? merged.fromEnv, merged.to ?? merged.toEnv);
+      const isViewDiff = Boolean(merged.fromView || merged.toView || merged["from-view"] || merged["to-view"] || merged.viewDiff);
+      const res = isViewDiff
+        ? diffViews(
+            spec,
+            merged.fromView ?? merged["from-view"] ?? merged.from ?? merged.fromEnv,
+            merged.toView ?? merged["to-view"] ?? merged.to ?? merged.toEnv,
+          )
+        : diffEnvironments(spec, merged.from ?? merged.fromEnv, merged.to ?? merged.toEnv);
       if (merged.out) {
         const outPath = resolve(merged.out);
         mkdirSync(dirname(outPath), { recursive: true });
         writeFileSync(outPath, JSON.stringify(res, null, 2), "utf8");
-        process.stdout.write(`Exported env diff (${res.fromEnv.key} -> ${res.toEnv.key}) to ${outPath}\n`);
+        const label = isViewDiff ? `${res.fromView.key} -> ${res.toView.key}` : `${res.fromEnv.key} -> ${res.toEnv.key}`;
+        process.stdout.write(`Exported ${isViewDiff ? "view" : "env"} diff (${label}) to ${outPath}\n`);
       } else {
         process.stdout.write(JSON.stringify(res, null, 2) + "\n");
       }
@@ -462,6 +531,8 @@ try {
         infra_compliance: "compliance",
         infra_search: "search",
         infra_diff: "diff",
+        get_service_internals: "internals",
+        get_flow_walkthrough: "flow",
         infra_tickets: "tickets",
         infra_self_hosted: "self-hosted",
         infra_scan_repo: "scan",
@@ -480,7 +551,7 @@ try {
         JSON.stringify(
           {
             format: "mcpfs-compatible-vfs",
-            version: "2.0.0",
+            version: "2.1.0",
             project: spec.project.name,
             resources: resources.map(({ uri, name, mimeType, description }) => ({ uri, file: `resources/${name}`, mimeType, description })),
             tools: activeDefs.map((t) => ({

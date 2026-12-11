@@ -116,54 +116,76 @@ if (!spec.environments || typeof spec.environments !== "object" || Object.keys(s
   }
 }
 
-// 2. Environments, Referential Integrity & Geometry
+// 2. Environments, Child Views (v2.1), Referential Integrity & Geometry
 const allNodeIds = new Set();
+const viewNodeMaps = new Map();
+const childViewGraph = new Map(); // sourceViewKey -> Set<childViewId>
 
-for (const [envKey, env] of Object.entries(spec.environments || {})) {
-  const vb = (env.viewBox || "0 0 1200 600").split(/\s+/).map(Number);
+function validateGraphView(scopeLabel, viewKey, viewObj, { isChildView = false } = {}) {
+  const vb = (viewObj.viewBox || "0 0 1200 600").split(/\s+/).map(Number);
   const [, , vbW, vbH] = vb.length === 4 ? vb : [0, 0, 1200, 600];
-  const nodes = env.nodes || [];
-  const edges = env.edges || [];
+  const nodes = viewObj.nodes || [];
+  const edges = viewObj.edges || [];
   const nodeMap = new Map();
 
-  if (!env.name) err(`environments.${envKey}.name is missing.`);
-  if (!Array.isArray(env.zones) || env.zones.length === 0) warn(`environments.${envKey}.zones is empty.`);
-  if (nodes.length === 0) err(`environments.${envKey}.nodes is empty.`);
+  if (isChildView) {
+    if (!viewObj.title && !viewObj.name) err(`${scopeLabel}.title is missing.`);
+    if (viewObj.parentEnv && !spec.environments?.[viewObj.parentEnv]) {
+      err(`${scopeLabel}.parentEnv "${viewObj.parentEnv}" does not exist in spec.environments.`);
+    }
+  } else if (!viewObj.name) {
+    err(`${scopeLabel}.name is missing.`);
+  }
+  if (!Array.isArray(viewObj.zones) || viewObj.zones.length === 0) warn(`${scopeLabel}.zones is empty.`);
+  if (nodes.length === 0) err(`${scopeLabel}.nodes is empty.`);
+
+  const childTargets = new Set();
+  childViewGraph.set(viewKey, childTargets);
 
   for (const n of nodes) {
-    if (!n.id || !n.label) err(`environments.${envKey}: node missing id or label.`);
-    if (nodeMap.has(n.id)) err(`environments.${envKey}: duplicate node id "${n.id}".`);
+    if (!n.id || !n.label) err(`${scopeLabel}: node missing id or label.`);
+    if (nodeMap.has(n.id)) err(`${scopeLabel}: duplicate node id "${n.id}".`);
     nodeMap.set(n.id, n);
     allNodeIds.add(n.id);
-    if (!["ok", "warn", "critical"].includes(n.status)) err(`environments.${envKey}.node[${n.id}]: invalid status "${n.status}".`);
+    if (!["ok", "warn", "critical"].includes(n.status)) err(`${scopeLabel}.node[${n.id}]: invalid status "${n.status}".`);
     if (!Number.isFinite(n.x) || !Number.isFinite(n.y) || !Number.isFinite(n.w) || !Number.isFinite(n.h)) {
-      err(`environments.${envKey}.node[${n.id}]: x, y, w, h must all be finite numbers.`);
+      err(`${scopeLabel}.node[${n.id}]: x, y, w, h must all be finite numbers.`);
     } else if (n.x < 0 || n.y < 0 || n.x + n.w > vbW || n.y + n.h > vbH) {
-      warn(`environments.${envKey}.node[${n.id}]: exceeds viewBox ${vbW}x${vbH} (${n.x},${n.y},${n.w},${n.h}).`);
+      warn(`${scopeLabel}.node[${n.id}]: exceeds viewBox ${vbW}x${vbH} (${n.x},${n.y},${n.w},${n.h}).`);
     }
-    if ((n.label || "").length > 26) warn(`environments.${envKey}.node[${n.id}]: label "${n.label}" exceeds 26 chars.`);
-    if ((n.sub || "").length > 34) warn(`environments.${envKey}.node[${n.id}]: sub "${n.sub}" exceeds 34 chars.`);
-    if ((n.badge || "").length > 26) warn(`environments.${envKey}.node[${n.id}]: badge "${n.badge}" exceeds 26 chars.`);
-    if (!n.role || !n.tech || !n.notes) warn(`environments.${envKey}.node[${n.id}]: missing role, tech, or notes.`);
-    if (!Array.isArray(n.files) || n.files.length === 0) warn(`environments.${envKey}.node[${n.id}]: missing source file citations.`);
+    if ((n.label || "").length > 26) warn(`${scopeLabel}.node[${n.id}]: label "${n.label}" exceeds 26 chars.`);
+    if ((n.sub || "").length > 34) warn(`${scopeLabel}.node[${n.id}]: sub "${n.sub}" exceeds 34 chars.`);
+    if ((n.badge || "").length > 26) warn(`${scopeLabel}.node[${n.id}]: badge "${n.badge}" exceeds 26 chars.`);
+    if (!n.role || !n.tech || !n.notes) warn(`${scopeLabel}.node[${n.id}]: missing role, tech, or notes.`);
+    if (!Array.isArray(n.files) || n.files.length === 0) warn(`${scopeLabel}.node[${n.id}]: missing source file citations.`);
+
+    if (n.childViewId !== undefined && n.childViewId !== null && n.childViewId !== "") {
+      if (!spec.views || typeof spec.views !== "object" || !spec.views[n.childViewId]) {
+        err(`${scopeLabel}.node[${n.id}]: childViewId "${n.childViewId}" does not exist in spec.views.`);
+      } else {
+        childTargets.add(n.childViewId);
+      }
+    }
   }
+
+  viewNodeMaps.set(viewKey, nodeMap);
 
   // Node-node overlap check
   for (let i = 0; i < nodes.length; i++) {
     for (let j = i + 1; j < nodes.length; j++) {
       if (rectsOverlap(nodes[i], nodes[j], 4)) {
-        err(`environments.${envKey}: nodes "${nodes[i].id}" and "${nodes[j].id}" overlap!`);
+        err(`${scopeLabel}: nodes "${nodes[i].id}" and "${nodes[j].id}" overlap!`);
       }
     }
   }
 
-  // Edges, label collisions, and segment-vs-node intersection checks
+  // Edges, label collisions, and Liang-Barsky segment-vs-node intersection checks
   const labelBoxes = [];
   for (const e of edges) {
-    if (!nodeMap.has(e.from)) err(`environments.${envKey}: edge.from "${e.from}" not found in nodes.`);
-    if (!nodeMap.has(e.to)) err(`environments.${envKey}: edge.to "${e.to}" not found in nodes.`);
-    if (!e.label) warn(`environments.${envKey}: edge ${e.from}->${e.to} has no label.`);
-    if ((e.label || "").length > 28) warn(`environments.${envKey}: edge label "${e.label}" exceeds 28 chars.`);
+    if (!nodeMap.has(e.from)) err(`${scopeLabel}: edge.from "${e.from}" not found in nodes.`);
+    if (!nodeMap.has(e.to)) err(`${scopeLabel}: edge.to "${e.to}" not found in nodes.`);
+    if (!e.label) warn(`${scopeLabel}: edge ${e.from}->${e.to} has no label.`);
+    if ((e.label || "").length > 28) warn(`${scopeLabel}: edge label "${e.label}" exceeds 28 chars.`);
 
     if (typeof e.lx === "number" && typeof e.ly === "number" && e.label) {
       const pillW = Math.max(66, e.label.length * 6.8 + 18);
@@ -171,19 +193,19 @@ for (const [envKey, env] of Object.entries(spec.environments || {})) {
       const box = { x: e.lx - pillW / 2, y: e.ly - pillH / 2, w: pillW, h: pillH, id: `${e.from}->${e.to}("${e.label}")` };
       for (const n of nodes) {
         if (rectsOverlap(box, n, 1)) {
-          warn(`environments.${envKey}: label ${box.id} overlaps node "${n.id}".`);
+          warn(`${scopeLabel}: label ${box.id} overlaps node "${n.id}".`);
         }
       }
       for (const prev of labelBoxes) {
         if (rectsOverlap(box, prev, 2)) {
-          warn(`environments.${envKey}: label ${box.id} collides with label ${prev.id}.`);
+          warn(`${scopeLabel}: label ${box.id} collides with label ${prev.id}.`);
         }
       }
       labelBoxes.push(box);
     } else if (!e.pts) {
-      warn(`environments.${envKey}: edge ${e.from}->${e.to} uses auto-routing (add explicit pts/lx/ly for crisp non-overlapping layout).`);
+      warn(`${scopeLabel}: edge ${e.from}->${e.to} uses auto-routing (add explicit pts/lx/ly for crisp non-overlapping layout).`);
     } else if (e.label) {
-      warn(`environments.${envKey}: edge ${e.from}->${e.to} defines pts and label "${e.label}" but omits explicit lx/ly coordinates.`);
+      warn(`${scopeLabel}: edge ${e.from}->${e.to} defines pts and label "${e.label}" but omits explicit lx/ly coordinates.`);
     }
 
     // Check if explicit polyline segments pass through intermediate (non-endpoint) nodes
@@ -194,9 +216,100 @@ for (const [envKey, env] of Object.entries(spec.environments || {})) {
         for (const n of nodes) {
           if (n.id === e.from || n.id === e.to) continue;
           if (segmentIntersectsRect(x1, y1, x2, y2, n, 2)) {
-            warn(`environments.${envKey}: edge ${e.from}->${e.to} segment #${k} crosses over node "${n.id}".`);
+            warn(`${scopeLabel}: edge ${e.from}->${e.to} segment #${k} crosses over node "${n.id}".`);
           }
         }
+      }
+    }
+  }
+}
+
+for (const [envKey, env] of Object.entries(spec.environments || {})) {
+  validateGraphView(`environments.${envKey}`, envKey, env, { isChildView: false });
+}
+
+// 2b. Recursive validation of optional spec.views (C4 Level 3/4+)
+if (spec.views !== undefined) {
+  if (!spec.views || typeof spec.views !== "object" || Array.isArray(spec.views)) {
+    err("spec.views must be a plain object keyed by viewId.");
+  } else {
+    for (const [viewId, viewObj] of Object.entries(spec.views)) {
+      if (spec.environments?.[viewId]) {
+        err(`views.${viewId}: viewId collides with an environment key of the same name.`);
+      }
+      validateGraphView(`views.${viewId}`, viewId, viewObj, { isChildView: true });
+      if (viewObj.parentEnv && viewObj.parentNodeId && viewNodeMaps.has(viewObj.parentEnv)) {
+        const parentEnvMap = viewNodeMaps.get(viewObj.parentEnv);
+        if (!parentEnvMap.has(viewObj.parentNodeId)) {
+          warn(`views.${viewId}: parentNodeId "${viewObj.parentNodeId}" not found directly in environments.${viewObj.parentEnv}.`);
+        }
+      }
+    }
+  }
+}
+
+// 2c. Cycle detection across childViewId hierarchy (DFS 3-color)
+{
+  const color = new Map(); // 0=unvisited, 1=visiting, 2=done
+  const stack = [];
+  const reportedCycles = new Set();
+
+  const dfs = (u) => {
+    color.set(u, 1);
+    stack.push(u);
+    for (const v of childViewGraph.get(u) || []) {
+      const state = color.get(v) || 0;
+      if (state === 1) {
+        const idx = stack.indexOf(v);
+        const cyclePath = [...stack.slice(idx), v].join(" -> ");
+        if (!reportedCycles.has(cyclePath)) {
+          reportedCycles.add(cyclePath);
+          err(`Cycle detected in childViewId hierarchy: ${cyclePath}`);
+        }
+      } else if (state === 0) {
+        dfs(v);
+      }
+    }
+    stack.pop();
+    color.set(u, 2);
+  };
+
+  for (const key of childViewGraph.keys()) {
+    if ((color.get(key) || 0) === 0) dfs(key);
+  }
+}
+
+// 2d. Optional spec.flowSteps validation (viewId, from, to targets)
+if (spec.flowSteps !== undefined) {
+  if (!spec.flowSteps || typeof spec.flowSteps !== "object" || Array.isArray(spec.flowSteps)) {
+    err("spec.flowSteps must be a plain object keyed by flowKey.");
+  } else {
+    for (const [flowKey, flowObj] of Object.entries(spec.flowSteps)) {
+      if (!flowObj || typeof flowObj !== "object") {
+        err(`flowSteps.${flowKey} must be an object.`);
+        continue;
+      }
+      if (!flowObj.title) warn(`flowSteps.${flowKey}.title is missing.`);
+      if (!Array.isArray(flowObj.steps) || flowObj.steps.length === 0) {
+        err(`flowSteps.${flowKey}.steps must be a non-empty array.`);
+        continue;
+      }
+      for (let i = 0; i < flowObj.steps.length; i++) {
+        const s = flowObj.steps[i];
+        const tag = `flowSteps.${flowKey}.steps[${i}]`;
+        if (!Number.isFinite(Number(s?.step))) err(`${tag}: step must be a finite number.`);
+        if (!s?.viewId || !viewNodeMaps.has(s.viewId)) {
+          err(`${tag}: viewId "${s?.viewId || ""}" not found in spec.environments or spec.views.`);
+          continue;
+        }
+        const targetMap = viewNodeMaps.get(s.viewId);
+        if (!s.from || !targetMap.has(s.from)) {
+          err(`${tag}: from node "${s.from || ""}" not found in view "${s.viewId}".`);
+        }
+        if (!s.to || !targetMap.has(s.to)) {
+          err(`${tag}: to node "${s.to || ""}" not found in view "${s.viewId}".`);
+        }
+        if (!s.label) warn(`${tag}: missing step label.`);
       }
     }
   }
@@ -314,6 +427,19 @@ if (infraLensDir) {
       const content = r.read();
       if (!content) err(`MCP resource ${r.uri} returned empty content.`);
     }
+
+    // Exercise v2.1 hierarchical view, flow walkthrough, and view diff helpers
+    if (typeof engMod.listDrillableNodes === "function") {
+      engMod.listDrillableNodes(spec);
+    }
+    for (const viewId of Object.keys(spec.views || {})) {
+      const internals = engMod.getNodeInternals(spec, null, null, viewId);
+      if (!internals.found) err(`getNodeInternals failed to resolve view "${viewId}".`);
+    }
+    for (const flowKey of Object.keys(spec.flowSteps || {})) {
+      const wt = engMod.getFlowWalkthrough(spec, flowKey);
+      if (!wt.found || wt.steps.length === 0) err(`getFlowWalkthrough failed for flow "${flowKey}".`);
+    }
   } catch (e) {
     err(`Infra Studio / MCP integration check failed: ${e.message}`);
   }
@@ -322,8 +448,10 @@ if (infraLensDir) {
 }
 
 // Report
+const viewCount = Object.keys(spec.views || {}).length;
+const flowCount = Object.keys(spec.flowSteps || {}).length;
 console.log(`Validated: ${specPath}`);
-console.log(`Project:   ${spec.project?.name || "?"} (${Object.keys(spec.environments || {}).length} envs, ${findings.length} findings, ${(spec.checklist || []).length} checklist items, locale=${spec.locale || "en"})`);
+console.log(`Project:   ${spec.project?.name || "?"} (${Object.keys(spec.environments || {}).length} envs, ${viewCount} views, ${flowCount} flows, ${findings.length} findings, ${(spec.checklist || []).length} checklist items, locale=${spec.locale || "en"})`);
 console.log(`Errors:    ${errors.length}`);
 console.log(`Warnings:  ${warnings.length}`);
 

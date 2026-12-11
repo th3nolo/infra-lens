@@ -80,6 +80,7 @@ export function renderStudioHtml(spec) {
       --svg-node-bg: #141418;
       --svg-node-top: #17171c;
       --svg-node-bot: #121216;
+      --svg-ext-bg: #0e0e12;
       --svg-node-border: #2c2c36;
       --svg-chip-bg: #1b1b22;
       --svg-pill-bg: #111115;
@@ -145,6 +146,7 @@ export function renderStudioHtml(spec) {
       --svg-node-bg: #ffffff;
       --svg-node-top: #ffffff;
       --svg-node-bot: #fafafa;
+      --svg-ext-bg: #f5f5f8;
       --svg-node-border: #d4d4dc;
       --svg-chip-bg: #f4f4f7;
       --svg-pill-bg: #ffffff;
@@ -359,8 +361,44 @@ export function renderStudioHtml(spec) {
     .node-group { cursor: pointer; transition: opacity 0.16s ease; }
     .node-group:hover .node-rect { stroke-width: 1.9px; }
     .node-group.is-dimmed { opacity: 0.35; }
+    .node-group.is-step-dimmed { opacity: 0.58; }
+    .node-drill-pill, .node-compare-drill-pill { cursor: pointer; }
+    .node-drill-pill:hover rect { stroke: var(--primary); stroke-width: 1.2px; }
+    .node-compare-drill-pill:hover rect { stroke: var(--diff-mod); stroke-opacity: 0.9; stroke-width: 1.2px; }
     .edge-group { transition: opacity 0.16s ease; }
     .edge-group.is-dimmed { opacity: 0.35; }
+    .step-badge-hit { cursor: pointer; }
+    .step-badge-hit:hover circle { stroke: var(--primary); }
+    .breadcrumb-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      padding: 6px 10px; border-radius: 7px;
+      background: var(--sidebar); border: 1px solid var(--border);
+    }
+    .crumb-btn {
+      background: transparent; border: none; padding: 2px 6px; border-radius: 5px;
+      color: var(--muted-foreground); font-size: 12px; font-weight: 500;
+      transition: color .14s, background .14s;
+    }
+    .crumb-btn:hover { color: var(--foreground); background: var(--muted); }
+    .flow-playback-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      padding: 7px 11px; border-radius: 7px;
+      background: var(--sidebar); border: 1px solid var(--border);
+      border-left: 2.5px solid var(--primary);
+    }
+    .step-dot {
+      width: 21px; height: 21px; border-radius: 999px;
+      font-family: var(--font-mono); font-size: 10.5px; font-weight: 700;
+      display: inline-flex; align-items: center; justify-content: center;
+      border: 1px solid var(--border); background: var(--surface-2); color: var(--secondary-fg);
+      padding: 0; transition: border-color .14s, background .14s, color .14s;
+    }
+    .step-dot:hover { border-color: var(--primary); color: var(--foreground); }
+    .step-dot.active { background: var(--primary); border-color: var(--primary); color: #ffffff; }
+    .empty-compare-pane {
+      min-height: 260px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 6px; padding: 24px; text-align: center; color: var(--muted-foreground);
+    }
     .edge-label-hover-only { opacity: 0; transition: opacity 0.15s ease; pointer-events: none; }
     .edge-group.is-hot .edge-label-hover-only { opacity: 1 !important; }
     .canvas-svg.has-hover .node-group:not(.is-hot) { opacity: 0.28; }
@@ -555,6 +593,17 @@ export function renderStudioHtml(spec) {
         downloaded: "Download started",
         notApplicableLabel: "Not Applicable for This Architecture",
         noChanges: "No differences in this category.",
+        back: "Back",
+        backToCompare: "Back to Container Compare",
+        openInternals: (n) => "Open Internals (" + n + " components) →",
+        compareInternals: (n) => "Compare Internals (Δ " + n + ") →",
+        allSteps: "All Steps",
+        stepOf: (cur, total) => "Step " + cur + " / " + total,
+        jumpToView: (lvl) => "Jump to " + lvl + " View →",
+        walkthroughLabel: "Steps",
+        externalBoundary: "External",
+        noChildView: "No internal view defined in this environment.",
+        doubleClickHint: "Double-click ⊞ nodes to drill in",
       },
       es: {
         studioTag: "Infra Studio",
@@ -650,6 +699,17 @@ export function renderStudioHtml(spec) {
         downloaded: "Descarga iniciada",
         notApplicableLabel: "No Aplica para Esta Arquitectura",
         noChanges: "Sin cambios en esta categoría.",
+        back: "Volver",
+        backToCompare: "Volver a Comparativa",
+        openInternals: (n) => "Ver Internals (" + n + " componentes) →",
+        compareInternals: (n) => "Comparar Internals (Δ " + n + ") →",
+        allSteps: "Todos",
+        stepOf: (cur, total) => "Paso " + cur + " / " + total,
+        jumpToView: (lvl) => "Ir a Vista " + lvl + " →",
+        walkthroughLabel: "Pasos",
+        externalBoundary: "Externo",
+        noChildView: "Sin vista interna definida en este entorno.",
+        doubleClickHint: "Doble clic en nodos ⊞ para explorar",
       },
     };
     let T = UI_I18N[LOCALE] || UI_I18N.en;
@@ -677,18 +737,65 @@ export function renderStudioHtml(spec) {
 
     const _hp = new URLSearchParams(String(window.location.hash || "").replace(/^#/, ""));
     const _initTab = _hp.get("tab") && UI_I18N.en.tabs[_hp.get("tab")] ? _hp.get("tab") : "topology";
-    const _initEnv = _hp.get("env") && SPEC.environments[_hp.get("env")] ? _hp.get("env") : (SPEC.defaultEnv && SPEC.environments[SPEC.defaultEnv] ? SPEC.defaultEnv : ENV_KEYS[0]);
+    const _rawHashView = _hp.get("view");
+    let _initView = _rawHashView && SPEC.views && SPEC.views[_rawHashView] ? _rawHashView : null;
+    let _initEnv = _hp.get("env") && SPEC.environments[_hp.get("env")]
+      ? _hp.get("env")
+      : (_initView && SPEC.views[_initView]?.parentEnv && SPEC.environments[SPEC.views[_initView].parentEnv]
+        ? SPEC.views[_initView].parentEnv
+        : (SPEC.defaultEnv && SPEC.environments[SPEC.defaultEnv] ? SPEC.defaultEnv : ENV_KEYS[0]));
+    const _rawFlow = _hp.get("flow");
+    const _validFlows = new Set([
+      "all",
+      ...Object.keys(SPEC.flowLabels || {}),
+      ...Object.keys(SPEC.flowDescriptions || {}),
+      ...Object.keys(SPEC.flowSteps || {}),
+    ]);
+    const _initFlow = _rawFlow && _validFlows.has(_rawFlow) ? _rawFlow : "all";
+    const _rawStep = Number(_hp.get("step") || 0);
+    const _initWalk = _initFlow !== "all" ? getFlowWalkthrough(SPEC, _initFlow) : { found: false, steps: [] };
+    const _initStep = _initWalk.found && Number.isInteger(_rawStep) && _rawStep > 0 && _initWalk.steps.some((s) => s.step === _rawStep) ? _rawStep : 0;
+    if (_initStep > 0 && !_rawHashView) {
+      const _stObj = _initWalk.steps.find((s) => s.step === _initStep);
+      if (_stObj) {
+        if (_stObj.isChildView && SPEC.views && SPEC.views[_stObj.viewId]) {
+          _initView = _stObj.viewId;
+          if (_stObj.parentEnv && SPEC.environments[_stObj.parentEnv]) _initEnv = _stObj.parentEnv;
+        } else if (SPEC.environments[_stObj.viewId]) {
+          _initEnv = _stObj.viewId;
+          _initView = null;
+        }
+      }
+    }
+    const _rawCmpViewA = _hp.get("compareViewA");
+    const _rawCmpViewB = _hp.get("compareViewB");
+    const _initCompareViewA = _rawCmpViewA && SPEC.views && SPEC.views[_rawCmpViewA] ? _rawCmpViewA : null;
+    const _initCompareViewB = _rawCmpViewB && SPEC.views && SPEC.views[_rawCmpViewB] ? _rawCmpViewB : null;
+    const _initCompareMode = _hp.get("compare") === "1" || (_hp.get("compare") !== "0" && Boolean(_initCompareViewA || _initCompareViewB));
+    const _initCompareA = _hp.get("compareA") && SPEC.environments[_hp.get("compareA")] ? _hp.get("compareA") : ENV_KEYS[0];
+    const _initCompareB = _hp.get("compareB") && SPEC.environments[_hp.get("compareB")] ? _hp.get("compareB") : ENV_KEYS[ENV_KEYS.length - 1];
+    const _initViewObj = getView(SPEC, _initView || _initEnv);
+    const _initSelectedNode = _initView
+      ? (_initViewObj?.nodes?.find((n) => !n.external)?.id || _initViewObj?.nodes?.[0]?.id || null)
+      : (SPEC.defaultNode && (SPEC.environments[_initEnv]?.nodes || []).some((n) => n.id === SPEC.defaultNode)
+        ? SPEC.defaultNode
+        : (SPEC.environments[_initEnv]?.nodes?.[0]?.id || null));
 
     const state = {
       tab: _initTab,
       env: _initEnv,
-      selectedNode: SPEC.defaultNode && (SPEC.environments[_initEnv]?.nodes || []).some((n) => n.id === SPEC.defaultNode) ? SPEC.defaultNode : (SPEC.environments[_initEnv]?.nodes?.[0]?.id || null),
-      flow: "all",
+      activeViewId: _initView,
+      selectedNode: _initSelectedNode,
+      flow: _initFlow,
+      activeFlowStep: _initStep,
       labelMode: "all",
       zoom: 1,
-      compareMode: _hp.get("compare") === "1",
-      compareA: ENV_KEYS[0],
-      compareB: ENV_KEYS[ENV_KEYS.length - 1],
+      compareMode: _initCompareMode,
+      compareA: _initCompareA,
+      compareB: _initCompareB,
+      compareViewA: _initCompareViewA,
+      compareViewB: _initCompareViewB,
+      compareNodeId: (_initCompareViewB && SPEC.views?.[_initCompareViewB]?.parentNodeId) || (_initCompareViewA && SPEC.views?.[_initCompareViewA]?.parentNodeId) || null,
       compareLayout: _hp.get("layout") || "flip",
       compareFlipSide: _hp.get("side") || "B",
       compareFocusDelta: _hp.get("focus") === "1",
@@ -709,11 +816,16 @@ export function renderStudioHtml(spec) {
       COST_M = SPEC.costModel || {};
       IS_FORMULA_COST = COST_M.mode === "formula" || (Array.isArray(COST_M.lineItems) && COST_M.lineItems.length > 0);
       state.env = SPEC.defaultEnv && SPEC.environments[SPEC.defaultEnv] ? SPEC.defaultEnv : ENV_KEYS[0];
+      state.activeViewId = null;
       state.selectedNode = SPEC.defaultNode || (SPEC.environments[state.env]?.nodes?.[0]?.id || null);
       state.compareA = ENV_KEYS[0];
       state.compareB = ENV_KEYS[ENV_KEYS.length - 1];
+      state.compareViewA = null;
+      state.compareViewB = null;
+      state.compareNodeId = null;
       state.compareMode = false;
       state.flow = "all";
+      state.activeFlowStep = 0;
       state.zoom = 1;
       state.sevFilter = "all";
       state.repoFilter = "all";
@@ -963,7 +1075,7 @@ export function renderStudioHtml(spec) {
     }
 
     function renderTopologySvg(envKey, opts = {}) {
-      const env = SPEC.environments[envKey];
+      const env = getView(SPEC, envKey);
       if (!env) return "";
       const vb = opts.tightViewBox ? computeTightViewBox(env, 12) : (env.viewBox || "0 0 1200 600");
       const nodes = env.nodes || [];
@@ -975,6 +1087,20 @@ export function renderStudioHtml(spec) {
       const focusDelta = Boolean(opts.focusDelta);
       const diffTags = opts.diffTags || {}; // nodeId -> "NEW" | "REMOVED" | "CHANGED"
       const diffEdgeTags = opts.diffEdgeTags || {}; // "from->to" -> "NEW" | "REMOVED" | "CHANGED"
+      const internalDiffs = opts.internalDiffs || null;
+      const flowWalkthrough = !isCompare && opts.flowWalkthrough && opts.flowWalkthrough.found ? opts.flowWalkthrough : null;
+      const activeFlowStep = Number(opts.activeFlowStep || 0);
+      const stepsByEdge = new Map();
+      let activeStepInView = null;
+      if (flowWalkthrough) {
+        for (const st of flowWalkthrough.steps || []) {
+          if (st.viewId !== envKey) continue;
+          const ek = st.from + "->" + st.to;
+          if (!stepsByEdge.has(ek)) stepsByEdge.set(ek, []);
+          stepsByEdge.get(ek).push(st);
+          if (activeFlowStep > 0 && st.step === activeFlowStep) activeStepInView = st;
+        }
+      }
       const uid = opts.uid || envKey;
 
       const defs = [
@@ -1005,9 +1131,18 @@ export function renderStudioHtml(spec) {
         if (!a || !b) return "";
         const ek = e.from + "->" + e.to;
         const edt = isCompare ? diffEdgeTags[ek] : null;
-        const matchFlow = activeFlow === "all" || (e.flows || []).includes(activeFlow);
+        const edgeSteps = stepsByEdge.get(ek) || [];
+        const hasEdgeStep = edgeSteps.length > 0;
+        const isStepFocusedEdge = Boolean(activeStepInView && activeStepInView.from === e.from && activeStepInView.to === e.to);
+        const matchFlow = activeFlow === "all" || (e.flows || []).includes(activeFlow) || hasEdgeStep;
         const isDimmed = isCompare && focusDelta && !edt;
-        const baseOpacity = !matchFlow ? 0.14 : (isDimmed ? 0.35 : 0.94);
+        const isStepDimmed = Boolean(activeStepInView && !isStepFocusedEdge);
+        let baseOpacity = !matchFlow ? 0.14 : (isDimmed ? 0.35 : 0.94);
+        if (activeStepInView) {
+          baseOpacity = isStepFocusedEdge ? 1 : (hasEdgeStep ? 0.55 : 0.28);
+        } else if (flowWalkthrough) {
+          baseOpacity = hasEdgeStep ? 0.98 : (matchFlow ? 0.55 : 0.14);
+        }
         const tone = e.tone || "default";
 
         let stroke = "var(--svg-edge)";
@@ -1025,6 +1160,13 @@ export function renderStudioHtml(spec) {
           } else {
             stroke = "var(--svg-edge)"; marker = "arr-def"; strokeW = 1.5;
           }
+        } else if (isStepFocusedEdge) {
+          stroke = "var(--primary)"; marker = "arr-pri"; strokeW = 2.4;
+        } else if (flowWalkthrough && hasEdgeStep) {
+          if (tone === "critical" || tone === "error") { stroke = "var(--error)"; marker = "arr-crit"; }
+          else if (tone === "warn") { stroke = "var(--warning)"; marker = "arr-warn"; }
+          else { stroke = "var(--primary)"; marker = "arr-pri"; }
+          strokeW = 2.05;
         } else {
           if (tone === "critical" || tone === "error") { stroke = "var(--error)"; marker = "arr-crit"; }
           else if (tone === "warn") { stroke = "var(--warning)"; marker = "arr-warn"; }
@@ -1050,43 +1192,90 @@ export function renderStudioHtml(spec) {
 
         const isSideCompact = isCompare && opts.compareLayout === "side";
         const hoverOnlyLabel = isSideCompact && !edt;
-        const showLabel = e.label && (isCompare ? true : (opts.labelMode !== "compact" || (matchFlow && activeFlow !== "all") || tone === "critical" || tone === "warn"));
+        const showLabel = e.label && (isCompare ? true : (opts.labelMode !== "compact" || (matchFlow && activeFlow !== "all") || hasEdgeStep || tone === "critical" || tone === "warn"));
         const fontSz = isSideCompact ? 9.8 : 10.2;
         const pillH = isSideCompact ? 19 : 20;
         const pillW = e.label ? Math.max(58, e.label.length * (isSideCompact ? 6.1 : 6.4) + 16) : 0;
         const pillBorder = isCompare
           ? (edt ? stroke : "var(--svg-node-border)")
-          : ((tone === "critical" || tone === "error" || tone === "warn") ? stroke : "var(--svg-node-border)");
-        const pillBorderOp = (isCompare ? Boolean(edt) : (tone === "critical" || tone === "error" || tone === "warn")) ? "0.52" : "0.9";
-        const labelSvg = showLabel
-          ? '<g class="' + (hoverOnlyLabel ? 'edge-label-hover-only' : '') + '"><rect x="' + (lx - pillW / 2) + '" y="' + (ly - pillH / 2) + '" width="' + pillW + '" height="' + pillH + '" rx="5.5" fill="var(--svg-pill-bg)" stroke="' + pillBorder + '" stroke-opacity="' + pillBorderOp + '" stroke-width="0.9"/>' +
-            '<text x="' + lx + '" y="' + (ly + 3.4) + '" text-anchor="middle" fill="var(--svg-title)" font-size="' + fontSz + '" font-weight="600">' + esc(e.label) + '</text></g>'
-          : "";
+          : (isStepFocusedEdge ? "var(--primary)" : ((tone === "critical" || tone === "error" || tone === "warn") ? stroke : (hasEdgeStep ? "var(--primary)" : "var(--svg-node-border)")));
+        const pillBorderOp = isStepFocusedEdge ? "0.95" : ((isCompare ? Boolean(edt) : (tone === "critical" || tone === "error" || tone === "warn" || hasEdgeStep)) ? "0.56" : "0.9");
 
-        return '<g class="edge-group' + (isDimmed ? ' is-dimmed' : '') + '" data-from="' + esc(e.from) + '" data-to="' + esc(e.to) + '" opacity="' + baseOpacity + '">' +
+        let labelSvg = "";
+        if (hasEdgeStep) {
+          const primaryStep = edgeSteps.find((s) => s.step === activeFlowStep) || edgeSteps[0];
+          const stepNumTxt = edgeSteps.map((s) => s.step).join(",");
+          const badgeFill = isStepFocusedEdge ? "var(--primary)" : "var(--surface-2)";
+          const badgeStroke = isStepFocusedEdge ? "var(--primary)" : "var(--border)";
+          const badgeTxtFill = isStepFocusedEdge ? "#ffffff" : "var(--secondary-fg)";
+          const badgeRing = isStepFocusedEdge
+            ? '<circle cx="' + (showLabel ? (lx - (pillW + 18) / 2 + 11) : lx) + '" cy="' + ly + '" r="10.5" fill="none" stroke="var(--primary)" stroke-opacity="0.28" stroke-width="2"/>'
+            : "";
+          if (showLabel) {
+            const totalW = pillW + 18;
+            const leftX = lx - totalW / 2;
+            const cx = leftX + 11;
+            const txtX = leftX + 20 + (totalW - 22) / 2;
+            labelSvg = '<g class="step-badge-hit" data-action="set-flow-step" data-val="' + primaryStep.step + '">' +
+              '<title>Step ' + esc(stepNumTxt) + ': ' + esc(primaryStep.label || e.label) + '</title>' +
+              '<rect x="' + leftX + '" y="' + (ly - pillH / 2) + '" width="' + totalW + '" height="' + pillH + '" rx="6" fill="var(--svg-pill-bg)" stroke="' + pillBorder + '" stroke-opacity="' + pillBorderOp + '" stroke-width="' + (isStepFocusedEdge ? '1.3' : '0.95') + '"/>' +
+              badgeRing +
+              '<circle cx="' + cx + '" cy="' + ly + '" r="7.5" fill="' + badgeFill + '" stroke="' + badgeStroke + '" stroke-width="0.9"/>' +
+              '<text x="' + cx + '" y="' + (ly + 3.1) + '" text-anchor="middle" fill="' + badgeTxtFill + '" font-family="var(--font-mono)" font-size="8.6" font-weight="700">' + esc(stepNumTxt) + '</text>' +
+              '<text x="' + txtX + '" y="' + (ly + 3.4) + '" text-anchor="middle" fill="var(--svg-title)" font-size="' + fontSz + '" font-weight="600">' + esc(e.label) + '</text>' +
+            '</g>';
+          } else {
+            labelSvg = '<g class="step-badge-hit" data-action="set-flow-step" data-val="' + primaryStep.step + '">' +
+              '<title>Step ' + esc(stepNumTxt) + ': ' + esc(primaryStep.label || e.label || "") + '</title>' +
+              badgeRing +
+              '<circle cx="' + lx + '" cy="' + ly + '" r="8" fill="' + badgeFill + '" stroke="' + badgeStroke + '" stroke-width="1"/>' +
+              '<text x="' + lx + '" y="' + (ly + 3.1) + '" text-anchor="middle" fill="' + badgeTxtFill + '" font-family="var(--font-mono)" font-size="9" font-weight="700">' + esc(stepNumTxt) + '</text>' +
+            '</g>';
+          }
+        } else if (showLabel) {
+          labelSvg = '<g class="' + (hoverOnlyLabel ? 'edge-label-hover-only' : '') + '"><rect x="' + (lx - pillW / 2) + '" y="' + (ly - pillH / 2) + '" width="' + pillW + '" height="' + pillH + '" rx="5.5" fill="var(--svg-pill-bg)" stroke="' + pillBorder + '" stroke-opacity="' + pillBorderOp + '" stroke-width="0.9"/>' +
+            '<text x="' + lx + '" y="' + (ly + 3.4) + '" text-anchor="middle" fill="var(--svg-title)" font-size="' + fontSz + '" font-weight="600">' + esc(e.label) + '</text></g>';
+        }
+
+        return '<g class="edge-group' + (isDimmed ? ' is-dimmed' : '') + (isStepDimmed ? ' is-step-dimmed' : '') + '" data-from="' + esc(e.from) + '" data-to="' + esc(e.to) + '" opacity="' + baseOpacity + '">' +
           '<path d="' + pathD + '" fill="none" stroke="' + stroke + '" stroke-width="' + strokeW + '" ' +
           dashAttr + ' marker-end="url(#' + marker + '-' + uid + ')" stroke-linejoin="round" stroke-linecap="round"/>' +
           labelSvg + '</g>';
       }).join("");
 
+      // Proportional width estimate to avoid truncation while preventing pill overlap
+      const estTextW = (str, fs) => {
+        let units = 0;
+        for (const ch of String(str || "")) {
+          units += /[iIl1.,·\s]/.test(ch) ? 0.32 : /[A-Z]/.test(ch) ? 0.62 : 0.53;
+        }
+        return units * fs;
+      };
+
       const nodesSvg = nodes.map((n) => {
         const isSel = !isCompare && selectedId === n.id;
-        const isRisk = n.status === "warn" || n.status === "critical";
+        const isExternal = Boolean(n.external);
+        const isRisk = !isExternal && (n.status === "warn" || n.status === "critical");
         const c = statusColor(n.status);
         const dt = isCompare ? diffTags[n.id] : null;
         const isDimmed = isCompare && focusDelta && !dt;
+        const isStepNodeHot = Boolean(activeStepInView && (activeStepInView.from === n.id || activeStepInView.to === n.id));
+        const isStepDimmed = Boolean(activeStepInView && !isStepNodeHot);
 
-        // Card border & accent logic: Monochrome-first for healthy, semantic punctuation for risks/diffs
+        // Card border & accent logic: Monochrome-first for healthy, calm dashed recessed for external boundaries, semantic punctuation for risks/diffs
         let rectStroke = "var(--svg-node-border)";
         let rectStrokeW = 1.1;
-        let rectDash = "";
+        let rectDash = isExternal ? ' stroke-dasharray="4 3"' : "";
         let leftBarSvg = "";
         let topTintSvg = "";
-        let iconBg = "var(--surface-2)";
+        let iconBg = isExternal ? "var(--content)" : "var(--surface-2)";
         let iconBorder = "var(--svg-node-border)";
         let iconStroke = "var(--muted-foreground)";
         let topRightSvg = "";
         let cardOpacity = "";
+
+        const extTagSvg = '<g><rect x="' + (n.x + n.w - 36) + '" y="' + (n.y + 9) + '" width="28" height="15" rx="4" fill="var(--surface-2)" stroke="var(--border)" stroke-width="0.8"/>' +
+          '<text x="' + (n.x + n.w - 22) + '" y="' + (n.y + 19.2) + '" text-anchor="middle" fill="var(--muted-foreground)" font-family="var(--font-mono)" font-size="7.8" font-weight="600">EXT</text></g>';
 
         if (isCompare) {
           if (dt === "NEW") {
@@ -1108,76 +1297,127 @@ export function renderStudioHtml(spec) {
             topRightSvg = '<g><rect x="' + (n.x + n.w - 41) + '" y="' + (n.y + 9) + '" width="33" height="16" rx="4" fill="var(--diff-mod-bg)" stroke="var(--diff-mod)" stroke-opacity="0.45" stroke-width="0.8"/>' +
               '<text x="' + (n.x + n.w - 24.5) + '" y="' + (n.y + 19.6) + '" text-anchor="middle" fill="var(--diff-mod)" font-family="var(--font-mono)" font-size="8.2" font-weight="700">ΔMOD</text></g>';
           } else {
-            topRightSvg = '<circle cx="' + (n.x + n.w - 14) + '" cy="' + (n.y + 18) + '" r="3" fill="' + c + '"/>';
+            topRightSvg = isExternal
+              ? extTagSvg
+              : '<circle cx="' + (n.x + n.w - 14) + '" cy="' + (n.y + 18) + '" r="3" fill="' + c + '"/>';
           }
         } else {
-          if (isRisk) {
-            rectStroke = 'color-mix(in srgb, ' + c + ' 52%, var(--svg-node-border))';
-            rectStrokeW = 1.25;
-            leftBarSvg = '<rect x="' + (n.x + 0.6) + '" y="' + (n.y + 10) + '" width="2.5" height="' + (n.h - 20) + '" rx="1.25" fill="' + c + '"/>';
-            iconBg = 'color-mix(in srgb, ' + c + ' 11%, var(--surface-2))';
-            iconBorder = 'color-mix(in srgb, ' + c + ' 34%, var(--svg-node-border))';
-            iconStroke = c;
+          if (isExternal) {
+            topRightSvg = extTagSvg;
+          } else {
+            if (isRisk) {
+              rectStroke = 'color-mix(in srgb, ' + c + ' 52%, var(--svg-node-border))';
+              rectStrokeW = 1.25;
+              leftBarSvg = '<rect x="' + (n.x + 0.6) + '" y="' + (n.y + 10) + '" width="2.5" height="' + (n.h - 20) + '" rx="1.25" fill="' + c + '"/>';
+              iconBg = 'color-mix(in srgb, ' + c + ' 11%, var(--surface-2))';
+              iconBorder = 'color-mix(in srgb, ' + c + ' 34%, var(--svg-node-border))';
+              iconStroke = c;
+            }
+            const pulseSvg = n.status === "critical"
+              ? '<circle class="pulse-ring" cx="' + (n.x + n.w - 14) + '" cy="' + (n.y + 18) + '" r="3.5" fill="none" stroke="' + c + '" stroke-width="1.3"/>'
+              : "";
+            topRightSvg = pulseSvg + '<circle cx="' + (n.x + n.w - 14) + '" cy="' + (n.y + 18) + '" r="3" fill="' + c + '"/>';
           }
-          const pulseSvg = n.status === "critical"
-            ? '<circle class="pulse-ring" cx="' + (n.x + n.w - 14) + '" cy="' + (n.y + 18) + '" r="3.5" fill="none" stroke="' + c + '" stroke-width="1.3"/>'
-            : "";
-          topRightSvg = pulseSvg + '<circle cx="' + (n.x + n.w - 14) + '" cy="' + (n.y + 18) + '" r="3" fill="' + c + '"/>';
         }
 
         if (isSel) {
           rectStroke = "var(--primary)";
           rectStrokeW = 2;
+        } else if (isStepNodeHot && !isCompare) {
+          rectStroke = "var(--primary)";
+          rectStrokeW = 1.75;
         }
         const selRingSvg = isSel
           ? '<rect x="' + (n.x - 3) + '" y="' + (n.y - 3) + '" width="' + (n.w + 6) + '" height="' + (n.h + 6) + '" rx="13" fill="none" stroke="var(--primary)" stroke-width="3" stroke-opacity="0.22" pointer-events="none"/>'
-          : "";
+          : (isStepNodeHot && !isCompare
+            ? '<rect x="' + (n.x - 2.5) + '" y="' + (n.y - 2.5) + '" width="' + (n.w + 5) + '" height="' + (n.h + 5) + '" rx="12.5" fill="none" stroke="var(--primary)" stroke-width="2" stroke-opacity="0.2" pointer-events="none"/>'
+            : "");
 
-        // Bottom metadata chip: neutral monospace for healthy, semantic tint for risk
+        // Bottom-right micro-pill: Single mode drillable (⊞ N) OR Compare mode internal diff (⊞ ΔN)
+        let rightPillSvg = "";
+        let rightPillW = 0;
+        let drillViewAttr = "";
+        let compareDrillAttrs = "";
+        if (!isCompare && n.childViewId && SPEC.views && SPEC.views[n.childViewId]) {
+          const intCount = (SPEC.views[n.childViewId].nodes || []).filter((x) => !x.external).length;
+          const pTxt = "⊞ " + intCount;
+          rightPillW = Math.max(36, Math.round(pTxt.length * 6.4 + 14));
+          const px = n.x + n.w - rightPillW - 10;
+          const py = n.y + n.h - 24;
+          drillViewAttr = ' data-child-view="' + esc(n.childViewId) + '"';
+          rightPillSvg = '<g class="node-drill-pill" data-drill-view="' + esc(n.childViewId) + '" data-drill-node="' + esc(n.id) + '">' +
+            '<title>' + esc(T.openInternals(intCount)) + '</title>' +
+            '<rect x="' + px + '" y="' + py + '" width="' + rightPillW + '" height="17" rx="4.5" fill="var(--surface-2)" stroke="var(--border)" stroke-width="0.9"/>' +
+            '<text x="' + (px + rightPillW / 2) + '" y="' + (py + 11.6) + '" text-anchor="middle" fill="var(--secondary-fg)" font-family="var(--font-mono)" font-size="9.4" font-weight="600">' + esc(pTxt) + '</text>' +
+          '</g>';
+        } else if (isCompare && internalDiffs && internalDiffs[n.id]) {
+          const idiff = internalDiffs[n.id];
+          const dTotal = idiff.summary ? idiff.summary.totalChanges : 0;
+          const pTxt = dTotal > 0 ? ("⊞ Δ" + dTotal) : "⊞ =";
+          rightPillW = Math.max(44, Math.round(pTxt.length * 6.1 + 14));
+          const px = n.x + n.w - rightPillW - 10;
+          const py = n.y + n.h - 24;
+          compareDrillAttrs = ' data-compare-from-view="' + esc(idiff.fromViewId || "") + '" data-compare-to-view="' + esc(idiff.toViewId || "") + '"';
+          rightPillSvg = '<g class="node-compare-drill-pill" data-compare-from-view="' + esc(idiff.fromViewId || "") + '" data-compare-to-view="' + esc(idiff.toViewId || "") + '" data-compare-node="' + esc(n.id) + '">' +
+            '<title>' + esc(T.compareInternals(dTotal)) + '</title>' +
+            '<rect x="' + px + '" y="' + py + '" width="' + rightPillW + '" height="17" rx="4.5" fill="var(--diff-mod-bg)" stroke="var(--diff-mod)" stroke-opacity="0.52" stroke-width="0.9"/>' +
+            '<text x="' + (px + rightPillW / 2) + '" y="' + (py + 11.6) + '" text-anchor="middle" fill="var(--diff-mod)" font-family="var(--font-mono)" font-size="9.1" font-weight="700">' + esc(pTxt) + '</text>' +
+          '</g>';
+        }
+
+        // Bottom-left metadata chip: neutral monospace for healthy, semantic tint for risk; capped so it NEVER touches bottom-right drill pill
         let badgeSvg = "";
-        if (n.badge) {
-          const chipW = Math.min(n.w - 24, Math.max(64, n.badge.length * 6.2 + 16));
+        const skipRedundantExtBadge = isExternal && /^external$/i.test(String(n.badge || "").trim());
+        if (n.badge && !skipRedundantExtBadge) {
+          const maxChipW = rightPillW > 0 ? Math.max(46, n.w - rightPillW - 28) : (n.w - 24);
+          let badgeFs = 9.5;
+          let badgeStr = String(n.badge);
+          let chipW = Math.max(54, Math.round(estTextW(badgeStr, badgeFs) + 15));
+          if (chipW > maxChipW) {
+            badgeFs = 8.7;
+            chipW = Math.max(46, Math.round(estTextW(badgeStr, badgeFs) + 13));
+          }
+          if (chipW > maxChipW) {
+            chipW = maxChipW;
+            let cut = badgeStr.length - 1;
+            while (cut > 3 && estTextW(badgeStr.slice(0, cut) + "…", badgeFs) + 12 > maxChipW) cut--;
+            badgeStr = badgeStr.slice(0, cut) + "…";
+          }
           const chipFill = (!isCompare && isRisk) ? ('color-mix(in srgb, ' + c + ' 11%, transparent)') : "var(--svg-chip-bg)";
           const chipStroke = (!isCompare && isRisk) ? ('color-mix(in srgb, ' + c + ' 38%, transparent)') : "var(--svg-node-border)";
           const chipText = (!isCompare && isRisk) ? (n.status === "critical" ? "var(--error-fg)" : "var(--warning-fg)") : "var(--muted-foreground)";
-          badgeSvg = '<rect x="' + (n.x + 12) + '" y="' + (n.y + n.h - 25) + '" width="' + chipW + '" height="17" rx="4.5" fill="' + chipFill + '" stroke="' + chipStroke + '" stroke-width="0.85"/>' +
-            '<text x="' + (n.x + 19) + '" y="' + (n.y + n.h - 13.5) + '" fill="' + chipText + '" font-family="var(--font-mono)" font-size="9.6" font-weight="500">' + esc(n.badge) + '</text>';
+          badgeSvg = '<rect x="' + (n.x + 12) + '" y="' + (n.y + n.h - 24) + '" width="' + chipW + '" height="17" rx="4.5" fill="' + chipFill + '" stroke="' + chipStroke + '" stroke-width="0.85"/>' +
+            '<text x="' + (n.x + 18.5) + '" y="' + (n.y + n.h - 12.6) + '" fill="' + chipText + '" font-family="var(--font-mono)" font-size="' + badgeFs + '" font-weight="500">' + esc(badgeStr) + '</text>';
         }
 
-        // Proportional width estimate to avoid unnecessary truncation while preventing badge overlap
-        const estTextW = (str, fs) => {
-          let units = 0;
-          for (const ch of String(str || "")) {
-            units += /[iIl1.,·\s]/.test(ch) ? 0.32 : /[A-Z]/.test(ch) ? 0.62 : 0.53;
-          }
-          return units * fs;
-        };
+        // Untruncated node title with graceful font-size scaling so it never collides with top-right pills (EXT, +NEW, ΔMOD)
         const rawTitle = String(n.label || "");
-        const titleX = isCompare && dt ? (n.x + 35) : (n.x + 38);
-        const titleMaxW = isCompare && dt ? (n.w - 78) : (n.w - 60);
+        const hasDiffTag = Boolean(isCompare && dt);
+        const hasExtTag = Boolean(isExternal && !hasDiffTag);
+        const titleX = hasDiffTag ? (n.x + 35) : (n.x + 37);
+        const rightReserve = hasDiffTag ? 46 : (hasExtTag ? 40 : 22);
+        const titleMaxW = Math.max(60, n.w - (titleX - n.x) - rightReserve);
         let titleFontSz = 12.4;
-        if (isCompare && dt) {
-          if (estTextW(rawTitle, 12.4) > titleMaxW) titleFontSz = 11.4;
-          if (estTextW(rawTitle, titleFontSz) > titleMaxW) titleFontSz = 10.8;
-        }
-        let displayTitle = rawTitle;
-        if (isCompare && dt && estTextW(rawTitle, titleFontSz) > titleMaxW) {
-          let cut = rawTitle.length - 1;
-          while (cut > 4 && estTextW(rawTitle.slice(0, cut) + "…", titleFontSz) > titleMaxW) cut--;
-          displayTitle = rawTitle.slice(0, cut) + "…";
-        }
+        if (estTextW(rawTitle, 12.4) > titleMaxW) titleFontSz = 11.4;
+        if (estTextW(rawTitle, titleFontSz) > titleMaxW) titleFontSz = 10.6;
+        if (estTextW(rawTitle, titleFontSz) > titleMaxW) titleFontSz = 9.9;
+        const displayTitle = rawTitle;
 
-        return '<g class="node-group' + (isDimmed ? ' is-dimmed' : '') + '" data-node="' + esc(n.id) + '" data-env="' + esc(envKey) + '" filter="url(#node-shadow-' + uid + ')"' + cardOpacity + '>' +
+        const rectFill = isExternal ? "var(--svg-ext-bg)" : ('url(#node-grad-' + uid + ')');
+        const filterAttr = isExternal ? "" : (' filter="url(#node-shadow-' + uid + ')"');
+        const titleOpacityAttr = isExternal ? ' opacity="0.88"' : "";
+
+        return '<g class="node-group' + (isDimmed ? ' is-dimmed' : '') + (isStepDimmed ? ' is-step-dimmed' : '') + '" data-node="' + esc(n.id) + '" data-env="' + esc(envKey) + '"' + drillViewAttr + compareDrillAttrs + filterAttr + cardOpacity + '>' +
           selRingSvg +
-          '<rect class="node-rect" x="' + n.x + '" y="' + n.y + '" width="' + n.w + '" height="' + n.h + '" rx="10" fill="url(#node-grad-' + uid + ')" stroke="' + rectStroke + '" stroke-width="' + rectStrokeW + '"' + rectDash + '/>' +
+          '<rect class="node-rect" x="' + n.x + '" y="' + n.y + '" width="' + n.w + '" height="' + n.h + '" rx="10" fill="' + rectFill + '" stroke="' + rectStroke + '" stroke-width="' + rectStrokeW + '"' + rectDash + '/>' +
           topTintSvg +
           leftBarSvg +
           '<rect x="' + (n.x + 10) + '" y="' + (n.y + 9) + '" width="21" height="21" rx="5.5" fill="' + iconBg + '" stroke="' + iconBorder + '" stroke-width="0.85"/>' +
           nodeCategoryIcon(n, n.x + 13.5, n.y + 12.5, iconStroke) +
           topRightSvg +
-          '<text x="' + titleX + '" y="' + (n.y + 23.5) + '" fill="var(--svg-title)" font-size="' + titleFontSz + '" font-weight="650" letter-spacing="-0.015em">' + esc(displayTitle) + '</text>' +
+          '<text x="' + titleX + '" y="' + (n.y + 23.5) + '" fill="var(--svg-title)" font-size="' + titleFontSz + '" font-weight="650" letter-spacing="-0.015em"' + titleOpacityAttr + '>' + esc(displayTitle) + '</text>' +
           '<text x="' + (n.x + 12) + '" y="' + (n.y + 45.5) + '" fill="var(--svg-sub)" font-size="10.6">' + esc(n.sub || "") + '</text>' +
-          badgeSvg + '</g>';
+          badgeSvg + rightPillSvg + '</g>';
       }).join("");
 
       const transform = opts.zoom && opts.zoom !== 1 ? ' style="transform: scale(' + opts.zoom + ');"' : "";
@@ -1198,12 +1438,18 @@ export function renderStudioHtml(spec) {
 
     function renderHeader() {
       const fSummary = queryFindings(SPEC).summary;
-      const activeEnv = SPEC.environments[state.env] || {};
+      const activeViewObj = getView(SPEC, state.activeViewId || state.env) || {};
       const costPreview = estimateCost(SPEC, state.cost);
       const costDisplay = SPEC.project?.costSummary || ("~$" + costPreview.totalMonthlyUsd + "/mo");
+      const cmpAObj = state.compareViewA || state.compareViewB
+        ? (state.compareViewA ? getView(SPEC, state.compareViewA) : { nodes: [] })
+        : (SPEC.environments[state.compareA] || {});
+      const cmpBObj = state.compareViewA || state.compareViewB
+        ? (state.compareViewB ? getView(SPEC, state.compareViewB) : { nodes: [] })
+        : (SPEC.environments[state.compareB] || {});
       const nodesDisplay = (state.compareMode && ENV_KEYS.length > 1)
-        ? ((SPEC.environments[state.compareA]?.nodes || []).length + " → " + (SPEC.environments[state.compareB]?.nodes || []).length)
-        : String((activeEnv.nodes || []).length);
+        ? ((cmpAObj?.nodes || []).length + " → " + (cmpBObj?.nodes || []).length)
+        : String((activeViewObj.nodes || []).length);
 
       return '<header class="card col" style="gap:10px;">' +
         '<div class="row-between">' +
@@ -1238,15 +1484,196 @@ export function renderStudioHtml(spec) {
               '<button class="tab-btn' + (state.tab === k ? " active" : "") + '" data-tab="' + k + '">' + esc(lbl) + '</button>'
             ).join("") +
           '</nav>' +
-          '<span class="xs muted" style="display:flex;align-items:center;gap:5px;"><span class="kbd">1-6</span><span class="kbd">T</span><span class="kbd">+/-</span><span class="kbd">/</span></span>' +
+          '<span class="xs muted" style="display:flex;align-items:center;gap:5px;"><span class="kbd">1-6</span><span class="kbd">T</span><span class="kbd">+/-</span><span class="kbd">Esc</span><span class="kbd">/</span></span>' +
         '</div>' +
       '</header>';
     }
 
+    function shortFlowStepLabel(key, flow) {
+      if (flow && flow.shortTitle) return flow.shortTitle;
+      if (SPEC.flowLabels && SPEC.flowLabels[key]) return SPEC.flowLabels[key];
+      const raw = String((flow && flow.title) || key).replace(/\s*\([^)]*\)\s*$/g, "").trim();
+      if (raw.length <= 16) return raw;
+      const words = raw.split(/\s+/);
+      let out = "";
+      for (const w of words) {
+        if (out && (out + " " + w).length > 15) break;
+        out = out ? (out + " " + w) : w;
+      }
+      return out || raw.slice(0, 15);
+    }
+
+    function buildComparePayload() {
+      const isInternalCompare = Boolean(state.compareViewA || state.compareViewB);
+      if (!isInternalCompare) {
+        const diff = diffEnvironments(SPEC, state.compareA, state.compareB);
+        return {
+          isInternalCompare: false,
+          diff,
+          viewAKey: state.compareA,
+          viewBKey: state.compareB,
+          fromName: diff.fromEnv.name,
+          toName: diff.toEnv.name,
+          fromCount: diff.fromEnv.nodeCount,
+          toCount: diff.toEnv.nodeCount,
+          fromSlug: diff.fromEnv.key,
+          toSlug: diff.toEnv.key,
+          level: "L2",
+          parentLabel: "",
+          internalDiffs: diff.internalDiffs || {},
+          suggestedAgentPrompt: diff.suggestedAgentPrompt,
+        };
+      }
+
+      const vA = state.compareViewA ? getView(SPEC, state.compareViewA) : null;
+      const vB = state.compareViewB ? getView(SPEC, state.compareViewB) : null;
+      let diff = null;
+      if (vA && vB) {
+        diff = diffViews(SPEC, state.compareViewA, state.compareViewB);
+      } else {
+        const nodesA = vA ? (vA.nodes || []) : [];
+        const nodesB = vB ? (vB.nodes || []) : [];
+        const edgesA = vA ? (vA.edges || []) : [];
+        const edgesB = vB ? (vB.edges || []) : [];
+        const addedNodes = vB ? nodesB.map((n) => ({ id: n.id, label: n.label, sub: n.sub, status: n.status, role: n.role, tech: n.tech, ...(n.external ? { external: true } : {}) })) : [];
+        const removedNodes = vA ? nodesA.map((n) => ({ id: n.id, label: n.label, sub: n.sub, status: n.status, role: n.role, ...(n.external ? { external: true } : {}) })) : [];
+        const addedEdges = vB ? edgesB.map((e) => ({ from: e.from, to: e.to, label: e.label, tone: e.tone || "default" })) : [];
+        const removedEdges = vA ? edgesA.map((e) => ({ from: e.from, to: e.to, label: e.label, tone: e.tone || "default" })) : [];
+        const totalChanges = addedNodes.length + removedNodes.length + addedEdges.length + removedEdges.length;
+        const impacted = new Set([...addedNodes.map((n) => n.id), ...removedNodes.map((n) => n.id)]);
+        if (state.compareNodeId) impacted.add(state.compareNodeId);
+        const affectedFindings = (SPEC.findings || []).filter((f) => (f.nodeIds || []).some((nid) => impacted.has(nid)));
+        diff = {
+          exportKind: "infra-view-diff",
+          schemaVersion: SPEC.schemaVersion || SPEC.specVersion || "2.1.0",
+          project: SPEC.project,
+          fromView: { key: state.compareViewA || "none", kind: "view", level: (vA && vA.level) || (vB && vB.level) || "L3", title: (vA && vA.title) || T.noChildView, nodeCount: nodesA.length },
+          toView: { key: state.compareViewB || "none", kind: "view", level: (vB && vB.level) || (vA && vA.level) || "L3", title: (vB && vB.title) || T.noChildView, nodeCount: nodesB.length },
+          summary: { addedNodes: addedNodes.length, removedNodes: removedNodes.length, changedNodes: 0, addedEdges: addedEdges.length, removedEdges: removedEdges.length, changedEdges: 0, totalChanges, affectedFindings: affectedFindings.length },
+          addedNodes,
+          removedNodes,
+          changedNodes: [],
+          addedEdges,
+          removedEdges,
+          changedEdges: [],
+          affectedFindings,
+        };
+      }
+      const level = (vB && vB.level) || (vA && vA.level) || "L3";
+      const parentNodeId = state.compareNodeId || (vB && vB.parentNodeId) || (vA && vA.parentNodeId) || "";
+      const parentNodeObj = (SPEC.environments[state.compareB]?.nodes || []).find((n) => n.id === parentNodeId)
+        || (SPEC.environments[state.compareA]?.nodes || []).find((n) => n.id === parentNodeId);
+      const parentLabel = (parentNodeObj && parentNodeObj.label) || (vB && vB.title) || (vA && vA.title) || parentNodeId || "Internals";
+      const fromName = (vA && vA.title) || (state.compareViewA || T.noChildView);
+      const toName = (vB && vB.title) || (state.compareViewB || T.noChildView);
+      const prompt = 'Review the C4 ' + level + ' internal architecture diff for "' + parentLabel + '" from "' + fromName + '" (' + (state.compareViewA || "none") + ') to "' + toName + '" (' + (state.compareViewB || "none") + ') in ' + (SPEC.project?.name || "this project") + '. Update ADRs, service modules, and tests to reflect +' + diff.summary.addedNodes + ' added, −' + diff.summary.removedNodes + ' removed, and Δ' + diff.summary.changedNodes + ' modified internal components.';
+      return {
+        isInternalCompare: true,
+        diff,
+        viewAKey: state.compareViewA,
+        viewBKey: state.compareViewB,
+        fromName,
+        toName,
+        fromCount: diff.fromView.nodeCount,
+        toCount: diff.toView.nodeCount,
+        fromSlug: state.compareViewA || "none",
+        toSlug: state.compareViewB || "none",
+        level,
+        parentLabel,
+        internalDiffs: {},
+        suggestedAgentPrompt: prompt,
+      };
+    }
+
+    function navigateToFlowStep(stepNum) {
+      const wt = state.flow !== "all" ? getFlowWalkthrough(SPEC, state.flow) : { found: false, steps: [] };
+      if (!wt.found || !wt.steps.length) {
+        state.activeFlowStep = 0;
+        render();
+        return;
+      }
+      if (!stepNum || stepNum <= 0) {
+        state.activeFlowStep = 0;
+        render();
+        return;
+      }
+      const stObj = wt.steps.find((s) => s.step === stepNum);
+      if (!stObj) return;
+      state.activeFlowStep = stObj.step;
+      if (stObj.isChildView && SPEC.views && SPEC.views[stObj.viewId]) {
+        state.activeViewId = stObj.viewId;
+        if (stObj.parentEnv && SPEC.environments[stObj.parentEnv]) state.env = stObj.parentEnv;
+      } else if (SPEC.environments[stObj.viewId]) {
+        state.env = stObj.viewId;
+        state.activeViewId = null;
+      }
+      const viewObj = getView(SPEC, state.activeViewId || state.env);
+      if (viewObj && (viewObj.nodes || []).some((n) => n.id === stObj.to)) {
+        state.selectedNode = stObj.to;
+      } else if (viewObj && (viewObj.nodes || []).some((n) => n.id === stObj.from)) {
+        state.selectedNode = stObj.from;
+      }
+      render();
+    }
+
+    function drillIntoView(viewId) {
+      if (!viewId || !SPEC.views || !SPEC.views[viewId]) return;
+      const v = SPEC.views[viewId];
+      if (v.parentEnv && SPEC.environments[v.parentEnv]) state.env = v.parentEnv;
+      state.activeViewId = viewId;
+      const firstInternal = (v.nodes || []).find((n) => !n.external) || (v.nodes || [])[0];
+      state.selectedNode = firstInternal ? firstInternal.id : null;
+      state.zoom = 1;
+      render();
+    }
+
+    function drillUpOneLevel() {
+      if (state.compareMode && (state.compareViewA || state.compareViewB)) {
+        state.compareViewA = null;
+        state.compareViewB = null;
+        state.compareNodeId = null;
+        state.zoom = 1;
+        render();
+        return true;
+      }
+      if (!state.compareMode && state.activeViewId) {
+        const info = getNodeInternals(SPEC, state.env, null, state.activeViewId);
+        const crumbs = info.breadcrumbs || [];
+        if (crumbs.length >= 2) {
+          const prev = crumbs[crumbs.length - 2];
+          const cur = crumbs[crumbs.length - 1];
+          if (prev.kind === "environment") {
+            state.env = prev.viewId;
+            state.activeViewId = null;
+            state.selectedNode = cur.nodeId || (SPEC.environments[prev.viewId]?.nodes?.[0]?.id || null);
+          } else {
+            state.activeViewId = prev.viewId;
+            state.selectedNode = cur.nodeId || (SPEC.views[prev.viewId]?.nodes?.[0]?.id || null);
+          }
+        } else {
+          state.activeViewId = null;
+          state.selectedNode = SPEC.environments[state.env]?.nodes?.[0]?.id || null;
+        }
+        state.zoom = 1;
+        render();
+        return true;
+      }
+      return false;
+    }
+
     function renderTopologyTab() {
-      const env = SPEC.environments[state.env] || {};
-      const flowKeys = Object.keys(SPEC.flowLabels || SPEC.flowDescriptions || { all: "All" });
-      const node = (env.nodes || []).find((n) => n.id === state.selectedNode) || (env.nodes || [])[0];
+      const currentViewKey = state.activeViewId || state.env;
+      const activeView = getView(SPEC, currentViewKey) || SPEC.environments[state.env] || {};
+      const isDrilledIn = Boolean(state.activeViewId && SPEC.views && SPEC.views[state.activeViewId]);
+      const internalsInfo = isDrilledIn ? getNodeInternals(SPEC, state.env, null, state.activeViewId) : null;
+      const baseFlowKeys = Object.keys(SPEC.flowLabels || SPEC.flowDescriptions || { all: "All" });
+      const walkthroughList = listFlows(SPEC);
+      const extraWalkthroughs = walkthroughList.filter((w) => !baseFlowKeys.includes(w.key));
+      const activeWalkthrough = state.flow !== "all" ? getFlowWalkthrough(SPEC, state.flow) : { found: false, steps: [] };
+      const activeStepObj = activeWalkthrough.found && state.activeFlowStep > 0
+        ? (activeWalkthrough.steps.find((s) => s.step === state.activeFlowStep) || null)
+        : null;
+      const node = (activeView.nodes || []).find((n) => n.id === state.selectedNode) || (activeView.nodes || [])[0];
       const linkedFindings = node ? (SPEC.findings || []).filter((f) => (f.nodeIds || []).includes(node.id)) : [];
 
       const zoomCluster = '<div class="toolbar-group">' +
@@ -1293,9 +1720,10 @@ export function renderStudioHtml(spec) {
       '</div>';
 
       if (state.compareMode && ENV_KEYS.length > 1) {
-        const diff = diffEnvironments(SPEC, state.compareA, state.compareB);
-        const envAObj = SPEC.environments[state.compareA] || {};
-        const envBObj = SPEC.environments[state.compareB] || {};
+        const cmp = buildComparePayload();
+        const diff = cmp.diff;
+        const viewAObj = cmp.viewAKey ? (getView(SPEC, cmp.viewAKey) || { nodes: [] }) : { nodes: [] };
+        const viewBObj = cmp.viewBKey ? (getView(SPEC, cmp.viewBKey) || { nodes: [] }) : { nodes: [] };
         const tagsA = {};
         const tagsB = {};
         for (const n of diff.removedNodes) tagsA[n.id] = "REMOVED";
@@ -1312,27 +1740,58 @@ export function renderStudioHtml(spec) {
         }
 
         const labelById = new Map();
-        for (const n of envAObj.nodes || []) labelById.set(n.id, n.label);
-        for (const n of envBObj.nodes || []) labelById.set(n.id, n.label);
+        for (const n of viewAObj.nodes || []) labelById.set(n.id, n.label);
+        for (const n of viewBObj.nodes || []) labelById.set(n.id, n.label);
         const resolveLabel = (id) => labelById.get(id) || id;
 
-        const summaryA = '<span class="xs mono muted nowrap">' + diff.fromEnv.nodeCount + ' ' + T.kpiNodes.toLowerCase() +
+        const summaryA = '<span class="xs mono muted nowrap">' + cmp.fromCount + ' ' + T.kpiNodes.toLowerCase() +
           (diff.summary.removedNodes ? ' · <span style="color:var(--diff-del);">−' + diff.summary.removedNodes + '</span>' : '') +
           (diff.summary.changedNodes ? ' · <span style="color:var(--diff-mod);">Δ' + diff.summary.changedNodes + '</span>' : '') + '</span>';
-        const summaryB = '<span class="xs mono muted nowrap">' + diff.toEnv.nodeCount + ' ' + T.kpiNodes.toLowerCase() +
+        const summaryB = '<span class="xs mono muted nowrap">' + cmp.toCount + ' ' + T.kpiNodes.toLowerCase() +
           (diff.summary.addedNodes ? ' · <span style="color:var(--diff-add);">+' + diff.summary.addedNodes + '</span>' : '') +
           (diff.summary.changedNodes ? ' · <span style="color:var(--diff-mod);">Δ' + diff.summary.changedNodes + '</span>' : '') + '</span>';
+
+        const compareBreadcrumbHtml = cmp.isInternalCompare
+          ? '<div class="breadcrumb-bar">' +
+              '<div class="row" style="gap:8px;min-width:0;">' +
+                '<button class="btn btn-sm" data-action="compare-drill-up">← ' + T.backToCompare + '</button>' +
+                '<span class="xs muted">' + T.modeCompare + '</span>' +
+                '<span class="xs muted">/</span>' +
+                '<span class="xs semibold">' + esc(cmp.parentLabel) + ' Internals</span>' +
+                '<span class="badge badge-neutral mono" style="font-size:10px;padding:1px 6px;">' + esc(cmp.level) + '</span>' +
+              '</div>' +
+              '<span class="xs mono muted">' + esc(cmp.fromSlug) + ' ⇄ ' + esc(cmp.toSlug) + '</span>' +
+            '</div>'
+          : "";
+
+        const renderCompareViewport = (vKey, side, layout, tight, tags, eTags, uid) => {
+          if (!vKey) {
+            return '<div class="empty-compare-pane"><span class="badge badge-neutral">' + esc(side) + '</span><span class="xs">' + esc(T.noChildView) + '</span></div>';
+          }
+          return renderTopologySvg(vKey, {
+            isCompare: true,
+            compareSide: side,
+            compareLayout: layout,
+            tightViewBox: tight,
+            focusDelta: state.compareFocusDelta,
+            diffTags: tags,
+            diffEdgeTags: eTags,
+            internalDiffs: cmp.isInternalCompare ? null : cmp.internalDiffs,
+            zoom: state.zoom,
+            uid,
+          });
+        };
 
         let canvasHtml = "";
         if (state.compareLayout === "flip") {
           const showingA = state.compareFlipSide === "A";
-          const activeKey = showingA ? state.compareA : state.compareB;
+          const activeKey = showingA ? cmp.viewAKey : cmp.viewBKey;
           canvasHtml = '<div class="canvas-wrap">' +
             '<div class="canvas-header">' +
               '<div class="row" style="gap:6px;">' +
                 '<div class="toolbar-group">' +
-                  '<button class="btn btn-sm' + (showingA ? " active" : "") + '" data-action="set-flip" data-val="A">A · ' + esc(diff.fromEnv.name) + '</button>' +
-                  '<button class="btn btn-sm' + (!showingA ? " active" : "") + '" data-action="set-flip" data-val="B">B · ' + esc(diff.toEnv.name) + '</button>' +
+                  '<button class="btn btn-sm' + (showingA ? " active" : "") + '" data-action="set-flip" data-val="A">A · ' + esc(cmp.fromName) + '</button>' +
+                  '<button class="btn btn-sm' + (!showingA ? " active" : "") + '" data-action="set-flip" data-val="B">B · ' + esc(cmp.toName) + '</button>' +
                 '</div>' +
               '</div>' +
               '<span class="xs mono muted">' +
@@ -1341,16 +1800,15 @@ export function renderStudioHtml(spec) {
                 '<span style="color:var(--diff-mod);">Δ' + diff.summary.changedNodes + '</span>' +
               '</span>' +
             '</div>' +
-            '<div class="canvas-viewport">' + renderTopologySvg(activeKey, {
-              isCompare: true,
-              compareSide: showingA ? "A" : "B",
-              compareLayout: "flip",
-              focusDelta: state.compareFocusDelta,
-              diffTags: showingA ? tagsA : tagsB,
-              diffEdgeTags: showingA ? edgeTagsA : edgeTagsB,
-              zoom: state.zoom,
-              uid: "flip-" + activeKey,
-            }) + '</div>' +
+            '<div class="canvas-viewport">' + renderCompareViewport(
+              activeKey,
+              showingA ? "A" : "B",
+              "flip",
+              false,
+              showingA ? tagsA : tagsB,
+              showingA ? edgeTagsA : edgeTagsB,
+              "flip-" + (activeKey || (showingA ? "empty-a" : "empty-b")),
+            ) + '</div>' +
           '</div>';
         } else {
           const isSide = state.compareLayout === "side";
@@ -1358,45 +1816,25 @@ export function renderStudioHtml(spec) {
           canvasHtml = '<div class="' + cls + '">' +
             '<div class="canvas-wrap">' +
               '<div class="canvas-header">' +
-                '<div class="row truncate" style="gap:7px;flex-wrap:nowrap;min-width:0;"><span class="cmp-pill">A</span><span class="semibold xs truncate">' + esc(diff.fromEnv.name) + '</span></div>' +
+                '<div class="row truncate" style="gap:7px;flex-wrap:nowrap;min-width:0;"><span class="cmp-pill">A</span><span class="semibold xs truncate">' + esc(cmp.fromName) + '</span></div>' +
                 summaryA +
               '</div>' +
-              '<div class="canvas-viewport">' + renderTopologySvg(state.compareA, {
-                isCompare: true,
-                compareSide: "A",
-                compareLayout: state.compareLayout,
-                tightViewBox: isSide,
-                focusDelta: state.compareFocusDelta,
-                diffTags: tagsA,
-                diffEdgeTags: edgeTagsA,
-                zoom: state.zoom,
-                uid: "cmp-a",
-              }) + '</div>' +
+              '<div class="canvas-viewport">' + renderCompareViewport(cmp.viewAKey, "A", state.compareLayout, isSide, tagsA, edgeTagsA, "cmp-a") + '</div>' +
             '</div>' +
             '<div class="canvas-wrap">' +
               '<div class="canvas-header">' +
-                '<div class="row truncate" style="gap:7px;flex-wrap:nowrap;min-width:0;"><span class="cmp-pill">B</span><span class="semibold xs truncate">' + esc(diff.toEnv.name) + '</span></div>' +
+                '<div class="row truncate" style="gap:7px;flex-wrap:nowrap;min-width:0;"><span class="cmp-pill">B</span><span class="semibold xs truncate">' + esc(cmp.toName) + '</span></div>' +
                 summaryB +
               '</div>' +
-              '<div class="canvas-viewport">' + renderTopologySvg(state.compareB, {
-                isCompare: true,
-                compareSide: "B",
-                compareLayout: state.compareLayout,
-                tightViewBox: isSide,
-                focusDelta: state.compareFocusDelta,
-                diffTags: tagsB,
-                diffEdgeTags: edgeTagsB,
-                zoom: state.zoom,
-                uid: "cmp-b",
-              }) + '</div>' +
+              '<div class="canvas-viewport">' + renderCompareViewport(cmp.viewBKey, "B", state.compareLayout, isSide, tagsB, edgeTagsB, "cmp-b") + '</div>' +
             '</div>' +
           '</div>';
         }
 
         const FIELD_PRIORITY = { label: 1, sub: 2, badge: 3, scaling: 4, tech: 5, role: 6 };
         const FIELD_NAMES = LOCALE === "es"
-          ? { label: "nombre", sub: "detalle", badge: "etiqueta", scaling: "escala", tech: "stack", role: "rol" }
-          : { label: "name", sub: "detail", badge: "tag", scaling: "scale", tech: "stack", role: "role" };
+          ? { label: "nombre", sub: "detalle", badge: "etiqueta", scaling: "escala", tech: "stack", role: "rol", external: "externo" }
+          : { label: "name", sub: "detail", badge: "tag", scaling: "scale", tech: "stack", role: "role", external: "external" };
         const truncDelta = (s, n = 28) => {
           const str = String(s || "").trim();
           return str.length > n ? str.slice(0, n - 1) + "…" : str;
@@ -1407,7 +1845,7 @@ export function renderStudioHtml(spec) {
             '<div class="diff-row" data-diff-node="' + esc(n.id) + '">' +
               '<span class="diff-gutter diff-gutter-add">+</span>' +
               '<div class="col" style="gap:1px;min-width:0;flex:1;">' +
-                '<span class="xs semibold">' + esc(n.label) + '</span>' +
+                '<span class="xs semibold">' + esc(n.label) + (n.external ? ' <span class="badge badge-neutral mono" style="font-size:9px;padding:0 5px;">EXT</span>' : '') + '</span>' +
                 '<span class="xs muted truncate">' + esc(n.sub || n.role || "") + '</span>' +
               '</div>' +
             '</div>'
@@ -1416,13 +1854,22 @@ export function renderStudioHtml(spec) {
             '<div class="diff-row" data-diff-node="' + esc(n.id) + '">' +
               '<span class="diff-gutter diff-gutter-del">−</span>' +
               '<div class="col" style="gap:1px;min-width:0;flex:1;">' +
-                '<span class="xs semibold">' + esc(n.label) + '</span>' +
+                '<span class="xs semibold">' + esc(n.label) + (n.external ? ' <span class="badge badge-neutral mono" style="font-size:9px;padding:0 5px;">EXT</span>' : '') + '</span>' +
                 '<span class="xs muted truncate">' + esc(n.sub || n.role || "") + '</span>' +
               '</div>' +
             '</div>'
           ).join("");
 
+        const seenModifiedIds = new Set();
+        const renderInternalDiffBtn = (nid) => {
+          if (cmp.isInternalCompare || !cmp.internalDiffs || !cmp.internalDiffs[nid]) return "";
+          const idiff = cmp.internalDiffs[nid];
+          const tot = idiff.summary ? idiff.summary.totalChanges : 0;
+          return '<div style="margin-top:3px;"><button class="btn btn-sm" data-action="compare-drill" data-from-view="' + esc(idiff.fromViewId || "") + '" data-to-view="' + esc(idiff.toViewId || "") + '" data-node="' + esc(nid) + '">' + esc(T.compareInternals(tot)) + '</button></div>';
+        };
+
         const modifiedRows = diff.changedNodes.map((c) => {
+          seenModifiedIds.add(c.id);
           const statusChanged = c.statusFrom && c.statusTo && c.statusFrom !== c.statusTo;
           const statusPill = statusChanged
             ? '<span class="badge ' + (c.statusTo === "ok" ? "badge-ok" : c.statusTo === "critical" ? "badge-critical" : "badge-warn") + '" style="font-size:10px;padding:1px 6px;">' + esc(c.statusFrom) + ' → ' + esc(c.statusTo) + '</span>'
@@ -1443,6 +1890,17 @@ export function renderStudioHtml(spec) {
             '<div class="col" style="gap:3px;min-width:0;flex:1;">' +
               '<div class="row-between" style="gap:6px;"><span class="xs semibold">' + esc(c.label) + '</span>' + statusPill + '</div>' +
               propLines +
+              renderInternalDiffBtn(c.id) +
+            '</div>' +
+          '</div>';
+        }).join("") + Object.entries(cmp.internalDiffs || {}).filter(([nid]) => !seenModifiedIds.has(nid)).map(([nid, idiff]) => {
+          const tot = idiff.summary ? idiff.summary.totalChanges : 0;
+          return '<div class="diff-row" data-diff-node="' + esc(nid) + '">' +
+            '<span class="diff-gutter diff-gutter-mod">⊞</span>' +
+            '<div class="col" style="gap:3px;min-width:0;flex:1;">' +
+              '<span class="xs semibold">' + esc(resolveLabel(nid)) + '</span>' +
+              '<div class="xs muted">L3 internals: +' + idiff.summary.addedNodes + ' / −' + idiff.summary.removedNodes + ' / Δ' + idiff.summary.changedNodes + '</div>' +
+              renderInternalDiffBtn(nid) +
             '</div>' +
           '</div>';
         }).join("");
@@ -1476,7 +1934,7 @@ export function renderStudioHtml(spec) {
             '</div>'
           ).join("");
 
-        const rationaleHtml = (diff.decisionRationale || []).length
+        const rationaleHtml = !cmp.isInternalCompare && (diff.decisionRationale || []).length
           ? '<div class="card col"><div class="semibold">' + T.rationaleTitle + '</div>' +
             diff.decisionRationale.map((r) =>
               '<div class="subcard col" style="gap:6px;">' +
@@ -1489,10 +1947,10 @@ export function renderStudioHtml(spec) {
             ).join("") + '</div>'
           : '';
 
-        return topBar + canvasHtml +
+        return topBar + compareBreadcrumbHtml + canvasHtml +
           '<div class="card col" style="gap:10px;">' +
             '<div class="row-between">' +
-              '<div class="row" style="gap:8px;"><span class="bold">' + T.diffTitle + '</span><span class="xs mono muted">' + esc(diff.fromEnv.key) + ' → ' + esc(diff.toEnv.key) + '</span></div>' +
+              '<div class="row" style="gap:8px;"><span class="bold">' + T.diffTitle + (cmp.isInternalCompare ? ' (' + esc(cmp.level) + ')' : '') + '</span><span class="xs mono muted">' + esc(cmp.fromSlug) + ' → ' + esc(cmp.toSlug) + '</span></div>' +
               '<div class="row xs mono" style="gap:10px;">' +
                 '<span style="color:var(--diff-add);">+' + diff.summary.addedNodes + (LOCALE === "es" ? ' nuevos</span>' : ' added</span>') +
                 '<span style="color:var(--diff-del);">−' + diff.summary.removedNodes + (LOCALE === "es" ? ' eliminados</span>' : ' removed</span>') +
@@ -1513,17 +1971,53 @@ export function renderStudioHtml(spec) {
           '</div>' + rationaleHtml;
       }
 
-      // Single Environment View
-      const stripAccent = (env.bannerTone === "critical" || env.bannerTone === "error") ? "var(--error)" : env.bannerTone === "ok" ? "var(--success)" : "var(--warning)";
-      const statusStrip = env.bannerText
-        ? '<div class="status-strip" style="--strip-accent:' + stripAccent + ';"><span class="dot" style="background:' + stripAccent + ';"></span><div><strong>' + esc(env.name) + '</strong> — ' + esc(env.bannerText) + '</div></div>'
+      // Single Environment / Drilled-In Child View
+      const breadcrumbHtml = isDrilledIn && internalsInfo && internalsInfo.found
+        ? '<div class="breadcrumb-bar">' +
+            '<div class="row" style="gap:6px;min-width:0;">' +
+              '<button class="btn btn-sm" data-action="drill-up" title="' + T.back + ' (Esc)">← ' + T.back + '</button>' +
+              (internalsInfo.breadcrumbs || []).map((b, idx, arr) => {
+                const isLast = idx === arr.length - 1;
+                const sep = idx > 0 ? '<span class="xs muted">/</span>' : '';
+                if (isLast) {
+                  return sep + '<span class="xs semibold">' + esc(b.label) + '</span><span class="badge badge-neutral mono" style="font-size:10px;padding:1px 6px;">' + esc(b.level || "L3") + '</span>';
+                }
+                return sep + '<button class="crumb-btn" data-action="drill-crumb" data-kind="' + esc(b.kind) + '" data-view="' + esc(b.viewId) + '">' + esc(b.label) + '</button>';
+              }).join("") +
+            '</div>' +
+            '<span class="xs muted mono">Esc</span>' +
+          '</div>'
         : '';
 
+      const stripAccent = (activeView.bannerTone === "critical" || activeView.bannerTone === "error") ? "var(--error)" : activeView.bannerTone === "ok" ? "var(--success)" : "var(--warning)";
+      const statusStrip = activeView.bannerText
+        ? '<div class="status-strip" style="--strip-accent:' + stripAccent + ';"><span class="dot" style="background:' + stripAccent + ';"></span><div><strong>' + esc(activeView.title || activeView.name || currentViewKey) + '</strong> — ' + esc(activeView.bannerText) + '</div></div>'
+        : '';
+
+      const walkthroughByKey = new Map(walkthroughList.map((w) => [w.key, w]));
       const flowBar = '<div class="row-between">' +
-        '<div class="row" style="gap:6px;"><span class="xs muted">' + T.flowLabel + ':</span>' +
-          '<div class="toolbar-group">' +
-            flowKeys.map((fk) => '<button class="btn btn-sm' + (state.flow === fk ? " active" : "") + '" data-action="set-flow" data-val="' + esc(fk) + '">' + esc((SPEC.flowLabels && SPEC.flowLabels[fk]) || fk) + '</button>').join("") +
+        '<div class="row" style="gap:8px;">' +
+          '<div class="row" style="gap:5px;"><span class="xs muted">' + T.flowLabel + ':</span>' +
+            '<div class="toolbar-group">' +
+              baseFlowKeys.map((fk) => {
+                const wtMeta = walkthroughByKey.get(fk);
+                const lbl = (SPEC.flowLabels && SPEC.flowLabels[fk]) || fk;
+                return '<button class="btn btn-sm' + (state.flow === fk ? " active" : "") + '" data-action="set-flow" data-val="' + esc(fk) + '">' + esc(lbl) + (wtMeta ? ' <span class="mono muted" style="font-size:10px;">' + wtMeta.stepCount + '</span>' : '') + '</button>';
+              }).join("") +
+            '</div>' +
           '</div>' +
+          (extraWalkthroughs.length
+            ? '<div class="row" style="gap:5px;"><span class="xs muted">' + T.walkthroughLabel + ':</span>' +
+                '<div class="toolbar-group">' +
+                  extraWalkthroughs.map((w) =>
+                    '<button class="btn btn-sm' + (state.flow === w.key ? " active" : "") + '" data-action="set-flow" data-val="' + esc(w.key) + '" title="' + esc(w.title) + '">' +
+                      esc(shortFlowStepLabel(w.key, SPEC.flowSteps && SPEC.flowSteps[w.key])) +
+                      ' <span class="mono muted" style="font-size:10px;">' + w.stepCount + '</span>' +
+                    '</button>'
+                  ).join("") +
+                '</div>' +
+              '</div>'
+            : '') +
         '</div>' +
         '<div class="row xs muted" style="gap:10px;">' +
           '<button class="btn btn-sm" data-action="toggle-labels">' + T.labelsLabel + ': ' + (state.labelMode === "all" ? T.labelsAll : T.labelsCompact) + '</button>' +
@@ -1533,10 +2027,55 @@ export function renderStudioHtml(spec) {
         '</div>' +
       '</div>';
 
+      let playbackBar = "";
+      if (activeWalkthrough.found && activeWalkthrough.steps.length > 0) {
+        const totalSteps = activeWalkthrough.steps.length;
+        const stepDots = activeWalkthrough.steps.map((s) =>
+          '<button class="step-dot' + (state.activeFlowStep === s.step ? ' active' : '') + '" data-action="set-flow-step" data-val="' + s.step + '" title="Step ' + s.step + ' (' + esc(s.viewLevel) + '): ' + esc(s.label) + '">' + s.step + '</button>'
+        ).join("");
+        const jumpBtn = activeStepObj && activeStepObj.viewId !== currentViewKey
+          ? '<button class="btn btn-sm btn-primary" data-action="jump-flow-step">' + esc(T.jumpToView(activeStepObj.viewLevel || "L3")) + '</button>'
+          : "";
+        const detailHtml = activeStepObj
+          ? '<div class="row" style="gap:7px;min-width:0;flex:1;">' +
+              '<span class="badge badge-neutral mono" style="font-size:10px;padding:1px 6px;">' + esc(activeStepObj.viewLevel || "L2") + '</span>' +
+              '<span class="xs"><strong style="color:var(--foreground);">' + esc(activeStepObj.fromLabel) + ' → ' + esc(activeStepObj.toLabel) + '</strong>' +
+              (activeStepObj.label ? ' · <span class="semibold">' + esc(activeStepObj.label) + '</span>' : '') +
+              (activeStepObj.note ? ' <span class="muted">— ' + esc(activeStepObj.note) + '</span>' : '') + '</span>' +
+            '</div>'
+          : '<div class="row" style="gap:8px;min-width:0;flex:1;">' +
+              '<span class="xs semibold">' + esc(activeWalkthrough.title) + '</span>' +
+              '<div class="row" style="gap:4px;">' + stepDots + '</div>' +
+            '</div>';
+        playbackBar = '<div class="flow-playback-bar">' +
+          '<div class="row" style="gap:6px;">' +
+            '<button class="btn btn-sm' + (state.activeFlowStep === 0 ? ' active' : '') + '" data-action="set-flow-step" data-val="0">' + T.allSteps + '</button>' +
+            '<div class="toolbar-group">' +
+              '<button class="btn btn-sm btn-icon" data-action="step-flow-prev" title="Previous step (←)">◀</button>' +
+              '<span class="xs mono semibold" style="padding:0 7px;">' + (state.activeFlowStep > 0 ? esc(T.stepOf(state.activeFlowStep, totalSteps)) : (totalSteps + (LOCALE === "es" ? " pasos" : " steps"))) + '</span>' +
+              '<button class="btn btn-sm btn-icon" data-action="step-flow-next" title="Next step (→)">▶</button>' +
+            '</div>' +
+          '</div>' +
+          detailHtml +
+          jumpBtn +
+        '</div>';
+      }
+
+      const nodeChildCount = node && node.childViewId && SPEC.views && SPEC.views[node.childViewId]
+        ? (SPEC.views[node.childViewId].nodes || []).filter((x) => !x.external).length
+        : 0;
+      const drillBtnHtml = node && node.childViewId && SPEC.views && SPEC.views[node.childViewId]
+        ? '<button class="btn btn-primary" style="justify-content:center;width:100%;" data-action="drill-into" data-val="' + esc(node.childViewId) + '">' + esc(T.openInternals(nodeChildCount)) + '</button>'
+        : '';
+
       const inspectorHtml = node
         ? '<aside class="card col" style="gap:10px;">' +
             '<div class="row-between"><div><div class="bold" style="font-size:15px;">' + esc(node.label) + '</div><div class="xs muted">' + esc(node.sub || "") + '</div></div>' +
-              '<span class="badge badge-' + esc(node.status) + '">' + esc(node.status.toUpperCase()) + '</span></div>' +
+              '<div class="row" style="gap:5px;">' +
+                (node.external ? '<span class="badge badge-neutral mono">EXT</span>' : '') +
+                '<span class="badge badge-' + esc(node.status) + '">' + esc(node.status.toUpperCase()) + '</span>' +
+              '</div></div>' +
+            drillBtnHtml +
             '<div class="subcard col" style="gap:6px;">' +
               '<div class="xs"><span class="muted">' + T.inspectorRole + ':</span> ' + esc(node.role) + '</div>' +
               '<div class="xs"><span class="muted">' + T.inspectorTech + ':</span> ' + esc(node.tech) + '</div>' +
@@ -1554,14 +2093,30 @@ export function renderStudioHtml(spec) {
           '</aside>'
         : '<aside class="card xs muted">' + T.inspectorHint + '</aside>';
 
+      const hasDrillables = (activeView.nodes || []).some((n) => n.childViewId && SPEC.views && SPEC.views[n.childViewId]);
+      const footerLeft = activeWalkthrough.found
+        ? activeWalkthrough.description
+        : ((SPEC.flowDescriptions && SPEC.flowDescriptions[state.flow]) || (hasDrillables ? T.doubleClickHint : T.inspectorHint));
+      const footerRight = isDrilledIn && internalsInfo && internalsInfo.found
+        ? (internalsInfo.internalNodes.length + (LOCALE === "es" ? ' internos · ' : ' internal · ') + internalsInfo.boundaryNodes.length + (LOCALE === "es" ? ' externos · ' : ' boundary · ') + internalsInfo.edges.length + (LOCALE === "es" ? ' enlaces' : ' edges'))
+        : ((activeView.nodes || []).length + (LOCALE === "es" ? ' nodos · ' : ' nodes · ') + (activeView.edges || []).length + (LOCALE === "es" ? ' enlaces' : ' edges'));
+
       return topBar +
         '<div class="grid-topo">' +
-          '<div class="card col" style="gap:10px;">' + statusStrip + flowBar +
+          '<div class="card col" style="gap:10px;">' + breadcrumbHtml + statusStrip + flowBar + playbackBar +
             '<div class="canvas-wrap"><div class="canvas-viewport">' +
-              renderTopologySvg(state.env, { flow: state.flow, selectedNode: state.selectedNode, labelMode: state.labelMode, zoom: state.zoom, uid: "main" }) +
+              renderTopologySvg(currentViewKey, {
+                flow: state.flow,
+                flowWalkthrough: activeWalkthrough,
+                activeFlowStep: state.activeFlowStep,
+                selectedNode: state.selectedNode,
+                labelMode: state.labelMode,
+                zoom: state.zoom,
+                uid: "main",
+              }) +
             '</div></div>' +
-            '<div class="row-between xs muted"><span>' + esc((SPEC.flowDescriptions && SPEC.flowDescriptions[state.flow]) || T.inspectorHint) + '</span>' +
-            '<span class="mono">' + (env.nodes || []).length + (LOCALE === "es" ? ' nodos · ' : ' nodes · ') + (env.edges || []).length + (LOCALE === "es" ? ' enlaces' : ' edges') + '</span></div>' +
+            '<div class="row-between xs muted"><span>' + esc(footerLeft) + '</span>' +
+            '<span class="mono">' + esc(footerRight) + '</span></div>' +
           '</div>' +
           inspectorHtml +
         '</div>';
@@ -1902,18 +2457,25 @@ export function renderStudioHtml(spec) {
 
     function renderMarkdownTab() {
       const fullMd = exportMarkdown(SPEC);
-      const specId = SPEC.project?.id || "project";
       const envCount = ENV_KEYS.length;
-      const resourceCount = 11 + envCount;
+      const viewKeys = Object.keys(SPEC.views || {});
+      const flowStepKeys = Object.keys(SPEC.flowSteps || {});
+      const resourceCount = 12 + envCount + viewKeys.length;
+      const sampleDrill = listDrillableNodes(SPEC)[0];
       const cliCheatsheet = [
         "# UNIX CLI (grep / jq / Select-String friendly)",
         "node infra-lens/bin/infra-lens.mjs findings --spec infra-spec.json --sev critical",
         "node infra-lens/bin/infra-lens.mjs capacity --spec infra-spec.json --maxInstances 2 --apiPool 5",
         "node infra-lens/bin/infra-lens.mjs cost --spec infra-spec.json --scenario " + ((COST_M.scenarios && COST_M.scenarios[0]?.id) || "prod"),
+        "node infra-lens/bin/infra-lens.mjs internals --spec infra-spec.json --env " + (sampleDrill ? sampleDrill.env : ENV_KEYS[0]) + " --node " + (sampleDrill ? sampleDrill.nodeId : "api"),
+        "node infra-lens/bin/infra-lens.mjs flow --spec infra-spec.json --flow " + (flowStepKeys[0] || "web"),
         "node infra-lens/bin/infra-lens.mjs diff --spec infra-spec.json --from " + ENV_KEYS[0] + " --to " + ENV_KEYS[ENV_KEYS.length - 1],
+        (viewKeys.length >= 2
+          ? "node infra-lens/bin/infra-lens.mjs diff --spec infra-spec.json --fromView " + viewKeys[0] + " --toView " + viewKeys[1]
+          : null),
         "node infra-lens/bin/infra-lens.mjs tickets --spec infra-spec.json --format jira-csv --out tickets.csv",
         "",
-        "# Local stdio MCP Server (13 tools, " + resourceCount + " resources, 2 prompts)",
+        "# Local stdio MCP Server (15 tools, " + resourceCount + " resources, 2 prompts)",
         "node infra-lens/bin/infra-lens.mjs mcp --spec infra-spec.json",
         "",
         "# Mount as UNIX VFS via openai/mcpfs (Linux/macOS FUSE)",
@@ -1921,7 +2483,7 @@ export function renderStudioHtml(spec) {
         "",
         "# Cross-platform fallback (Windows / macOS / Linux — no FUSE needed)",
         "node infra-lens/bin/infra-lens.mjs materialize --spec infra-spec.json --out .mcpfs",
-      ].join("\n");
+      ].filter((x) => x !== null).join("\n");
 
       return '<div class="card col">' +
         '<div class="row-between">' +
@@ -2001,10 +2563,40 @@ export function renderStudioHtml(spec) {
         });
       };
 
+      document.querySelectorAll(".node-drill-pill").forEach((el) => {
+        el.addEventListener("click", (e) => {
+          e.stopPropagation();
+          drillIntoView(el.dataset.drillView);
+        });
+      });
+
+      document.querySelectorAll(".node-compare-drill-pill").forEach((el) => {
+        el.addEventListener("click", (e) => {
+          e.stopPropagation();
+          state.compareViewA = el.dataset.compareFromView || null;
+          state.compareViewB = el.dataset.compareToView || null;
+          state.compareNodeId = el.dataset.compareNode || null;
+          state.zoom = 1;
+          render();
+        });
+      });
+
       document.querySelectorAll(".node-group").forEach((el) => {
         el.addEventListener("click", () => {
           if (!state.compareMode) {
             state.selectedNode = el.dataset.node;
+            render();
+          }
+        });
+        el.addEventListener("dblclick", (e) => {
+          e.stopPropagation();
+          if (!state.compareMode && el.dataset.childView) {
+            drillIntoView(el.dataset.childView);
+          } else if (state.compareMode && (el.dataset.compareFromView || el.dataset.compareToView)) {
+            state.compareViewA = el.dataset.compareFromView || null;
+            state.compareViewB = el.dataset.compareToView || null;
+            state.compareNodeId = el.dataset.node || null;
+            state.zoom = 1;
             render();
           }
         });
@@ -2028,20 +2620,59 @@ export function renderStudioHtml(spec) {
       });
 
       document.querySelectorAll("[data-action]").forEach((el) => {
-        el.addEventListener("click", () => {
+        el.addEventListener("click", (e) => {
           const act = el.dataset.action;
           const val = el.dataset.val;
           if (act === "set-env") {
             state.env = val;
+            state.activeViewId = null;
             state.selectedNode = SPEC.environments[val]?.nodes?.[0]?.id || null;
+            render();
+          } else if (act === "drill-into") {
+            drillIntoView(val);
+          } else if (act === "drill-up") {
+            drillUpOneLevel();
+          } else if (act === "drill-crumb") {
+            const kind = el.dataset.kind;
+            const vId = el.dataset.view;
+            if (kind === "environment" && SPEC.environments[vId]) {
+              state.env = vId;
+              state.activeViewId = null;
+              state.selectedNode = SPEC.environments[vId]?.nodes?.[0]?.id || null;
+              state.zoom = 1;
+              render();
+            } else if (SPEC.views && SPEC.views[vId]) {
+              drillIntoView(vId);
+            }
+          } else if (act === "compare-drill") {
+            state.compareViewA = el.dataset.fromView || null;
+            state.compareViewB = el.dataset.toView || null;
+            state.compareNodeId = el.dataset.node || null;
+            state.zoom = 1;
+            render();
+          } else if (act === "compare-drill-up") {
+            state.compareViewA = null;
+            state.compareViewB = null;
+            state.compareNodeId = null;
+            state.zoom = 1;
             render();
           } else if (act === "set-compare") {
             state.compareMode = val === "true";
+            if (!state.compareMode) {
+              state.compareViewA = null;
+              state.compareViewB = null;
+              state.compareNodeId = null;
+            }
             render();
           } else if (act === "swap-compare") {
             const tmp = state.compareA;
             state.compareA = state.compareB;
             state.compareB = tmp;
+            if (state.compareViewA || state.compareViewB) {
+              const tmpV = state.compareViewA;
+              state.compareViewA = state.compareViewB;
+              state.compareViewB = tmpV;
+            }
             render();
           } else if (act === "toggle-focus-delta") {
             state.compareFocusDelta = !state.compareFocusDelta;
@@ -2054,7 +2685,41 @@ export function renderStudioHtml(spec) {
             render();
           } else if (act === "set-flow") {
             state.flow = val;
+            state.activeFlowStep = 0;
+            if (val !== "all" && SPEC.flowSteps && SPEC.flowSteps[val]) {
+              const wt = getFlowWalkthrough(SPEC, val);
+              const curKey = state.activeViewId || state.env;
+              if (wt.found && wt.steps.length && !wt.steps.some((s) => s.viewId === curKey)) {
+                const s0 = wt.steps[0];
+                if (s0.isChildView && SPEC.views && SPEC.views[s0.viewId]) {
+                  state.activeViewId = s0.viewId;
+                  if (s0.parentEnv && SPEC.environments[s0.parentEnv]) state.env = s0.parentEnv;
+                } else if (SPEC.environments[s0.viewId]) {
+                  state.env = s0.viewId;
+                  state.activeViewId = null;
+                }
+              }
+            }
             render();
+          } else if (act === "set-flow-step") {
+            if (e && e.stopPropagation) e.stopPropagation();
+            navigateToFlowStep(Number(val || 0));
+          } else if (act === "step-flow-prev") {
+            const wt = getFlowWalkthrough(SPEC, state.flow);
+            if (wt.found && wt.steps.length) {
+              const idx = wt.steps.findIndex((s) => s.step === state.activeFlowStep);
+              const nextStep = idx <= 0 ? wt.steps[wt.steps.length - 1].step : wt.steps[idx - 1].step;
+              navigateToFlowStep(nextStep);
+            }
+          } else if (act === "step-flow-next") {
+            const wt = getFlowWalkthrough(SPEC, state.flow);
+            if (wt.found && wt.steps.length) {
+              const idx = wt.steps.findIndex((s) => s.step === state.activeFlowStep);
+              const nextStep = idx === -1 || idx >= wt.steps.length - 1 ? wt.steps[0].step : wt.steps[idx + 1].step;
+              navigateToFlowStep(nextStep);
+            }
+          } else if (act === "jump-flow-step") {
+            if (state.activeFlowStep > 0) navigateToFlowStep(state.activeFlowStep);
           } else if (act === "toggle-labels") {
             state.labelMode = state.labelMode === "all" ? "compact" : "all";
             render();
@@ -2064,15 +2729,19 @@ export function renderStudioHtml(spec) {
             else state.zoom = 1;
             render();
           } else if (act === "export-env") {
-            const payload = exportSingleEnvironment(SPEC, state.env);
-            downloadFile((SPEC.project?.id || "infra") + "-env-" + state.env + ".json", JSON.stringify(payload, null, 2), "application/json");
+            const payload = state.activeViewId && SPEC.views && SPEC.views[state.activeViewId]
+              ? getNodeInternals(SPEC, state.env, null, state.activeViewId)
+              : exportSingleEnvironment(SPEC, state.env);
+            const slug = state.activeViewId ? ("view-" + state.activeViewId) : ("env-" + state.env);
+            downloadFile((SPEC.project?.id || "infra") + "-" + slug + ".json", JSON.stringify(payload, null, 2), "application/json");
           } else if (act === "export-diff") {
-            const payload = diffEnvironments(SPEC, state.compareA, state.compareB);
-            downloadFile((SPEC.project?.id || "infra") + "-diff-" + state.compareA + "-to-" + state.compareB + ".json", JSON.stringify(payload, null, 2), "application/json");
+            const cmp = buildComparePayload();
+            const prefix = cmp.isInternalCompare ? "view-diff-" : "diff-";
+            downloadFile((SPEC.project?.id || "infra") + "-" + prefix + cmp.fromSlug + "-to-" + cmp.toSlug + ".json", JSON.stringify(cmp.diff, null, 2), "application/json");
           } else if (act === "copy-adr-prompt") {
-            const diff = diffEnvironments(SPEC, state.compareA, state.compareB);
+            const cmp = buildComparePayload();
             const fence = String.fromCharCode(96).repeat(3);
-            const prompt = diff.suggestedAgentPrompt + "\n\n" + fence + "json\n" + JSON.stringify(diff, null, 2) + "\n" + fence;
+            const prompt = cmp.suggestedAgentPrompt + "\n\n" + fence + "json\n" + JSON.stringify(cmp.diff, null, 2) + "\n" + fence;
             copyText(prompt, T.copied);
           } else if (act === "cap-tier") {
             state.cap.tier = val;
@@ -2190,6 +2859,20 @@ export function renderStudioHtml(spec) {
             state.compareLayout = "flip";
             state.compareFlipSide = state.compareFlipSide === "A" ? "B" : "A";
             render();
+          } else if (e.key === "Escape" || e.key === "Backspace") {
+            if (state.tab === "topology" && drillUpOneLevel()) {
+              e.preventDefault();
+            }
+          } else if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && state.tab === "topology" && !state.compareMode && state.flow !== "all" && SPEC.flowSteps && SPEC.flowSteps[state.flow]) {
+            const wt = getFlowWalkthrough(SPEC, state.flow);
+            if (wt.found && wt.steps.length) {
+              e.preventDefault();
+              const idx = wt.steps.findIndex((s) => s.step === state.activeFlowStep);
+              const nextStep = e.key === "ArrowRight"
+                ? (idx === -1 || idx >= wt.steps.length - 1 ? wt.steps[0].step : wt.steps[idx + 1].step)
+                : (idx <= 0 ? wt.steps[wt.steps.length - 1].step : wt.steps[idx - 1].step);
+              navigateToFlowStep(nextStep);
+            }
           } else if (e.key === "/") {
             e.preventDefault();
             state.tab = "iam";
@@ -2219,8 +2902,8 @@ export function renderStudioHtml(spec) {
       });
 
       const bindSelect = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener("change", (e) => fn(e.target.value)); };
-      bindSelect("sel-comp-a", (v) => { state.compareA = v; render(); });
-      bindSelect("sel-comp-b", (v) => { state.compareB = v; render(); });
+      bindSelect("sel-comp-a", (v) => { state.compareA = v; state.compareViewA = null; state.compareViewB = null; state.compareNodeId = null; render(); });
+      bindSelect("sel-comp-b", (v) => { state.compareB = v; state.compareViewA = null; state.compareViewB = null; state.compareNodeId = null; render(); });
       bindSelect("sev-filter", (v) => { state.sevFilter = v; render(); });
       bindSelect("repo-filter", (v) => { state.repoFilter = v; render(); });
       const searchEl = document.getElementById("finding-search");

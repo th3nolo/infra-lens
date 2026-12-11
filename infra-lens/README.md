@@ -1,10 +1,10 @@
-# `infra-lens` (v2.0)
+# `infra-lens` (v2.1)
 
 Project-agnostic, cloud-agnostic, zero-dependency infrastructure exploration & audit toolkit built with the **Single-Core / MCP + UNIX-CLI-First** pattern:
 - **Build once** in [`src/core.mjs`](src/core.mjs) + [`src/engine.mjs`](src/engine.mjs) with polymorphic capacity/cost models and unrestricted dynamic MCP tool schemas.
 - **Consume like a normal console tool** (`--tsv`, `--ndjson`, `--json`, camelCase MCP flags, `--input-json`, or `--stdin`) piped into `grep`, `ripgrep`, `jq`, or PowerShell `Select-String`.
 - **Run as a local stdio MCP server** (`infra-lens mcp`) for Antigravity, Claude Code, Codex, Cursor, or [`github.com/openai/mcpfs`](https://github.com/openai/mcpfs).
-- **Generate a 100% offline standalone visual Infra Studio HTML** (`infra-lens build-ui` — zero external CDN scripts, embedded `:root` dark theme, English & Spanish i18n, SVG zoom/pan, Compare A ⇄ B, ADR Diff & Jira/Linear CSV export) + complete Markdown report (`infra-lens export-md`).
+- **Generate a 100% offline standalone visual Infra Studio HTML** (`infra-lens build-ui` — zero external CDN scripts, Obsidian/Zinc dark & Architectural Paper light cores, English & Spanish i18n, C4 L2→L3 drill-down with dashed `EXT` boundary context, numbered step-by-step flow playback, SVG zoom/pan, recursive Compare A ⇄ B internal diff, ADR Diff & Jira/Linear CSV export) + complete Markdown report (`infra-lens export-md`).
 
 ---
 
@@ -37,8 +37,13 @@ node bin/infra-lens.mjs search gdpr --spec examples/acme-saas.json --tsv
 node bin/infra-lens.mjs capacity --spec examples/acme-saas.json --maxInstances 2 --apiPool 5 --workerPool 5 --jobPool 2 --tier standard
 node bin/infra-lens.mjs cost --spec examples/acme-saas.json --scenario pilot
 
-# Environment diff (agent-ready ADR update payload) & Jira/Linear CSV ticket export
+# C4 Level 3 service internals & numbered flow walkthroughs
+node bin/infra-lens.mjs internals --spec examples/acme-saas.json --env recommended --node api
+node bin/infra-lens.mjs flow --spec examples/acme-saas.json --flow web
+
+# Environment or L3 internal diff (agent-ready ADR update payload) & Jira/Linear CSV ticket export
 node bin/infra-lens.mjs diff --spec examples/acme-saas.json --fromEnv staging --toEnv recommended --out diff.json
+node bin/infra-lens.mjs diff --spec examples/acme-saas.json --fromView staging-api --toView recommended-api
 node bin/infra-lens.mjs tickets --spec examples/acme-saas.json --format jira-csv --out tickets.csv
 
 # Inspect IAM, Multi-Cloud, Compliance, Scaling, or Self-Hosted Playbook
@@ -48,7 +53,7 @@ node bin/infra-lens.mjs compliance --spec examples/acme-saas.json --area dsar
 
 ## Run with `openai/mcpfs` (Linux/macOS FUSE) or Cross-Platform `materialize`
 
-`infra-lens mcp` implements MCP `tools/list` (**13 tools**), `tools/call`, `resources/list`, `resources/read` (**11 base resources + 1 per environment**), and `prompts/list` / `prompts/get` over stdio JSON-RPC 2.0:
+`infra-lens mcp` implements MCP `tools/list` (**15 tools**), `tools/call`, `resources/list`, `resources/read` (**12 base resources + 1 per environment + 1 per L3 view**), and `prompts/list` / `prompts/get` over stdio JSON-RPC 2.0:
 
 ```bash
 # Mount live MCP resources/ + executable tools/ via openai/mcpfs (FUSE)
@@ -83,4 +88,4 @@ Select-String -Path .mcpfs/resources/* -Pattern "KMS|GDPR|WAF"
 }
 ```
 
-All **13 exposed MCP tools**: `infra_nodes`, `infra_findings`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff`, `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`.
+All **15 exposed MCP tools**: `infra_nodes`, `infra_findings`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff`, `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `get_service_internals`, `get_flow_walkthrough`.

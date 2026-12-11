@@ -19,6 +19,10 @@ export const CORE_I18N = {
     iamCols: ["Service Account", "Workload", "IAM Roles", "Secrets", "Must Not Have"],
     complianceTitle: "Data Protection, Privacy & Contractual Safeguards",
     selfHostedTitle: "Self-Hosted & Graduation Playbook",
+    internalsTitle: "Service Internals (C4 Level 3)",
+    internalsCols: ["Component", "Kind", "Status", "Tech / Role", "Evidence"],
+    flowsTitle: "Numbered Flow Walkthroughs",
+    flowsCols: ["Step", "View", "Level", "Route", "Label", "Note"],
     capacityOverflow: (limit, excess, unit) => `OVERFLOW: exceeds capacity limit (${limit} ${unit}) by ${excess}. Rolling deploys or peak bursts will fail.`,
     capacityTight: (rem, unit) => `TIGHT: only ${rem} ${unit} of headroom remaining below hard ceiling.`,
     capacitySafe: (rem, unit) => `SAFE: ${rem} ${unit} of headroom available under peak conditions.`,
@@ -59,6 +63,10 @@ export const CORE_I18N = {
     iamCols: ["Service Account", "Carga", "Roles IAM", "Secretos", "Prohibido"],
     complianceTitle: "Protección Contractual y GDPR",
     selfHostedTitle: "Playbook Self-Hosted y Graduación a Cloud",
+    internalsTitle: "Service Internals (C4 Level 3)",
+    internalsCols: ["Componente", "Tipo", "Estado", "Tecnología / Rol", "Evidencia"],
+    flowsTitle: "Flujos Paso a Paso",
+    flowsCols: ["Paso", "Vista", "Nivel", "Ruta", "Etiqueta", "Nota"],
     capacityOverflow: (limit, excess, unit) => `DESBORDAMIENTO: supera el límite (${limit} ${unit}) por ${excess}. Los deploys o picos rechazarán tráfico.`,
     capacityTight: (rem, unit) => `AJUSTADO: solo quedan ${rem} ${unit} de margen libre antes del límite.`,
     capacitySafe: (rem, unit) => `SEGURO: ${rem} ${unit} de margen libre durante picos de carga o rolling deploy.`,
@@ -866,18 +874,355 @@ function csvCell(v) {
   return /[",]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-export function diffEnvironments(spec, fromKey, toKey) {
-  const envs = spec.environments || {};
-  const keys = Object.keys(envs);
-  const aKey = fromKey || keys[0];
-  const bKey = toKey || keys[keys.length - 1];
-  const envA = envs[aKey];
-  const envB = envs[bKey];
-  if (!envA) throw new Error(`Unknown source environment "${aKey}". Available: ${keys.join(", ")}`);
-  if (!envB) throw new Error(`Unknown target environment "${bKey}". Available: ${keys.join(", ")}`);
+/**
+ * Resolves either a top-level environment (`spec.environments[viewKey]`)
+ * or a C4 child view (`spec.views[viewKey]`). Returns null if not found.
+ */
+export function getView(spec, viewKey) {
+  if (!spec || !viewKey) return null;
+  const env = spec.environments?.[viewKey];
+  if (env) {
+    return {
+      ...env,
+      id: viewKey,
+      kind: "environment",
+      level: env.level || "L2",
+      title: env.title || env.name || viewKey,
+      name: env.name || env.title || viewKey,
+    };
+  }
+  const view = spec.views?.[viewKey];
+  if (view) {
+    return {
+      ...view,
+      id: view.id || viewKey,
+      kind: "view",
+      level: view.level || "L3",
+      title: view.title || view.name || viewKey,
+      name: view.name || view.title || viewKey,
+    };
+  }
+  return null;
+}
 
-  const mapA = new Map((envA.nodes || []).map((n) => [n.id, n]));
-  const mapB = new Map((envB.nodes || []).map((n) => [n.id, n]));
+function summarizeChildViewCounts(spec, childViewId) {
+  const childView = spec?.views?.[childViewId];
+  if (!childView) {
+    return { internalNodeCount: 0, boundaryNodeCount: 0, totalNodeCount: 0, internalEdgeCount: 0, level: "L3" };
+  }
+  const nodes = childView.nodes || [];
+  const edges = childView.edges || [];
+  const boundaryNodeCount = nodes.filter((n) => Boolean(n.external)).length;
+  return {
+    internalNodeCount: nodes.length - boundaryNodeCount,
+    boundaryNodeCount,
+    totalNodeCount: nodes.length,
+    internalEdgeCount: edges.length,
+    level: childView.level || "L3",
+  };
+}
+
+/**
+ * Lists all nodes with a `childViewId` (recursively across arbitrary nesting depth).
+ * Pass `envKey` to scope to a single environment (or view), or omit to scan all environments.
+ */
+export function listDrillableNodes(spec, envKey) {
+  if (!spec) return [];
+  const results = [];
+  const visitedViews = new Set();
+
+  const walkView = (rootEnv, currentViewId, nodes, depth) => {
+    for (const n of nodes || []) {
+      if (!n.childViewId) continue;
+      const childView = spec.views?.[n.childViewId];
+      if (!childView) continue;
+      const counts = summarizeChildViewCounts(spec, n.childViewId);
+      results.push({
+        env: rootEnv,
+        parentViewId: currentViewId,
+        nodeId: n.id,
+        label: n.label || n.id,
+        childViewId: n.childViewId,
+        internalNodeCount: counts.internalNodeCount,
+        boundaryNodeCount: counts.boundaryNodeCount,
+        totalNodeCount: counts.totalNodeCount,
+        internalEdgeCount: counts.internalEdgeCount,
+        level: childView.level || (depth === 1 ? "L3" : `L${depth + 2}`),
+        depth,
+      });
+      if (!visitedViews.has(n.childViewId)) {
+        visitedViews.add(n.childViewId);
+        walkView(rootEnv, n.childViewId, childView.nodes || [], depth + 1);
+      }
+    }
+  };
+
+  if (envKey) {
+    const startView = getView(spec, envKey);
+    if (!startView) return [];
+    const rootEnv = startView.kind === "view" ? (startView.parentEnv || envKey) : envKey;
+    visitedViews.add(envKey);
+    walkView(rootEnv, envKey, startView.nodes || [], 1);
+    return results;
+  }
+
+  for (const [ek, env] of Object.entries(spec.environments || {})) {
+    walkView(ek, ek, env.nodes || [], 1);
+  }
+  return results;
+}
+
+function buildBreadcrumbs(spec, targetViewId, fallbackEnvKey) {
+  const views = spec?.views || {};
+  const envs = spec?.environments || {};
+  const parentLinkByChild = new Map();
+
+  for (const [ek, env] of Object.entries(envs)) {
+    for (const n of env.nodes || []) {
+      if (n.childViewId && !parentLinkByChild.has(n.childViewId)) {
+        parentLinkByChild.set(n.childViewId, { parentViewId: ek, parentKind: "environment", node: n });
+      }
+    }
+  }
+  for (const [vk, v] of Object.entries(views)) {
+    for (const n of v.nodes || []) {
+      if (n.childViewId && !parentLinkByChild.has(n.childViewId)) {
+        parentLinkByChild.set(n.childViewId, { parentViewId: vk, parentKind: "view", node: n });
+      }
+    }
+  }
+
+  const chain = [];
+  const seen = new Set();
+  let curId = targetViewId;
+
+  while (curId && !seen.has(curId)) {
+    seen.add(curId);
+    const v = views[curId];
+    if (!v) break;
+    const link = parentLinkByChild.get(curId);
+    chain.unshift({
+      kind: "view",
+      viewId: curId,
+      nodeId: link?.node?.id || v.parentNodeId || null,
+      label: link?.node?.label || v.title || curId,
+      title: v.title || v.name || curId,
+      level: v.level || "L3",
+    });
+
+    if (link) {
+      if (link.parentKind === "environment") {
+        const envObj = envs[link.parentViewId];
+        chain.unshift({
+          kind: "environment",
+          viewId: link.parentViewId,
+          nodeId: null,
+          label: envObj?.shortName || envObj?.name || link.parentViewId,
+          title: envObj?.name || link.parentViewId,
+          level: envObj?.level || "L2",
+        });
+        break;
+      }
+      curId = link.parentViewId;
+    } else {
+      const envKey = v.parentEnv || fallbackEnvKey;
+      if (envKey && envs[envKey]) {
+        const envObj = envs[envKey];
+        chain.unshift({
+          kind: "environment",
+          viewId: envKey,
+          nodeId: null,
+          label: envObj.shortName || envObj.name || envKey,
+          title: envObj.name || envKey,
+          level: envObj.level || "L2",
+        });
+      }
+      break;
+    }
+  }
+  return chain;
+}
+
+/**
+ * Resolves the C4 Level 3+ internal architecture of a drillable service node (or explicit child viewId).
+ */
+export function getNodeInternals(spec, envKey, nodeId, viewId) {
+  const envs = spec?.environments || {};
+  const views = spec?.views || {};
+  let resolvedEnvKey = envKey || spec?.defaultEnv || Object.keys(envs)[0] || null;
+  let targetViewId = viewId || null;
+  let parentNode = null;
+
+  if (targetViewId && views[targetViewId]) {
+    const v = views[targetViewId];
+    if (!envKey && v.parentEnv) resolvedEnvKey = v.parentEnv;
+    const lookupNodeId = nodeId || v.parentNodeId;
+    if (lookupNodeId) {
+      const envNodes = envs[resolvedEnvKey]?.nodes || [];
+      parentNode = envNodes.find((n) => n.id === lookupNodeId) || null;
+      if (!parentNode) {
+        for (const otherView of Object.values(views)) {
+          const hit = (otherView.nodes || []).find((n) => n.id === lookupNodeId && n.childViewId === targetViewId);
+          if (hit) {
+            parentNode = hit;
+            break;
+          }
+        }
+      }
+    }
+  } else if (nodeId) {
+    const scopeView = getView(spec, resolvedEnvKey);
+    if (scopeView) {
+      parentNode = (scopeView.nodes || []).find((n) => n.id === nodeId) || null;
+      if (parentNode?.childViewId) {
+        targetViewId = parentNode.childViewId;
+      } else {
+        const matchedEntry = Object.entries(views).find(
+          ([, v]) => v.parentEnv === resolvedEnvKey && v.parentNodeId === nodeId,
+        );
+        if (matchedEntry) targetViewId = matchedEntry[0];
+      }
+    }
+  }
+
+  const rawView = targetViewId ? views[targetViewId] : null;
+  if (!rawView) {
+    return {
+      found: false,
+      envKey: resolvedEnvKey,
+      parentNode,
+      viewId: targetViewId,
+      view: null,
+      breadcrumbs: [],
+      internalNodes: [],
+      boundaryNodes: [],
+      edges: [],
+      linkedFindings: [],
+      nestedDrillables: [],
+    };
+  }
+
+  const view = getView(spec, targetViewId);
+  const allNodes = view.nodes || [];
+  const internalNodes = allNodes.filter((n) => !n.external);
+  const boundaryNodes = allNodes.filter((n) => Boolean(n.external));
+  const edges = view.edges || [];
+  const breadcrumbs = buildBreadcrumbs(spec, targetViewId, resolvedEnvKey);
+
+  const relevantIds = new Set(allNodes.map((n) => n.id));
+  if (parentNode?.id) relevantIds.add(parentNode.id);
+  if (view.parentNodeId) relevantIds.add(view.parentNodeId);
+
+  const linkedFindings = (spec.findings || []).filter((f) =>
+    (f.nodeIds || []).some((nid) => relevantIds.has(nid)),
+  );
+
+  const nestedDrillables = allNodes
+    .filter((n) => n.childViewId && views[n.childViewId])
+    .map((n) => {
+      const counts = summarizeChildViewCounts(spec, n.childViewId);
+      return {
+        env: resolvedEnvKey,
+        parentViewId: targetViewId,
+        nodeId: n.id,
+        label: n.label || n.id,
+        childViewId: n.childViewId,
+        internalNodeCount: counts.internalNodeCount,
+        boundaryNodeCount: counts.boundaryNodeCount,
+        totalNodeCount: counts.totalNodeCount,
+        internalEdgeCount: counts.internalEdgeCount,
+        level: counts.level,
+      };
+    });
+
+  return {
+    found: true,
+    envKey: resolvedEnvKey,
+    parentNode,
+    viewId: targetViewId,
+    view,
+    breadcrumbs,
+    internalNodes,
+    boundaryNodes,
+    edges,
+    linkedFindings,
+    nestedDrillables,
+  };
+}
+
+/**
+ * Lists all numbered flow walkthroughs defined in `spec.flowSteps`.
+ */
+export function listFlows(spec) {
+  return Object.entries(spec?.flowSteps || {}).map(([key, flow]) => ({
+    key,
+    title: flow?.title || spec?.flowLabels?.[key] || key,
+    description: flow?.description || spec?.flowDescriptions?.[key] || "",
+    stepCount: Array.isArray(flow?.steps) ? flow.steps.length : 0,
+  }));
+}
+
+/**
+ * Returns an ordered numbered flow walkthrough with resolved human labels and view metadata.
+ */
+export function getFlowWalkthrough(spec, flowKey) {
+  const flows = spec?.flowSteps || {};
+  const availableFlows = Object.keys(flows);
+  const resolvedKey = flowKey || availableFlows[0] || null;
+  const flow = resolvedKey ? flows[resolvedKey] : null;
+  if (!flow) {
+    return {
+      found: false,
+      flowKey: resolvedKey,
+      availableFlows,
+      title: "",
+      description: "",
+      stepCount: 0,
+      steps: [],
+    };
+  }
+
+  const ordered = [...(flow.steps || [])].sort((a, b) => Number(a.step ?? 0) - Number(b.step ?? 0));
+  const steps = ordered.map((s) => {
+    const view = getView(spec, s.viewId);
+    const nodes = view?.nodes || [];
+    const fromNode = nodes.find((n) => n.id === s.from);
+    const toNode = nodes.find((n) => n.id === s.to);
+    const isChildView = view?.kind === "view";
+    return {
+      step: Number(s.step),
+      viewId: s.viewId,
+      viewKind: view?.kind || "unknown",
+      viewLevel: view?.level || (isChildView ? "L3" : "L2"),
+      viewTitle: view?.title || view?.name || s.viewId,
+      isChildView,
+      parentEnv: isChildView ? (view?.parentEnv || null) : s.viewId,
+      parentNodeId: isChildView ? (view?.parentNodeId || null) : null,
+      from: s.from,
+      fromLabel: fromNode?.label || s.from,
+      fromExternal: Boolean(fromNode?.external),
+      to: s.to,
+      toLabel: toNode?.label || s.to,
+      toExternal: Boolean(toNode?.external),
+      label: s.label || "",
+      note: s.note || "",
+    };
+  });
+
+  return {
+    found: true,
+    flowKey: resolvedKey,
+    availableFlows,
+    title: flow.title || spec?.flowLabels?.[resolvedKey] || resolvedKey,
+    description: flow.description || spec?.flowDescriptions?.[resolvedKey] || "",
+    stepCount: steps.length,
+    steps,
+  };
+}
+
+function computeViewDelta(viewA, viewB) {
+  const mapA = new Map((viewA?.nodes || []).map((n) => [n.id, n]));
+  const mapB = new Map((viewB?.nodes || []).map((n) => [n.id, n]));
 
   const addedNodes = [];
   const removedNodes = [];
@@ -885,7 +1230,15 @@ export function diffEnvironments(spec, fromKey, toKey) {
 
   for (const [id, nB] of mapB) {
     if (!mapA.has(id)) {
-      addedNodes.push({ id, label: nB.label, sub: nB.sub, status: nB.status, role: nB.role, tech: nB.tech });
+      addedNodes.push({
+        id,
+        label: nB.label,
+        sub: nB.sub,
+        status: nB.status,
+        role: nB.role,
+        tech: nB.tech,
+        ...(nB.external ? { external: true } : {}),
+      });
     } else {
       const nA = mapA.get(id);
       const changes = [];
@@ -894,20 +1247,37 @@ export function diffEnvironments(spec, fromKey, toKey) {
           changes.push({ field, from: nA[field] || "", to: nB[field] || "" });
         }
       }
+      if (Boolean(nA.external) !== Boolean(nB.external)) {
+        changes.push({ field: "external", from: Boolean(nA.external), to: Boolean(nB.external) });
+      }
       if (changes.length > 0) {
-        changedNodes.push({ id, label: nB.label, statusFrom: nA.status, statusTo: nB.status, changes });
+        changedNodes.push({
+          id,
+          label: nB.label,
+          statusFrom: nA.status,
+          statusTo: nB.status,
+          ...(nB.external ? { external: true } : {}),
+          changes,
+        });
       }
     }
   }
   for (const [id, nA] of mapA) {
     if (!mapB.has(id)) {
-      removedNodes.push({ id, label: nA.label, sub: nA.sub, status: nA.status, role: nA.role });
+      removedNodes.push({
+        id,
+        label: nA.label,
+        sub: nA.sub,
+        status: nA.status,
+        role: nA.role,
+        ...(nA.external ? { external: true } : {}),
+      });
     }
   }
 
   const edgeKey = (e) => `${e.from}->${e.to}`;
-  const eMapA = new Map((envA.edges || []).map((e) => [edgeKey(e), e]));
-  const eMapB = new Map((envB.edges || []).map((e) => [edgeKey(e), e]));
+  const eMapA = new Map((viewA?.edges || []).map((e) => [edgeKey(e), e]));
+  const eMapB = new Map((viewB?.edges || []).map((e) => [edgeKey(e), e]));
   const addedEdges = [];
   const removedEdges = [];
   const changedEdges = [];
@@ -935,10 +1305,144 @@ export function diffEnvironments(spec, fromKey, toKey) {
     }
   }
 
+  const totalChanges =
+    addedNodes.length +
+    removedNodes.length +
+    changedNodes.length +
+    addedEdges.length +
+    removedEdges.length +
+    changedEdges.length;
+
+  return {
+    addedNodes,
+    removedNodes,
+    changedNodes,
+    addedEdges,
+    removedEdges,
+    changedEdges,
+    summary: {
+      addedNodes: addedNodes.length,
+      removedNodes: removedNodes.length,
+      changedNodes: changedNodes.length,
+      addedEdges: addedEdges.length,
+      removedEdges: removedEdges.length,
+      changedEdges: changedEdges.length,
+      totalChanges,
+    },
+  };
+}
+
+/**
+ * Generic structural diff between ANY two views (top-level environments OR L3/L4 child views).
+ */
+export function diffViews(spec, fromViewKey, toViewKey) {
+  const availableEnvs = Object.keys(spec?.environments || {});
+  const availableViews = Object.keys(spec?.views || {});
+  const allAvailable = [...availableEnvs, ...availableViews];
+  const aKey = fromViewKey || allAvailable[0];
+  const bKey = toViewKey || allAvailable[allAvailable.length - 1];
+  const viewA = getView(spec, aKey);
+  const viewB = getView(spec, bKey);
+  if (!viewA) throw new Error(`Unknown source view "${aKey}". Available: ${allAvailable.join(", ")}`);
+  if (!viewB) throw new Error(`Unknown target view "${bKey}". Available: ${allAvailable.join(", ")}`);
+
+  const delta = computeViewDelta(viewA, viewB);
+  const impactedNodeIds = new Set([
+    ...delta.addedNodes.map((n) => n.id),
+    ...delta.removedNodes.map((n) => n.id),
+    ...delta.changedNodes.map((n) => n.id),
+  ]);
+  if (delta.summary.totalChanges > 0) {
+    if (viewA.parentNodeId) impactedNodeIds.add(viewA.parentNodeId);
+    if (viewB.parentNodeId) impactedNodeIds.add(viewB.parentNodeId);
+  }
+  const affectedFindings = (spec.findings || []).filter((f) =>
+    (f.nodeIds || []).some((nid) => impactedNodeIds.has(nid)),
+  );
+
+  return {
+    exportKind: "infra-view-diff",
+    schemaVersion: spec.schemaVersion || spec.specVersion || "2.1.0",
+    project: spec.project,
+    fromView: {
+      key: aKey,
+      kind: viewA.kind,
+      level: viewA.level,
+      title: viewA.title,
+      parentEnv: viewA.parentEnv || null,
+      parentNodeId: viewA.parentNodeId || null,
+      bannerText: viewA.bannerText || "",
+      nodeCount: (viewA.nodes || []).length,
+    },
+    toView: {
+      key: bKey,
+      kind: viewB.kind,
+      level: viewB.level,
+      title: viewB.title,
+      parentEnv: viewB.parentEnv || null,
+      parentNodeId: viewB.parentNodeId || null,
+      bannerText: viewB.bannerText || "",
+      nodeCount: (viewB.nodes || []).length,
+    },
+    summary: {
+      ...delta.summary,
+      affectedFindings: affectedFindings.length,
+    },
+    addedNodes: delta.addedNodes,
+    removedNodes: delta.removedNodes,
+    changedNodes: delta.changedNodes,
+    addedEdges: delta.addedEdges,
+    removedEdges: delta.removedEdges,
+    changedEdges: delta.changedEdges,
+    affectedFindings,
+  };
+}
+
+export function diffEnvironments(spec, fromKey, toKey) {
+  const envs = spec.environments || {};
+  const keys = Object.keys(envs);
+  const aKey = fromKey || keys[0];
+  const bKey = toKey || keys[keys.length - 1];
+  const envA = envs[aKey];
+  const envB = envs[bKey];
+  if (!envA) throw new Error(`Unknown source environment "${aKey}". Available: ${keys.join(", ")}`);
+  if (!envB) throw new Error(`Unknown target environment "${bKey}". Available: ${keys.join(", ")}`);
+
+  const mapA = new Map((envA.nodes || []).map((n) => [n.id, n]));
+  const mapB = new Map((envB.nodes || []).map((n) => [n.id, n]));
+  const delta = computeViewDelta(envA, envB);
+  const { addedNodes, removedNodes, changedNodes, addedEdges, removedEdges, changedEdges } = delta;
+
+  const internalDiffs = {};
+  const views = spec.views || {};
+  for (const [id, nB] of mapB) {
+    if (!mapA.has(id)) continue;
+    const nA = mapA.get(id);
+    const fromViewId = nA.childViewId && views[nA.childViewId] ? nA.childViewId : null;
+    const toViewId = nB.childViewId && views[nB.childViewId] ? nB.childViewId : null;
+    if (!fromViewId && !toViewId) continue;
+    const childDelta = computeViewDelta(
+      fromViewId ? views[fromViewId] : { nodes: [], edges: [] },
+      toViewId ? views[toViewId] : { nodes: [], edges: [] },
+    );
+    internalDiffs[id] = {
+      fromViewId,
+      toViewId,
+      addedNodes: childDelta.addedNodes,
+      removedNodes: childDelta.removedNodes,
+      changedNodes: childDelta.changedNodes,
+      addedEdges: childDelta.addedEdges,
+      removedEdges: childDelta.removedEdges,
+      changedEdges: childDelta.changedEdges,
+      summary: childDelta.summary,
+    };
+  }
+
   const impactedNodeIds = new Set([
     ...addedNodes.map((n) => n.id),
     ...removedNodes.map((n) => n.id),
     ...changedNodes.map((n) => n.id),
+    ...Object.keys(internalDiffs),
   ]);
   const affectedFindings = (spec.findings || []).filter((f) =>
     (f.nodeIds || []).some((nid) => impactedNodeIds.has(nid)),
@@ -949,7 +1453,7 @@ export function diffEnvironments(spec, fromKey, toKey) {
 
   return {
     exportKind: "infra-env-diff",
-    schemaVersion: spec.schemaVersion || "2.0.0",
+    schemaVersion: spec.schemaVersion || spec.specVersion || "2.0.0",
     project: spec.project,
     fromEnv: { key: aKey, name: envA.name, bannerText: envA.bannerText, nodeCount: (envA.nodes || []).length },
     toEnv: { key: bKey, name: envB.name, bannerText: envB.bannerText, nodeCount: (envB.nodes || []).length },
@@ -961,6 +1465,7 @@ export function diffEnvironments(spec, fromKey, toKey) {
       removedEdges: removedEdges.length,
       changedEdges: changedEdges.length,
       affectedFindings: affectedFindings.length,
+      internalDiffNodes: Object.keys(internalDiffs).length,
     },
     addedNodes,
     removedNodes,
@@ -968,10 +1473,11 @@ export function diffEnvironments(spec, fromKey, toKey) {
     addedEdges,
     removedEdges,
     changedEdges,
+    internalDiffs,
     affectedFindings,
     decisionRationale: rationale,
     checklist: spec.checklist || [],
-    suggestedAgentPrompt: `Review the architectural diff from "${envA.name}" (${aKey}) to "${envB.name}" (${bKey}) for ${spec.project?.name || "this project"}. Update the relevant ADR(s), IaC/proxy configs, and prerequisites to reflect the ${addedNodes.length} added nodes, ${changedNodes.length} modified components, and ${affectedFindings.length} linked findings.`,
+    suggestedAgentPrompt: `Review the architectural diff from "${envA.name}" (${aKey}) to "${envB.name}" (${bKey}) for ${spec.project?.name || "this project"}. Update the relevant ADR(s), IaC/proxy configs, and prerequisites to reflect the ${addedNodes.length} added nodes, ${changedNodes.length} modified components, ${Object.keys(internalDiffs).length} service internal diffs, and ${affectedFindings.length} linked findings.`,
   };
 }
 
@@ -1080,6 +1586,22 @@ export function searchSpec(spec, query) {
       const hay = `${n.id} ${n.label} ${n.sub} ${n.role} ${n.tech} ${n.scaling} ${n.notes} ${(n.files || []).join(" ")}`.toLowerCase();
       if (hay.includes(q)) {
         hits.push({ kind: "node", scope: envKey, id: n.id, status: n.status, title: n.label, detail: n.notes });
+      }
+    }
+  }
+  for (const [viewId, view] of Object.entries(spec.views || {})) {
+    for (const n of view.nodes || []) {
+      const hay = `${n.id} ${n.label} ${n.sub} ${n.role} ${n.tech} ${n.scaling} ${n.notes} ${(n.files || []).join(" ")}`.toLowerCase();
+      if (hay.includes(q)) {
+        hits.push({ kind: "internal_node", scope: viewId, id: n.id, status: n.status, title: n.label, detail: n.notes || n.role || "" });
+      }
+    }
+  }
+  for (const [flowKey, flow] of Object.entries(spec.flowSteps || {})) {
+    for (const s of flow.steps || []) {
+      const hay = `${flowKey} ${flow.title || ""} ${s.viewId} ${s.from} ${s.to} ${s.label} ${s.note}`.toLowerCase();
+      if (hay.includes(q)) {
+        hits.push({ kind: "flow_step", scope: flowKey, id: `${flowKey}#${s.step}`, status: s.viewId, title: s.label || `${s.from} -> ${s.to}`, detail: s.note || "" });
       }
     }
   }
@@ -1216,6 +1738,55 @@ export function exportMarkdown(spec) {
       lines.push(`- **${g.phase}** (${g.when}): ${g.action}`);
     }
     lines.push("");
+  }
+
+  const viewEntries = Object.entries(spec.views || {});
+  if (viewEntries.length > 0) {
+    lines.push(`## ${t.internalsTitle}`);
+    lines.push("");
+    for (const [viewId, view] of viewEntries) {
+      lines.push(`### ${view.title || view.name || viewId} (\`${viewId}\`)`);
+      lines.push("");
+      const metaParts = [];
+      if (view.parentEnv || view.parentNodeId) {
+        metaParts.push(`Parent: \`${view.parentEnv || "—"}\` → \`${view.parentNodeId || "—"}\``);
+      }
+      metaParts.push(`Level: ${view.level || "L3"}`);
+      if (view.subtitle) metaParts.push(view.subtitle);
+      lines.push(`> ${metaParts.join(" · ")}`);
+      lines.push("");
+      lines.push(`| ${t.internalsCols.join(" | ")} |`);
+      lines.push(`| ${t.internalsCols.map(() => "---").join(" | ")} |`);
+      for (const n of view.nodes || []) {
+        const kindLabel = n.external ? "External Boundary" : "Internal";
+        const techRole = [n.sub, n.role].filter(Boolean).join(" — ") || n.tech || "—";
+        const ev = Array.isArray(n.files) && n.files.length ? `\`${n.files[0]}\`` : "—";
+        lines.push(`| ${n.label || n.id} (\`${n.id}\`) | ${kindLabel} | ${String(n.status || "ok").toUpperCase()} | ${techRole} | ${ev} |`);
+      }
+      lines.push("");
+    }
+  }
+
+  const flowEntries = Object.keys(spec.flowSteps || {});
+  if (flowEntries.length > 0) {
+    lines.push(`## ${t.flowsTitle}`);
+    lines.push("");
+    for (const fk of flowEntries) {
+      const wt = getFlowWalkthrough(spec, fk);
+      if (!wt.found || !wt.steps.length) continue;
+      lines.push(`### ${wt.title} (\`${fk}\`)`);
+      lines.push("");
+      if (wt.description) {
+        lines.push(wt.description);
+        lines.push("");
+      }
+      lines.push(`| ${t.flowsCols.join(" | ")} |`);
+      lines.push(`| ${t.flowsCols.map(() => "---").join(" | ")} |`);
+      for (const s of wt.steps) {
+        lines.push(`| ${s.step} | \`${s.viewId}\` | ${s.viewLevel} | ${s.fromLabel} → ${s.toLabel} | ${s.label || "—"} | ${s.note || "—"} |`);
+      }
+      lines.push("");
+    }
   }
 
   return lines.join("\n");

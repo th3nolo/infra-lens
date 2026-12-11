@@ -1,26 +1,22 @@
 import { createInterface } from "node:readline";
 import {
-  TOOL_DEFINITIONS,
-  diffEnvironments,
-  estimateCost,
+  dispatchTool as dispatchEngineTool,
   exportMarkdown,
   generateTickets,
+  getFlowWalkthrough,
+  getNodeInternals,
   getToolDefinitions,
+  listFlows,
   loadSpec,
   queryChecklist,
   queryClouds,
   queryCompliance,
-  queryFindings,
   queryIam,
-  queryNodes,
   queryScaling,
   querySelfHosted,
-  searchSpec,
-  simulateCapacity,
 } from "./engine.mjs";
-import { scanRepository } from "./scanner.mjs";
 
-export const SERVER_VERSION = "2.0.0";
+export const SERVER_VERSION = "2.1.0";
 
 /**
  * Builds the virtual MCP resource catalog (compatible with openai/mcpfs VFS mounts).
@@ -124,6 +120,32 @@ export function buildResources(spec) {
     });
   }
 
+  // v2.1 virtual resources: numbered flow walkthroughs + dynamically discovered C4 L3/L4 service internals
+  resources.push({
+    uri: "infra://flows",
+    name: "flows.json",
+    description: `Numbered interactive flow walkthroughs across L2 environments and L3 child views for ${spec.project?.name || id}`,
+    mimeType: "application/json",
+    read: () => {
+      const available = listFlows(spec);
+      const flows = {};
+      for (const f of available) {
+        flows[f.key] = getFlowWalkthrough(spec, f.key);
+      }
+      return JSON.stringify({ project: spec.project?.name || id, availableFlows: available, flows }, null, 2) + "\n";
+    },
+  });
+
+  for (const [viewId, view] of Object.entries(spec.views || {})) {
+    resources.push({
+      uri: `infra://internals/${viewId}`,
+      name: `internals-${viewId}.json`,
+      description: `C4 ${view.level || "L3"} service internals for "${view.title || viewId}" (${view.parentEnv || "env"} -> ${view.parentNodeId || "node"})`,
+      mimeType: "application/json",
+      read: () => JSON.stringify(getNodeInternals(spec, view.parentEnv, view.parentNodeId, viewId), null, 2) + "\n",
+    });
+  }
+
   return resources;
 }
 
@@ -163,23 +185,7 @@ export function runMcpServer(specPath) {
 
   const dispatchTool = (name, args = {}) => {
     refreshSpec();
-    switch (name) {
-      case "infra_nodes": return queryNodes(spec, args);
-      case "infra_findings": return queryFindings(spec, args);
-      case "infra_capacity": return simulateCapacity(spec, args);
-      case "infra_cost": return estimateCost(spec, args);
-      case "infra_scale": return queryScaling(spec);
-      case "infra_clouds": return queryClouds(spec, args);
-      case "infra_iam": return queryIam(spec);
-      case "infra_compliance": return queryCompliance(spec, args);
-      case "infra_search": return searchSpec(spec, args.query);
-      case "infra_diff": return diffEnvironments(spec, args.fromEnv, args.toEnv);
-      case "infra_tickets": return generateTickets(spec, args);
-      case "infra_self_hosted": return querySelfHosted(spec);
-      case "infra_scan_repo": return scanRepository(args.repoPath, args.projectName, args.orgName);
-      default:
-        throw new Error(`Unknown MCP tool: ${name}`);
-    }
+    return dispatchEngineTool(spec, name, args);
   };
 
   const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });

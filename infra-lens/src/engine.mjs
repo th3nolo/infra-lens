@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import * as core from "./core.mjs";
+import { scanRepository } from "./scanner.mjs";
 
 export * from "./core.mjs";
 
@@ -137,13 +139,37 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: "infra_diff",
-    description: "Compare two environments in the spec and return an agent-ready ADR amendment diff payload with added/removed/changed nodes, edges, findings, and decision rationale.",
+    description: "Compare two environments (with recursive L3 service internal diffs) OR compare any two child views directly (`fromView`/`toView`) and return an agent-ready ADR amendment diff payload.",
     inputSchema: {
       type: "object",
-      required: ["fromEnv", "toEnv"],
       properties: {
         fromEnv: { type: "string", description: "Source environment key from spec.environments" },
         toEnv: { type: "string", description: "Target environment key from spec.environments" },
+        fromView: { type: "string", description: "Optional source view key (environment or spec.views ID) for direct view diff" },
+        toView: { type: "string", description: "Optional target view key (environment or spec.views ID) for direct view diff" },
+        viewDiff: { type: "boolean", description: "When true, diff any two views/environments via diffViews" },
+      },
+    },
+  },
+  {
+    name: "get_service_internals",
+    description: "Inspect C4 Level 3/4 internal architecture of a drillable service node (internal components, external boundary nodes, edges, breadcrumbs, linked findings, and nested drillables). Omit nodeId and viewId to list all drillable nodes.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        env: { type: "string", description: "Environment key from spec.environments (defaults to spec.defaultEnv)" },
+        nodeId: { type: "string", description: "Node ID to drill into (e.g. 'api', 'worker')" },
+        viewId: { type: "string", description: "Optional explicit child view ID from spec.views (e.g. 'recommended-api')" },
+      },
+    },
+  },
+  {
+    name: "get_flow_walkthrough",
+    description: "Return ordered numbered step-by-step flow walkthrough across L2 environments and L3 child views with resolved node labels and notes. Omit flow to list available flows.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        flow: { type: "string", description: "Flow key from spec.flowSteps (e.g. 'web', 'async')" },
       },
     },
   },
@@ -211,4 +237,71 @@ export function getToolDefinitions(spec) {
       },
     };
   });
+}
+
+/**
+ * Single Source of Truth MCP/CLI tool dispatcher shared by stdio MCP server and programmatic callers.
+ */
+export function dispatchTool(spec, name, args = {}) {
+  switch (name) {
+    case "infra_nodes":
+      return core.queryNodes(spec, args);
+    case "infra_findings":
+      return core.queryFindings(spec, args);
+    case "infra_capacity":
+      return core.simulateCapacity(spec, args);
+    case "infra_cost":
+      return core.estimateCost(spec, args);
+    case "infra_scale":
+      return core.queryScaling(spec);
+    case "infra_clouds":
+      return core.queryClouds(spec, args);
+    case "infra_iam":
+      return core.queryIam(spec);
+    case "infra_compliance":
+      return core.queryCompliance(spec, args);
+    case "infra_search":
+      return core.searchSpec(spec, args.query);
+    case "infra_diff":
+    case "diff_environments": {
+      if (args.fromView || args.toView || args.viewDiff) {
+        return core.diffViews(spec, args.fromView || args.fromEnv, args.toView || args.toEnv);
+      }
+      return core.diffEnvironments(spec, args.fromEnv, args.toEnv);
+    }
+    case "get_service_internals":
+    case "infra_internals": {
+      if (!args.nodeId && !args.viewId) {
+        return {
+          project: spec?.project?.name || "Project",
+          drillableNodes: core.listDrillableNodes(spec, args.env),
+        };
+      }
+      return core.getNodeInternals(spec, args.env, args.nodeId, args.viewId);
+    }
+    case "get_flow_walkthrough":
+    case "infra_flow": {
+      if (!args.flow) {
+        const availableFlows = core.listFlows(spec);
+        const flows = {};
+        for (const f of availableFlows) {
+          flows[f.key] = core.getFlowWalkthrough(spec, f.key);
+        }
+        return {
+          project: spec?.project?.name || "Project",
+          availableFlows,
+          flows,
+        };
+      }
+      return core.getFlowWalkthrough(spec, args.flow);
+    }
+    case "infra_tickets":
+      return core.generateTickets(spec, args);
+    case "infra_self_hosted":
+      return core.querySelfHosted(spec);
+    case "infra_scan_repo":
+      return scanRepository(args.repoPath, args.projectName, args.orgName);
+    default:
+      throw new Error(`Unknown MCP tool: ${name}`);
+  }
 }

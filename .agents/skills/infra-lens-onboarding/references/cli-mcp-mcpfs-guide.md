@@ -1,4 +1,4 @@
-# CLI, Local MCP & `openai/mcpfs` Consumption Guide (v2.0)
+# CLI, Local MCP & `openai/mcpfs` Consumption Guide (v2.1)
 
 `infra-lens` implements the **build-once, consume-everywhere** pattern: one pure core (`src/core.mjs` + `src/engine.mjs`) serves the UNIX CLI, the local stdio MCP server, `openai/mcpfs`, and the standalone offline HTML Studio identically.
 
@@ -30,9 +30,15 @@ node infra-lens/bin/infra-lens.mjs capacity --spec aws-lambda.json --rps 300 --a
 node infra-lens/bin/infra-lens.mjs cost --spec infra-spec.json --scenario prod
 echo '{"scenario":"growth","wafEnabled":true}' | node infra-lens/bin/infra-lens.mjs cost --spec infra-spec.json --stdin
 
-# Export a single environment slice OR an agent-ready ADR diff between two environments
+# Inspect C4 Level 3/4 service internals & numbered flow walkthroughs (v2.1)
+node infra-lens/bin/infra-lens.mjs internals --spec infra-spec.json --env recommended --node api --json
+node infra-lens/bin/infra-lens.mjs internals --spec infra-spec.json --view recommended-api --tsv
+node infra-lens/bin/infra-lens.mjs flow --spec infra-spec.json --flow web --tsv
+
+# Export a single environment slice OR an agent-ready ADR diff (environments OR L3 internal views)
 node infra-lens/bin/infra-lens.mjs export-env --spec infra-spec.json --env recommended --out env-recommended.json
 node infra-lens/bin/infra-lens.mjs diff --spec infra-spec.json --fromEnv staging --toEnv recommended --out adr-diff.json
+node infra-lens/bin/infra-lens.mjs diff --spec infra-spec.json --fromView staging-api --toView recommended-api --json
 
 # Generate component-linked Jira / Linear / Markdown tickets (all or scoped to an A -> B diff)
 node infra-lens/bin/infra-lens.mjs tickets --spec infra-spec.json --format jira-csv --out jira-tickets.csv
@@ -59,7 +65,7 @@ node infra-lens/bin/infra-lens.mjs findings --spec infra-spec.json --ndjson | jq
 
 ## 2. Mounting Live with `openai/mcpfs` (Linux / macOS FUSE)
 
-Because `infra-lens mcp` implements MCP `tools/list` (**13 tools**), `tools/call`, `resources/list`, `resources/read` (**11 base resources + 1 per environment**), and `prompts/list` / `prompts/get` over stdio JSON-RPC 2.0, it mounts cleanly via [`github.com/openai/mcpfs`](https://github.com/openai/mcpfs) using its `mcpfs-fusefs` FUSE binary and `stdio://` URI:
+Because `infra-lens mcp` implements MCP `tools/list` (**15 tools**), `tools/call`, `resources/list`, `resources/read` (**`12 + N + V` resources**: 11 base + `flows.json` + 1 per environment + 1 per child view), and `prompts/list` / `prompts/get` over stdio JSON-RPC 2.0, it mounts cleanly via [`github.com/openai/mcpfs`](https://github.com/openai/mcpfs) using its `mcpfs-fusefs` FUSE binary and `stdio://` URI:
 
 ```bash
 # Mount live MCP server as a local UNIX filesystem via openai/mcpfs
@@ -70,7 +76,7 @@ ls /mnt/infra-lens/resources
 grep -rn "Service Account\|KMS" /mnt/infra-lens/resources/
 ```
 
-Exposed virtual resources per project `<id>` (11 base + N environments):
+Exposed virtual resources per project `<id>` (`12 + N + V`):
 1. `resources/<id>-summary.md`
 2. `resources/<id>-findings.ndjson`
 3. `resources/<id>-findings.tsv`
@@ -83,6 +89,8 @@ Exposed virtual resources per project `<id>` (11 base + N environments):
 10. `resources/<id>-tickets-jira.csv`
 11. `resources/<id>-tickets-linear.csv`
 12. `resources/<id>-topology-<env>.json` (one file per environment in `spec.environments`)
+13. `resources/flows.json` (`infra://flows` — all numbered cross-level flow walkthroughs)
+14. `resources/internals-<viewId>.json` (`infra://internals/<viewId>` — one file per C4 L3/L4 view in `spec.views`)
 
 ## 3. Cross-Platform `materialize` (Windows / macOS / Linux without FUSE)
 
@@ -112,5 +120,5 @@ Select-String -Path infra-lens/.mcpfs/resources/* -Pattern "KMS|GDPR|SPOF"
 }
 ```
 
-All **13 MCP tools**:
-`infra_nodes`, `infra_findings`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff`, `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`.
+All **15 MCP tools**:
+`infra_nodes`, `infra_findings`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff` (supports both `fromEnv`/`toEnv` and L3 `fromView`/`toView`), `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `get_service_internals`, `get_flow_walkthrough`.

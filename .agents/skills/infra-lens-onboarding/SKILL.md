@@ -9,14 +9,14 @@ description: >-
   rendering the visual explorer and Markdown report.
 ---
 
-# Infra Lens — Onboarding & Orchestration Guide (v2.0)
+# Infra Lens — Onboarding & Orchestration Guide (v2.1)
 
 `infra-lens` is a **project-agnostic, cloud-agnostic, model-agnostic, zero-dependency** infrastructure auditing and visualization toolkit. It turns any repository (serverless FaaS, modular monolith, Kubernetes microservices, or multi-repo full-stack system) into four synchronized outputs from **one canonical `infra-spec.json`**:
 
-1. **100% Offline Standalone Visual Infra Studio (`.html`)** — Zero external CDN scripts, embedded `:root` dark theme, English & Spanish i18n (`locale: "en" | "es"`), 6-tab visual explorer (Zoom/Pan Topology Map with Single + **Flip A ⇄ B / Stacked / Side-by-Side Compare**, Polymorphic Capacity & Cost Simulators sharing the exact engine as CLI/MCP, Multi-Cloud / Scale-to-0 / Self-Hosted Playbook, IAM/ILB & Risk Matrix with **Jira/Linear CSV & ADR Diff Export**, Privacy/Contracts, Full GFM Markdown + CLI/MCP).
-2. **Structured Markdown Report (`.md`)** — Executive-ready, locale-aware report generated directly from the spec.
-3. **UNIX-First Console CLI (`infra-lens`)** — Outputs `--ndjson`, `--tsv`, `--json`, `diff`, `export-env`, `tickets` (Jira/Linear CSV/MD), and `self-hosted` for piping into `grep`, `ripgrep`, `jq`, `awk`, or PowerShell `Select-String`. Accepts both kebab-case CLI flags, exact camelCase MCP `inputSchema` flags, and piped JSON on `stdin`.
-4. **Local MCP Server & `openai/mcpfs` Virtual Filesystem** — Exposes **13 MCP tools**, **11 base virtual resources + 1 per environment** (`resources/list`, `resources/read`, including `tickets-jira.csv`, `tickets-linear.csv`, and `self-hosted-playbook.json`), and **2 dynamic prompts** over stdio JSON-RPC 2.0, plus cross-platform `materialize` for Windows/macOS/Linux without FUSE.
+1. **100% Offline Standalone Visual Infra Studio (`.html`)** — Zero external CDN scripts, built-in **Dark / Light** theme, English & Spanish i18n (`locale: "en" | "es"`), 6-tab visual explorer (Zoom/Pan Topology Map with **C4 L2→L3/L4 Service Internals Drill-Down**, dashed `EXT` external boundary context nodes, **Numbered Step-by-Step Flow Playback**, Single + **Recursive Flip A ⇄ B / Stacked / Side-by-Side Compare**, Polymorphic Capacity & Cost Simulators sharing the exact engine as CLI/MCP, Multi-Cloud / Scale-to-0 / Self-Hosted Playbook, IAM/ILB & Risk Matrix with **Jira/Linear CSV & ADR Diff Export**, Privacy/Contracts, Full GFM Markdown + CLI/MCP).
+2. **Structured Markdown Report (`.md`)** — Executive-ready, locale-aware report generated directly from the spec, including C4 Level 3 Service Internals and Numbered Flow Walkthroughs when present.
+3. **UNIX-First Console CLI (`infra-lens`)** — Outputs `--ndjson`, `--tsv`, `--json`, `internals`, `flow`, `diff` (both environment diffs and L3 view diffs via `--fromView`/`--toView`), `export-env`, `tickets` (Jira/Linear CSV/MD), and `self-hosted` for piping into `grep`, `ripgrep`, `jq`, `awk`, or PowerShell `Select-String`. Accepts both kebab-case CLI flags, exact camelCase MCP `inputSchema` flags, and piped JSON on `stdin`.
+4. **Local MCP Server & `openai/mcpfs` Virtual Filesystem** — Exposes **15 MCP tools** (including `get_service_internals` and `get_flow_walkthrough`), **`12 + N + V` virtual resources** (`11` base + `infra://flows` + `N` environments + `V` child `views` under `infra://internals/<viewId>`), and **2 dynamic prompts** over stdio JSON-RPC 2.0, plus cross-platform `materialize` for Windows/macOS/Linux without FUSE.
 
 ---
 
@@ -38,21 +38,21 @@ Run the repository scanner against the target repository (or parent workspace fo
 node infra-lens/bin/infra-lens.mjs scan <target-repo-path> --name "<ProjectName>" --org "<OrgName>" --out infra-lens/specs/<project-id>.json
 ```
 
-The scanner inspects up to 8 directory levels across **Node/TS, Python, Go, .NET, Java/Kotlin, Rust**, IaC (**Terraform, AWS CDK, SAM/CloudFormation, Pulumi, Azure Bicep, Kubernetes/Helm/Kustomize**), Docker/Compose, Edge proxies (**Nginx, Traefik, Caddy, Envoy/Istio**), CI/CD (**GitHub Actions, GitLab CI, Azure Pipelines, CircleCI**), datastores (**PostgreSQL, MySQL, SQL Server, DynamoDB, MongoDB**), and queues (**Redis/Valkey, SQS, Kafka, Azure Service Bus, RabbitMQ**). It emits a valid `schemaVersion: "2.0.0"` starter spec that passes `validate-spec.mjs --strict` immediately.
+The scanner inspects up to 8 directory levels across **Node/TS, Python, Go, .NET, Java/Kotlin, Rust**, IaC (**Terraform, AWS CDK, SAM/CloudFormation, Pulumi, Azure Bicep, Kubernetes/Helm/Kustomize**), Docker/Compose, Edge proxies (**Nginx, Traefik, Caddy, Envoy/Istio**), CI/CD (**GitHub Actions, GitLab CI, Azure Pipelines, CircleCI**), datastores (**PostgreSQL, MySQL, SQL Server, DynamoDB, MongoDB**), queues (**Redis/Valkey, SQS, Kafka, Azure Service Bus, RabbitMQ**), and polyglot internal source folders (`src/`, `app/`, `cmd/`, `internal/`, `routes/`, `controllers/`, `middleware/`, `services/`, `workers/`, `db/`, `repositories/`). It emits a valid `schemaVersion: "2.1.0"` starter spec (complete with L3 `views["current-api"]`, `childViewId`, and `flowSteps`) that passes `validate-spec.mjs --strict` immediately.
 
 ### Step 2: Deep-Dive Audit Using `infra-audit-blueprint`
 Do **not** stop at the heuristic auto-scan. Load [`infra-audit-blueprint/SKILL.md`](../infra-audit-blueprint/SKILL.md) and its **6 domain reference guides** (`01` through `06`) to audit the actual codebase and enrich `infra-lens/specs/<project-id>.json` with evidence-backed entries (exact `file:line` citations) across all 6 tabs:
-1. Topologies appropriate to the project's archetype (e.g. `current` / `planned` / `recommended`, plus `current_hardened` when starting on VPS/Coolify/bare-metal) with clean orthogonal coordinates and `decisionRationale[]`
+1. Topologies appropriate to the project's archetype (e.g. `current` / `planned` / `recommended`, plus `current_hardened` when starting on VPS/Coolify/bare-metal) with clean orthogonal coordinates, optional **C4 Level 3/4 `views`** linked via `childViewId` (with dashed `external: true` boundary nodes), **numbered `flowSteps`** spanning L2→L3, and `decisionRationale[]`
 2. Polymorphic `capacityModel` (`connection-pool`, `serverless-concurrency`, `k8s-replicas`, or `custom`), polymorphic `costModel` (`formula` or `managed`), Stateless/Stateful matrix (`statefulness`), progressive scaling stages, and concrete capacity tests
 3. Multi-cloud comparison, honest Scale-to-Zero verdict, and Self-Hosted / Bare-Metal Playbook (or `selfHosted.notApplicable` for cloud-only serverless/K8s projects)
 4. ILB vs. External ALB decision, environment separation rules, least-privilege Service Accounts, Severity-ranked Findings (`critical`/`high`/`medium`/`low`), Checklist, and Jira/Linear ticket metadata (`issuePrefix`, `primaryAdr`)
 5. Code-verified Privacy/GDPR/DSAR/Erasure scorecard, Reprocessing vs. Erasure conflicts, Customer Eligibility, and Contractual Protection checklist (or `compliance.notApplicable` for non-PII internal pipelines)
 6. Executive Markdown narrative sections, ADR Diffs (`infra-lens diff`), and component-linked tickets (`infra-lens tickets`)
 
-Consult [Spec Schema Reference (v2.0)](./references/spec-schema.md) for the exact JSON shape.
+Consult [Spec Schema Reference (v2.1)](./references/spec-schema.md) for the exact JSON shape.
 
 ### Step 3: Validate the Spec Strictly Against Infra Studio Rules
-Run the automated validator with `--strict` to verify schema completeness, referential integrity, SVG bounding boxes/label collisions, segment-vs-node crossings, offline standalone HTML compliance, engine math, and MCP resource integrity:
+Run the automated validator with `--strict` to verify schema completeness, referential integrity, recursive `views` geometry & `childViewId` DFS cycle checks, `flowSteps` (`viewId`/`from`/`to`) integrity, SVG bounding boxes/label collisions, Liang-Barsky segment-vs-node crossings across L2 and L3 views, offline standalone HTML compliance, engine math, and MCP resource integrity:
 
 ```bash
 node .agents/skills/infra-lens-onboarding/scripts/validate-spec.mjs infra-lens/specs/<project-id>.json --strict
@@ -79,14 +79,14 @@ When running inside Antigravity, also publish the generated HTML and Markdown in
 Confirm all four verification gates pass:
 1. `validate-spec.mjs --strict` exits with code `0` (`Errors: 0, Warnings: 0`).
 2. `build-ui` succeeds with zero external CDN `<script>` tags, embedded `:root` CSS vars, and valid JS syntax.
-3. `materialize` emits `resources/` (`11 + N` files) and portable `tools/` (13 tools × `.sh`/`.ps1` with documented MCP flags) and sample queries work with both CLI flags and camelCase MCP args.
+3. `materialize` emits `resources/` (`12 + N + V` files including `flows.json` and `internals-<viewId>.json`) and portable `tools/` (15 tools × `.sh`/`.ps1` with documented MCP flags) and sample queries work with both CLI flags and camelCase MCP args.
 4. `mcp` handshake (`initialize`, `tools/list`, `resources/list`, `prompts/list`) returns valid JSON-RPC 2.0 responses (and standard JSON-RPC errors for invalid non-tool requests).
 
 ---
 
 ## Reference Index
 
-- [Canonical `infra-spec.json` Schema (v2.0)](./references/spec-schema.md)
+- [Canonical `infra-spec.json` Schema (v2.1)](./references/spec-schema.md)
 - [CLI, Local MCP & `openai/mcpfs` Consumption Guide](./references/cli-mcp-mcpfs-guide.md)
 - [Automated Spec & Topology Validator](./scripts/validate-spec.mjs)
 - [Deep-Dive Authoring Blueprint (`infra-audit-blueprint`)](../infra-audit-blueprint/SKILL.md)

@@ -66,8 +66,16 @@ To guarantee clean, non-overlapping diagrams across all viewports (no horizontal
 4. **Keep Edge Labels Short (`<= 24 chars`):**
    - Prefer `"TX + outbox"`, `"LISTEN/NOTIFY"`, `"PSC (BullMQ)"`, `"POST /webhooks (405!)"` over long sentences.
    - Put verbose details in the node's `notes` field and `flowDescriptions`.
-5. **Validate Geometrically:**
-   - Always run `node .agents/skills/infra-lens-onboarding/scripts/validate-spec.mjs <spec.json> --strict` — it verifies every node box and every edge label bounding box for collisions automatically.
+5. **Validate Geometrically (Recursive Across L2 + L3/L4):**
+   - Always run `node .agents/skills/infra-lens-onboarding/scripts/validate-spec.mjs <spec.json> --strict` — it recursively verifies every node box, every edge label bounding box, Liang-Barsky segment-vs-node crossings across both `environments` and `views`, `childViewId` DFS cycle safety, and `flowSteps` references.
+
+## 4.5 C4 Level 3/4 Service Internals (`views`) & Numbered Flow Walkthroughs (`flowSteps`)
+
+When auditing core services (e.g., `api`, `worker`, `gateway`), add hierarchical drill-down views in `spec.views` so reviewers can click `⊞ N` or double-click a container to inspect its real code modules without cluttering the L2 container canvas:
+
+1. **Link Parent → Child via `childViewId`:** Set `"childViewId": "<env>-<nodeId>"` on the L2 node (and `"parentEnv"`, `"parentNodeId"`, `"level": "L3"` on the view in `spec.views`). To enable **Recursive Compare A ⇄ B Internal Diff**, give matching nodes in both `current`/`staging` and `recommended` their own child views (`staging-api` ⇄ `recommended-api`) reusing stable internal component `id`s (e.g., `router`, `auth`, `db-writer`, `ext-edge`, `ext-pg`) so `diffViews` computes crisp property deltas!
+2. **External Boundary Context (`external: true`):** Place upstream callers (Edge/ALB/Proxy) in the left zone and downstream datastores/brokers/KMS in the right zone with `"external": true`. Infra Studio renders them as calm dashed recessed boundary cards with a muted `EXT` tag and excludes them from the `⊞ N` internal component count.
+3. **Numbered Flow Walkthroughs (`flowSteps`):** Define key request/async journeys in `spec.flowSteps.<flowKey>.steps[]` (`{ step, viewId, from, to, label, note }`). Steps can seamlessly cross from an L2 environment (`"recommended"`) into an L3 child view (`"recommended-api"`) — stepping with `◀` / `▶` in the Studio automatically flies into the matching view and highlights the active hop.
 
 ---
 

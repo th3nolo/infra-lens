@@ -35,7 +35,10 @@ jobs:
           node infra-lens/bin/infra-lens.mjs findings --spec infra-lens/examples/acme-saas.json --sev critical --ndjson
           node infra-lens/bin/infra-lens.mjs capacity --spec infra-lens/examples/acme-saas.json --maxInstances 2 --workerInstances 0 --apiPool 5 --tier standard
           node infra-lens/bin/infra-lens.mjs cost --spec infra-lens/examples/acme-saas.json --scenario pilot
+          node infra-lens/bin/infra-lens.mjs internals --spec infra-lens/examples/acme-saas.json --env recommended --node api --json
+          node infra-lens/bin/infra-lens.mjs flow --spec infra-lens/examples/acme-saas.json --flow web --tsv
           node infra-lens/bin/infra-lens.mjs diff --spec infra-lens/examples/acme-saas.json --fromEnv staging --toEnv recommended
+          node infra-lens/bin/infra-lens.mjs diff --spec infra-lens/examples/acme-saas.json --fromView staging-api --toView recommended-api
           node -e "
             import { spawnSync } from 'node:child_process';
             const reqs = [
@@ -43,14 +46,23 @@ jobs:
               { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
               { jsonrpc: '2.0', id: 3, method: 'resources/list', params: {} },
               { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'infra_tickets', arguments: { format: 'jira-csv' } } },
+              { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'get_service_internals', arguments: { env: 'recommended', nodeId: 'api' } } },
+              { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'get_flow_walkthrough', arguments: { flow: 'web' } } },
+              { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'infra_diff', arguments: { fromView: 'staging-api', toView: 'recommended-api' } } },
             ].map((x) => JSON.stringify(x)).join('\n') + '\n';
             const res = spawnSync('node', ['infra-lens/bin/infra-lens.mjs', 'mcp', '--spec', 'infra-lens/examples/acme-saas.json'], { input: reqs, encoding: 'utf8' });
             const out = res.stdout.trim().split('\n').map((l) => JSON.parse(l));
-            if (out[0].result.serverInfo.version !== '2.0.0') throw new Error('Bad MCP version');
-            if (out[1].result.tools.length !== 13) throw new Error('Expected 13 MCP tools');
-            if (out[2].result.resources.length !== 13) throw new Error('Expected 13 resources (11 base + 2 envs)');
+            if (out[0].result.serverInfo.version !== '2.1.0') throw new Error('Bad MCP version: ' + out[0].result.serverInfo.version);
+            if (out[1].result.tools.length !== 15) throw new Error('Expected 15 MCP tools, got ' + out[1].result.tools.length);
+            if (out[2].result.resources.length !== 17) throw new Error('Expected 17 resources (12 base + 2 envs + 3 views), got ' + out[2].result.resources.length);
             if (!out[3].result.content[0].text.startsWith('Issue Type,Summary')) throw new Error('Expected raw CSV');
-            console.log('MCP JSON-RPC 2.0 protocol checks PASSED');
+            const internals = JSON.parse(out[4].result.content[0].text);
+            if (!internals.found || internals.viewId !== 'recommended-api') throw new Error('Bad get_service_internals response');
+            const flowRes = JSON.parse(out[5].result.content[0].text);
+            if (!flowRes.found || flowRes.stepCount !== 5) throw new Error('Bad get_flow_walkthrough response');
+            const vdiff = JSON.parse(out[6].result.content[0].text);
+            if (vdiff.exportKind !== 'infra-view-diff' || vdiff.summary.totalChanges <= 0) throw new Error('Bad L3 view diff response');
+            console.log('MCP JSON-RPC 2.0 v2.1 protocol checks PASSED');
           "
 
       - name: Verify polyglot scanner output passes strict validation

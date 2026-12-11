@@ -1,12 +1,13 @@
-# Canonical `infra-spec.json` Schema Contract (v2.0)
+# Canonical `infra-spec.json` Schema Contract (v2.1)
 
-Every project audited with `infra-lens` is represented by a single portable JSON file (`infra-spec.json`). The offline visual Studio, Markdown exporter, UNIX CLI, local MCP server, and `mcpfs` resource catalog all execute the exact same pure core (`src/core.mjs`) over this contract.
+Every project audited with `infra-lens` is represented by a single portable JSON file (`infra-spec.json`). The offline visual Studio, Markdown exporter, UNIX CLI, local MCP server, and `mcpfs` resource catalog all execute the exact same pure core (`src/core.mjs`) over this contract. `v2.1` is 100% backwards-compatible with `v2.0` (`views`, `childViewId`, `external`, and `flowSteps` are all optional).
 
 ## Top-Level Structure
 
 ```json
 {
-  "schemaVersion": "2.0.0",
+  "schemaVersion": "2.1.0",
+  "specVersion": "2.1",
   "locale": "en",
   "project": {
     "id": "kebab-case-id",
@@ -28,6 +29,8 @@ Every project audited with `infra-lens` is represented by a single portable JSON
   "flowLabels": { "all": "All", "browser": "Client / Auth", "outbound": "Async / Queues" },
   "flowDescriptions": { "all": "Summary of full topology", "browser": "Request path", "outbound": "Async path" },
   "environments": { "<envKey>": { "...": "see below" } },
+  "views": { "<viewId>": { "...": "Optional v2.1 C4 Level 3/4 child views (see below)" } },
+  "flowSteps": { "<flowKey>": { "...": "Optional v2.1 numbered flow walkthroughs spanning L2 -> L3 (see below)" } },
   "findings": [ { "...": "see below" } ],
   "checklist": [ { "id": "CHK1", "label": "Actionable task", "tag": "Critical", "priority": "critical", "done": false } ],
   "scaling": { "statelessMatrix": [], "stages": [], "capacityTests": [] },
@@ -92,8 +95,36 @@ All rates and component labels live in `costModel` (zero hardcoded provider name
 ### `environments.<envKey>`
 - `name`, `shortName`, `bannerTone` (`"ok"|"warning"|"critical"|"error"`), `bannerText`, `viewBox` (e.g. `"0 0 1200 600"`, taller for 12+ microservices).
 - `zones[]`: `{ x, y, w, h, label }`.
-- `nodes[]`: `id`, `x`, `y`, `w`, `h`, `label` (`<= 26 chars`), `sub` (`<= 34 chars`), `badge` (`<= 26 chars`), `status` (`"ok"|"warn"|"critical"`), `repo` (any repo/service string), `role`, `tech`, `scaling`, `notes`, `files[]`.
+- `nodes[]`: `id`, `x`, `y`, `w`, `h`, `label` (`<= 26 chars`), `sub` (`<= 34 chars`), `badge` (`<= 26 chars`), `status` (`"ok"|"warn"|"critical"`), `repo` (any repo/service string), `role`, `tech`, `scaling`, `notes`, `files[]`, plus optional `v2.1` fields:
+  - `childViewId?`: key inside `spec.views` (enables `⊞ N` drill-down badge, double-click zoom-in, Inspector button, and recursive Compare A ⇄ B internal diff).
+  - `parentId?`: optional parent node identifier for hierarchical grouping.
 - `edges[]`: `from`, `to`, `label` (`<= 28 chars`), `flows[]`, `tone?` (`"ok"|"warn"|"critical"|"error"|"primary"`), `dashed?`, `pts: [[x,y], ...]`, `lx`, `ly`. Segments must not cross intermediate nodes.
+
+### `views.<viewId>` (Optional `v2.1` — C4 Level 3/4 Service Internals)
+Allows arbitrary-depth hierarchical drill-down (validated recursively by `validate-spec.mjs --strict` with 3-color DFS cycle detection and Liang-Barsky crossing checks):
+- `id`: view identifier (matches object key).
+- `parentEnv`: parent top-level environment key (e.g., `"recommended"`).
+- `parentNodeId`: node ID in the parent view/environment (e.g., `"api"`).
+- `title`, `subtitle?`, `level` (`"L3"`, `"L4"`, etc.), `bannerTone`, `bannerText`, `viewBox`, `zones[]`, `nodes[]`, `edges[]`.
+- Any node inside `views.<viewId>.nodes[]` may set:
+  - `external: true`: marks an external boundary context dependency (e.g., upstream ALB, external PostgreSQL, KMS). Rendered with dashed neutral border, recessed background, and muted `EXT` tag; excluded from internal component counts (`⊞ N`).
+  - `childViewId?`: links to a deeper L4 child view in `spec.views`.
+
+### `flowSteps.<flowKey>` (Optional `v2.1` — Numbered Cross-Level Flow Walkthroughs)
+Defines ordered step-by-step interactive flow playback across both L2 environments and L3 child views:
+```json
+{
+  "web": {
+    "title": "Web / API Request Lifecycle (L2 -> L3)",
+    "description": "End-to-end authenticated web request through ALB into API internals and PostgreSQL.",
+    "steps": [
+      { "step": 1, "viewId": "recommended", "from": "browser", "to": "alb", "label": "Same-Origin HTTPS", "note": "..." },
+      { "step": 2, "viewId": "recommended-api", "from": "ext-edge", "to": "auth", "label": "JWT & Quota Check", "note": "..." }
+    ]
+  }
+}
+```
+- Every `step.viewId` MUST exist in `spec.environments` or `spec.views`, and `step.from` / `step.to` MUST exist in that view's `nodes[]`.
 
 ### `findings[]` & `checklist[]`
 - `findings[]`: `id`, `sev` (`"critical"|"high"|"medium"|"low"`), `repo` (any repo/service name), `category`, `nodeIds[]`, `title`, `file`, `impact`, `fix`.
