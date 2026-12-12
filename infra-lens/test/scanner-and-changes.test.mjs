@@ -371,3 +371,85 @@ test("Issue #9: changes --state auto-selects sole stored project, lists candidat
     rmSync(emptyState, { recursive: true, force: true });
   }
 });
+
+test("Issue #10: Bare framework words like 'warp' in unrelated lists do not trigger kind=service; real FastAPI+uvicorn services still classify as service", () => {
+  const semgateDir = makeTempFixture({
+    "pyproject.toml": `[project]\nname = "semgate"\nversion = "0.5.0"\n\n[project.scripts]\nsemgate = "semgate.cli:main"\nsemgate-hook = "semgate.hook:main"\n`,
+    "semgate/trustauth.py": `_NOT_HOSTS = frozenset({"alacritty", "kitty", "warp", "echo", "fiber", "express", "flask"})\n`,
+    "Dockerfile": `FROM python:3.12-slim\nCOPY . /app\n`,
+    ".github/workflows/ci.yml": `name: CI\non: [push]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: pytest\n`,
+  });
+  const bareWordLibDir = makeTempFixture({
+    "pyproject.toml": `[project]\nname = "term-detector"\nversion = "0.1.0"\n`,
+    "term_detector/names.py": `TERMINALS = ("warp", "express", "tonic", "echo", "fiber")\n`,
+  });
+  const realFastApiDir = makeTempFixture({
+    "requirements.txt": `fastapi>=0.115.0\nuvicorn>=0.30.0\n`,
+    "app/main.py": `import fastapi\nimport uvicorn\napp = fastapi.FastAPI()\nif __name__ == "__main__":\n    uvicorn.run(app, host="0.0.0.0", port=8000)\n`,
+  });
+  try {
+    // 1. CLI repo with "warp" in frozenset + Dockerfile + CI -> kind=cli, pyproject.toml signal, only docker-ci finding
+    const cliSpec = scanRepository(semgateDir, "semgate", "Org");
+    assert.equal(cliSpec.project.kind, "cli");
+    assert.match(cliSpec.project.kindSignal, /pyproject\.toml/i);
+    assert.deepEqual(cliSpec.project.appliedRules.applied, ["docker-ci"]);
+    assert.equal(cliSpec.findings.length, 1);
+    assert.match(cliSpec.findings[0].title, /Dockerfile exists/i);
+
+    // 2. Library with bare framework words in a tuple -> library, never service
+    const libSpec = scanRepository(bareWordLibDir, "term-detector", "Org");
+    assert.equal(libSpec.project.kind, "library");
+    assert.equal(libSpec.findings.length, 0);
+
+    // 3. Real Python FastAPI + uvicorn service -> service with iac/otel/rate-limiting rules
+    const svcSpec = scanRepository(realFastApiDir, "api-svc", "Org");
+    assert.equal(svcSpec.project.kind, "service");
+    assert.ok(svcSpec.project.appliedRules.applied.includes("iac"));
+    assert.ok(svcSpec.project.appliedRules.applied.includes("observability-otel"));
+    assert.ok(svcSpec.project.appliedRules.applied.includes("rate-limiting"));
+    assert.ok(svcSpec.findings.length >= 3);
+  } finally {
+    rmSync(semgateDir, { recursive: true, force: true });
+    rmSync(bareWordLibDir, { recursive: true, force: true });
+    rmSync(realFastApiDir, { recursive: true, force: true });
+  }
+});
+
+test("Issue #11: CI-only requirements files (.github/requirements-ci.txt) do not create pkg-github or .github repo; real monorepo requirements.txt packages still work", () => {
+  const depAgeDir = makeTempFixture({
+    "pyproject.toml": `[project]\nname = "dep-age-gate"\nversion = "0.2.0"\n\n[project.scripts]\ndep-age-gate = "dep_age_gate:main"\n`,
+    ".github/workflows/ci.yml": `name: CI\non: [push]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: pytest\n`,
+    ".github/requirements-ci.txt": `pytest==8.3.0\nruff==0.7.0\nfastapi==0.115.0\n`,
+    "action/action.yml": `name: Dep Age Gate\nruns:\n  using: composite\n`,
+    "dep_age_gate/main.py": `def main():\n    return 0\n`,
+  });
+  const monoDir = makeTempFixture({
+    ".github/requirements-ci.txt": `pytest==8.3.0\n`,
+    "services/analytics/requirements.txt": `duckdb>=1.1.0\n`,
+    "services/analytics/run.py": `import duckdb\n`,
+    "services/etl/requirements.txt": `polars>=1.0.0\n`,
+    "services/etl/run.py": `import polars\n`,
+  });
+  try {
+    // 1. dep-age-gate produces exactly 3 nodes (client, ci-cd, pkg-dep-age-gate), no pkg-github, no .github repo
+    const depSpec = scanRepository(depAgeDir, "dep-age-gate", "Org");
+    assert.equal(depSpec.project.kind, "cli");
+    const nodeIds = depSpec.environments.detected.nodes.map((n) => n.id);
+    assert.equal(nodeIds.length, 3, `Expected 3 nodes, got: ${nodeIds.join(", ")}`);
+    assert.ok(nodeIds.includes("client"));
+    assert.ok(nodeIds.includes("ci-cd"));
+    assert.ok(nodeIds.includes("pkg-dep-age-gate"));
+    assert.ok(!nodeIds.includes("pkg-github"), "Must not emit spurious pkg-github node");
+    assert.ok(!depSpec.project.repos.some((r) => r.name === ".github" || r.location === ".github"), ".github must not appear in project.repos");
+
+    // 2. Monorepo packages with their own real requirements.txt still get package nodes while .github is skipped
+    const monoSpec = scanRepository(monoDir, "data-mono", "Org");
+    const monoIds = monoSpec.environments.detected.nodes.map((n) => n.id);
+    assert.ok(monoIds.includes("pkg-analytics"), `Expected pkg-analytics in ${monoIds.join(", ")}`);
+    assert.ok(monoIds.includes("pkg-etl"), `Expected pkg-etl in ${monoIds.join(", ")}`);
+    assert.ok(!monoIds.includes("pkg-github"));
+  } finally {
+    rmSync(depAgeDir, { recursive: true, force: true });
+    rmSync(monoDir, { recursive: true, force: true });
+  }
+});

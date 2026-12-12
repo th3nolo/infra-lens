@@ -11,8 +11,29 @@ const IGNORE_DIRS = new Set([
 const TOOLING_DIRS = new Set([
   "tools", "scripts", "docs", "infra-lens", ".agents", "examples", "fixtures", "test", "tests", "__tests__",
 ]);
+// CI, VCS, and editor metadata directories that must still be walked for CI workflows
+// (e.g. .github/workflows/*.yml), but whose manifests/scripts must never become packages or kind signals.
+const CI_META_DIRS = new Set([
+  ".github", ".gitlab", ".circleci", ".buildkite", ".devcontainer", ".vscode", ".husky",
+]);
 const SOURCE_EXT_RE = /\.(ts|tsx|js|mjs|cjs|py|rs|go|java|kt|cs|rb|php)$/i;
 const NON_PRODUCT_PATH_RE = /(^|\/)(tests?|__tests__|fixtures?|evals?|examples?|benchmarks?|mocks?|stubs?|docs)(\/|$)|(^|\/)test_[^/]+\.[^/]+$|_test\.[^/]+$|\.(test|spec)\.[^/]+$/i;
+const SERVER_FRAMEWORK_DEPS = new Set([
+  "express", "fastify", "hono", "koa", "@nestjs/core", "@hapi/hapi",
+  "fastapi", "uvicorn", "gunicorn", "flask", "django", "starlette", "sanic", "litestar",
+  "axum", "actix-web", "warp", "tonic", "rocket", "poem",
+  "github.com/gin-gonic/gin", "github.com/labstack/echo", "github.com/gofiber/fiber", "github.com/go-chi/chi",
+  "spring-boot-starter-web", "spring-boot-starter-webflux",
+]);
+
+function isCiMetaPath(relPath) {
+  const topSeg = String(relPath || "").replace(/\\/g, "/").split("/")[0].toLowerCase();
+  return CI_META_DIRS.has(topSeg);
+}
+
+function normalizeDepName(raw) {
+  return String(raw || "").trim().split(/[=<>!~;[\s]/)[0].trim().toLowerCase();
+}
 
 function walk(dir, maxDepth = 8, depth = 0, out = []) {
   if (depth > maxDepth || !existsSync(dir)) return out;
@@ -137,6 +158,7 @@ function parseManifest(fullPath, relPath, text, repoName = "app") {
         isRoot: normDir === ".",
         isPrivate: Boolean(pkg.private),
         deps: Object.keys({ ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) }),
+        prodDeps: Object.keys(pkg.dependencies || {}),
       };
     } catch {
       return null;
@@ -189,6 +211,7 @@ function parseManifest(fullPath, relPath, text, repoName = "app") {
   if (base.toLowerCase() === "cargo.toml") {
     const pkgSec = parseTomlSection(text, "package");
     const wsSec = parseTomlSection(text, "workspace");
+    const depSec = parseTomlSection(text, "dependencies");
     const name = parseTomlStringValue(pkgSec, "name");
     const hasBin = /\[\[bin\]\]/i.test(text);
     const workspaces = parseTomlStringArray(wsSec, "members");
@@ -202,7 +225,7 @@ function parseManifest(fullPath, relPath, text, repoName = "app") {
       workspaces,
       isRoot: normDir === ".",
       isPrivate: false,
-      deps: [],
+      deps: parseTomlKeys(depSec),
     };
   }
 
@@ -210,6 +233,10 @@ function parseManifest(fullPath, relPath, text, repoName = "app") {
     const modMatch = text.match(/^\s*module\s+(\S+)/m);
     const modPath = modMatch ? modMatch[1].trim() : null;
     const shortName = modPath ? modPath.split("/").pop() : null;
+    const goDeps = [];
+    for (const m of text.matchAll(/^\s*(?:require\s+)?([a-z0-9.-]+\/[A-Za-z0-9._/-]+)\s+v\d/gm)) {
+      goDeps.push(m[1]);
+    }
     return {
       ecosystem: "go",
       manifestFile: relPath,
@@ -220,7 +247,7 @@ function parseManifest(fullPath, relPath, text, repoName = "app") {
       workspaces: [],
       isRoot: normDir === ".",
       isPrivate: false,
-      deps: [],
+      deps: goDeps,
     };
   }
 
@@ -422,10 +449,16 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   const k8sYamlText = yamlFiles.map((f) => safeRead(f)).filter((t) => /kind:\s*(Deployment|StatefulSet|Ingress|Service|VirtualService|HorizontalPodAutoscaler)/i.test(t)).join("\n");
   const allInfraText = [allManifestText, composeText, proxyText, iacText, k8sYamlText].join("\n");
 
-  // Parse manifests cleanly instead of treating them as flat text (Issues #5 & #7)
+  // Parse manifests cleanly instead of treating them as flat text (Issues #5, #7 & #11)
   const rawManifestList = [...pkgFiles, ...pyFiles, ...goFiles, ...dotnetFiles, ...javaFiles, ...rustFiles];
-  const productManifestList = rawManifestList.filter((f) => !NON_PRODUCT_PATH_RE.test(rel(f)));
-  const productSourceFiles = sourceCodeFiles.filter((f) => !NON_PRODUCT_PATH_RE.test(rel(f)));
+  const productManifestList = rawManifestList.filter((f) => {
+    const r = rel(f);
+    return !NON_PRODUCT_PATH_RE.test(r) && !isCiMetaPath(r);
+  });
+  const productSourceFiles = sourceCodeFiles.filter((f) => {
+    const r = rel(f);
+    return !NON_PRODUCT_PATH_RE.test(r) && !isCiMetaPath(r);
+  });
   const parsedManifests = [];
   for (const mf of productManifestList) {
     const r = rel(mf);
@@ -501,12 +534,69 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   const usesOtel = otelScan.matched;
   const usesRateLimit = rateLimitScan.matched;
 
-  // Classify repository kind before emitting findings (Issues #3, #7 & #8)
-  // Run kind-detection scans strictly on product manifests & product sources (never tests/evals/fixtures/examples).
+  // Classify repository kind before emitting findings (Issues #3, #7, #8 & #10)
+  // Run kind-detection scans strictly on product manifests & product sources (never tests/evals/fixtures/examples/CI dirs).
   const mcpPattern = /@modelcontextprotocol\/sdk|\bFastMCP\s*\(|(?:from|import)\s+mcp\.server|\bStdioServerTransport\b|method\s*===?\s*["']tools\/list["']/i;
   const mcpScan = findMatchesWithLines([...productManifestList, ...productSourceFiles], root, mcpPattern, 2);
-  const httpServerPattern = /\b(express|fastify|hono|koa|@nestjs\/core|fastapi|uvicorn|gunicorn|flask|django|axum|actix_web|warp|tonic|gin\.Default|echo\.New|fiber\.New|http\.ListenAndServe|http\.createServer|Deno\.serve|Bun\.serve|TcpListener::bind|SpringBootApplication|WebApplication\.CreateBuilder)\b/i;
-  const httpServerScan = findMatchesWithLines([...productManifestList, ...productSourceFiles], root, httpServerPattern, 2);
+
+  // Language-aware HTTP/RPC server detection (Issue #10): require real framework imports,
+  // server listener instantiation, or declared runtime server framework dependencies — never bare English words.
+  const serverLangChecks = [
+    {
+      ext: /\.(ts|tsx|js|mjs|cjs)$/i,
+      re: /(?:from|require\s*\()\s*["'](?:express|fastify|hono|koa|@nestjs\/core|@hapi\/hapi)["']|\b(?:https?\.createServer|Deno\.serve|Bun\.serve)\s*\(/i,
+    },
+    {
+      ext: /\.py$/i,
+      re: /^\s*(?:from\s+(?:fastapi|flask|django|starlette|uvicorn|sanic|litestar)\b|import\s+(?:fastapi|flask|uvicorn|sanic|litestar)\b)|\buvicorn\.run\s*\(/im,
+    },
+    {
+      ext: /\.rs$/i,
+      re: /^\s*use\s+(?:axum|actix_web|warp|tonic|rocket|poem)\b|\b(?:axum|actix_web|warp|tonic)::|\bTcpListener::bind\s*\(/im,
+    },
+    {
+      ext: /\.go$/i,
+      re: /"(?:github\.com\/gin-gonic\/gin|github\.com\/labstack\/echo|github\.com\/gofiber\/fiber|github\.com\/go-chi\/chi)[^"]*"|\b(?:gin\.Default|echo\.New|fiber\.New|http\.ListenAndServe)\s*\(/i,
+    },
+    {
+      ext: /\.(java|kt)$/i,
+      re: /@SpringBootApplication\b|\bimport\s+org\.springframework\.boot\b/i,
+    },
+    {
+      ext: /\.cs$/i,
+      re: /\bWebApplication\.CreateBuilder\s*\(|\bUseStartup</i,
+    },
+  ];
+  let httpServerMatch = null;
+  for (const { ext, re } of serverLangChecks) {
+    const langFiles = productSourceFiles.filter((f) => ext.test(rel(f)));
+    if (!langFiles.length) continue;
+    const hit = findMatchesWithLines(langFiles, root, re, 1);
+    if (hit.matched) {
+      httpServerMatch = hit.matches[0];
+      break;
+    }
+  }
+  let manifestServerHit = null;
+  if (!httpServerMatch) {
+    for (const m of parsedManifests) {
+      const runtimeDeps = m.prodDeps ?? m.deps ?? [];
+      const foundDep = runtimeDeps.find((d) => {
+        const norm = normalizeDepName(d);
+        return SERVER_FRAMEWORK_DEPS.has(norm) ||
+          norm.startsWith("github.com/gin-gonic/gin") ||
+          norm.startsWith("github.com/labstack/echo") ||
+          norm.startsWith("github.com/gofiber/fiber") ||
+          norm.startsWith("github.com/go-chi/chi");
+      });
+      if (foundDep) {
+        manifestServerHit = { dep: normalizeDepName(foundDep), file: m.manifestFile };
+        break;
+      }
+    }
+  }
+  const hasHttpServer = Boolean(httpServerMatch || manifestServerHit);
+
   const nonLoopbackBindPattern = /(?:bind|listen|host)\s*[:=(]\s*["']?(?:0\.0\.0\.0|::)["']?|--host\s+0\.0\.0\.0/i;
   const loopbackBindPattern = /(?:127\.0\.0\.1|localhost|::1)/i;
   const nonLoopbackScan = findMatchesWithLines(productSourceFiles, root, nonLoopbackBindPattern, 2);
@@ -534,14 +624,15 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
       ? `non-loopback bind at ${nonLoopbackScan.matches[0].file}:${nonLoopbackScan.matches[0].line}`
       : (loopbackScan.matched ? `loopback/stdio only (${loopbackScan.matches[0].file}:${loopbackScan.matches[0].line})` : "stdio transport");
     kindSignal = ev ? `MCP server detected at ${ev.file}:${ev.line} (${bindNote})` : `MCP package manifest (${bindNote})`;
-  } else if (usesIac || composeFiles.length > 0 || Boolean(proxyKind) || httpServerScan.matched) {
+  } else if (usesIac || composeFiles.length > 0 || Boolean(proxyKind) || hasHttpServer) {
     repoKind = "service";
     if (usesIac) kindSignal = `IaC / orchestration detected (${iacTools.join(", ")})`;
     else if (composeFiles.length) kindSignal = `Container service compose detected (${rel(composeFiles[0])})`;
     else if (proxyKind) kindSignal = `Edge proxy detected (${proxyKind})`;
-    else {
-      const ev = httpServerScan.matches[0];
-      kindSignal = `Network server detected at ${ev.file}:${ev.line}`;
+    else if (httpServerMatch) {
+      kindSignal = `Network server detected at ${httpServerMatch.file}:${httpServerMatch.line}`;
+    } else {
+      kindSignal = `Server framework dependency "${manifestServerHit.dep}" in ${manifestServerHit.file}`;
     }
   } else if (hasCliArtifact) {
     repoKind = "cli";
@@ -622,7 +713,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     for (const pm of parsedManifests) {
       if (pm.isRoot) continue;
       const topSeg = pm.dir.split("/")[0].toLowerCase();
-      if (TOOLING_DIRS.has(topSeg) || topSeg === "deploy") continue;
+      if (TOOLING_DIRS.has(topSeg) || CI_META_DIRS.has(topSeg) || topSeg === "deploy") continue;
       const key = `${pm.name}@${pm.dir}`;
       if (seenPkgKeys.has(key)) continue;
       seenPkgKeys.add(key);
@@ -644,7 +735,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
       const dir = dirname(r);
       if (dir === "." || dir === "") continue;
       const topParts = dir.split("/");
-      if (TOOLING_DIRS.has(topParts[0].toLowerCase()) || topParts[0].toLowerCase() === "deploy") continue;
+      if (TOOLING_DIRS.has(topParts[0].toLowerCase()) || CI_META_DIRS.has(topParts[0].toLowerCase()) || topParts[0].toLowerCase() === "deploy") continue;
       const svcKey = (["services", "apps", "packages", "cmd", "microservices"].includes(topParts[0]) && topParts[1])
         ? `${topParts[0]}/${topParts[1]}`
         : topParts[0];
