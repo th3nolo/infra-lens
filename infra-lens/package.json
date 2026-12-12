@@ -15,6 +15,7 @@
     "tools": "node bin/infra-lens.mjs tools",
     "example:ui": "node bin/infra-lens.mjs build-ui --spec examples/acme-saas.json --out dist/acme-saas-studio.html",
     "example:md": "node bin/infra-lens.mjs export-md --spec examples/acme-saas.json --out dist/acme-saas-infra.md",
+    "example:mermaid": "node bin/infra-lens.mjs export-mermaid --spec examples/acme-saas.json --env recommended --out dist/acme-saas-infra.mmd",
     "example:mcp": "node bin/infra-lens.mjs mcp --spec examples/acme-saas.json"
   }
 }

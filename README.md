@@ -43,7 +43,7 @@
 | :--- | :--- |
 | Turns one repo-grounded JSON spec into an offline HTML Studio, **Mermaid diagrams**, Markdown reports, and Jira/Linear CSV tickets. | **Does not deploy or provision** cloud infrastructure (it complements Terraform, Pulumi, CDK, or Bicep — it never mutates cloud resources). |
 | Simulates rolling-deploy DB pools, serverless concurrency, K8s replicas, illustrative monthly costs, and single-node failure blast radius locally. | **Does not connect to live cloud accounts**, billing APIs, or production clusters — everything runs 100% locally with zero network calls or credentials. |
-| Exposes architecture data to AI coding agents via a local stdio MCP server (`18` tools), `openai/mcpfs`, and UNIX CLI (`grep` / `jq`). | **Does not replace live APM, tracing, or observability** (Prometheus, Datadog, OpenTelemetry) — it audits static architecture and code evidence. |
+| Exposes architecture data to AI coding agents via a local stdio MCP server (`18` tools), `openai/mcpfs`, and UNIX CLI (`grep` / `jq`). | **Does not replace live APM, observability, or CVE/secret scanners** — automatic scan findings are heuristic first drafts meant for an engineer or agent to review. |
 
 ---
 
@@ -300,7 +300,7 @@ node infra-lens/bin/infra-lens.mjs tickets --spec infra-lens/examples/acme-saas.
 
 Exposes **18 MCP tools** (including `infra_export_mermaid`, `infra_layout`, and `infra_blast_radius`) and **`12 + 2N + V` live resources** (`summary.md`, `findings.ndjson`, `tickets-jira.csv`, `topology-<env>.json`, `diagram-<env>.mmd`, `internals-<viewId>.json`, etc.) over stdio JSON-RPC 2.0.
 
-> **MCP Server Execution Model:** `infra-lens/src/mcp-server.mjs` runs a single `readline` loop over stdio and dispatches each request synchronously to `dispatchTool`, reloading the spec from disk with `readFileSync` on every call. There are no worker threads, cluster pools, or child-process pools — requests execute strictly **one at a time per process**, and you scale horizontally by spawning **additional MCP server processes** (e.g., one process per agent/client) with zero shared mutable state.
+> **MCP Server Execution Model:** `infra-lens/src/mcp-server.mjs` runs a single `readline` loop over stdio and dispatches each request synchronously to `dispatchTool`, reloading the spec from disk with `readFileSync` on every call (so spec edits are picked up immediately without restarting). There are no worker threads, cluster pools, or child-process pools — requests execute strictly **one at a time per process**, and you scale horizontally by spawning **additional MCP server processes** (e.g., one process per agent/client) with zero shared mutable state.
 
 Mount live resources as a local UNIX filesystem via [`openai/mcpfs`](https://github.com/openai/mcpfs):
 

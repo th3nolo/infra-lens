@@ -2062,7 +2062,8 @@ function mermaidSafeId(raw, prefix = "n") {
 
 function mermaidEscapeText(s) {
   return String(s ?? "")
-    .replace(/"/g, "'")
+    .replace(/#/g, "#35;")
+    .replace(/"/g, "#quot;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/\r?\n/g, " ")
@@ -2092,8 +2093,13 @@ function renderSingleMermaidView(spec, viewKey, viewObj, opts = {}) {
     }
   }
 
+  const extCount = nodes.filter((n) => n.external).length;
+  const summaryParts = [`${nodes.length} nodes`, `${edges.length} edges`];
+  if (zones.length) summaryParts.push(`${zones.length} zones`);
+  if (extCount) summaryParts.push(`${extCount} external`);
+
   const lines = [
-    `%% ${mermaidEscapeText(project)} — ${mermaidEscapeText(title)} (${viewKey}, ${level})`,
+    `%% ${mermaidEscapeText(project)} — ${mermaidEscapeText(title)} (${viewKey}, ${level} · ${summaryParts.join(" · ")})`,
     `flowchart ${direction}`,
   ];
 
@@ -2111,7 +2117,7 @@ function renderSingleMermaidView(spec, viewKey, viewObj, opts = {}) {
     else if (n.status && n.status !== "ok") meta.push(String(n.status).toUpperCase());
     if (n.childViewId && spec?.views?.[n.childViewId]) meta.push(`internals:${n.childViewId}`);
     if (meta.length) parts.push(meta.join(" · "));
-    return `${mid}["${parts.join("\\n")}"]`;
+    return `${mid}["${parts.join("<br/>")}"]`;
   };
 
   const assigned = new Set();
@@ -2130,15 +2136,19 @@ function renderSingleMermaidView(spec, viewKey, viewObj, opts = {}) {
     if (!bucket && Number.isFinite(n.x) && Number.isFinite(n.y)) {
       const cx = n.x + (Number(n.w) || 196) / 2;
       const cy = n.y + (Number(n.h) || 84) / 2;
-      bucket = zoneBuckets.find(
-        (zb) =>
-          Number.isFinite(zb.rect.x) &&
-          Number.isFinite(zb.rect.y) &&
-          cx >= zb.rect.x &&
-          cx <= zb.rect.x + (Number(zb.rect.w) || 0) &&
-          cy >= zb.rect.y &&
-          cy <= zb.rect.y + (Number(zb.rect.h) || 0),
-      );
+      let bestArea = Number.POSITIVE_INFINITY;
+      for (const zb of zoneBuckets) {
+        if (!Number.isFinite(zb.rect.x) || !Number.isFinite(zb.rect.y)) continue;
+        const w = Number(zb.rect.w) || 0;
+        const h = Number(zb.rect.h) || 0;
+        if (cx >= zb.rect.x && cx <= zb.rect.x + w && cy >= zb.rect.y && cy <= zb.rect.y + h) {
+          const area = w * h;
+          if (area < bestArea) {
+            bestArea = area;
+            bucket = zb;
+          }
+        }
+      }
     }
     if (bucket) {
       bucket.nodes.push(n);
