@@ -43,6 +43,11 @@ node infra-lens/bin/infra-lens.mjs layout --spec infra-spec.json --env recommend
 node infra-lens/bin/infra-lens.mjs blast-radius --spec infra-spec.json --env recommended --node db --json
 node infra-lens/bin/infra-lens.mjs blast-radius --spec infra-spec.json --view recommended-api --node auth --tsv
 
+# Export topology as plain-text Mermaid flowchart (L2 env, L3 child view, or all views)
+node infra-lens/bin/infra-lens.mjs export-mermaid --spec infra-spec.json --env recommended
+node infra-lens/bin/infra-lens.mjs export-mermaid --spec infra-spec.json --view recommended-api --flow web
+node infra-lens/bin/infra-lens.mjs export-mermaid --spec infra-spec.json --all --out diagrams.md
+
 # Export a single environment slice OR an agent-ready ADR diff (environments OR L3 internal views)
 node infra-lens/bin/infra-lens.mjs export-env --spec infra-spec.json --env recommended --out env-recommended.json
 node infra-lens/bin/infra-lens.mjs diff --spec infra-spec.json --fromEnv staging --toEnv recommended --out adr-diff.json
@@ -73,7 +78,7 @@ node infra-lens/bin/infra-lens.mjs findings --spec infra-spec.json --ndjson | jq
 
 ## 2. Mounting Live with `openai/mcpfs` (Linux / macOS FUSE)
 
-Because `infra-lens mcp` implements MCP `tools/list` (**17 tools**), `tools/call`, `resources/list`, `resources/read` (**`12 + N + V` resources**: 11 base + `flows.json` + 1 per environment + 1 per child view), and `prompts/list` / `prompts/get` over stdio JSON-RPC 2.0, it mounts cleanly via [`github.com/openai/mcpfs`](https://github.com/openai/mcpfs) using its `mcpfs-fusefs` FUSE binary and `stdio://` URI:
+Because `infra-lens mcp` implements MCP `tools/list` (**18 tools**), `tools/call`, `resources/list`, `resources/read` (**`12 + 2N + V` resources**: 11 base + `flows.json` + 2 per environment (`topology-*.json` & `diagram-*.mmd`) + 1 per child view), and `prompts/list` / `prompts/get` over stdio JSON-RPC 2.0, it mounts cleanly via [`github.com/openai/mcpfs`](https://github.com/openai/mcpfs) using its `mcpfs-fusefs` FUSE binary and `stdio://` URI:
 
 ```bash
 # Mount live MCP server as a local UNIX filesystem via openai/mcpfs
@@ -84,7 +89,7 @@ ls /mnt/infra-lens/resources
 grep -rn "Service Account\|KMS" /mnt/infra-lens/resources/
 ```
 
-Exposed virtual resources per project `<id>` (`12 + N + V`):
+Exposed virtual resources per project `<id>` (`12 + 2N + V`):
 1. `resources/<id>-summary.md`
 2. `resources/<id>-findings.ndjson`
 3. `resources/<id>-findings.tsv`
@@ -97,8 +102,9 @@ Exposed virtual resources per project `<id>` (`12 + N + V`):
 10. `resources/<id>-tickets-jira.csv`
 11. `resources/<id>-tickets-linear.csv`
 12. `resources/<id>-topology-<env>.json` (one file per environment in `spec.environments`)
-13. `resources/flows.json` (`infra://flows` — all numbered cross-level flow walkthroughs)
-14. `resources/internals-<viewId>.json` (`infra://internals/<viewId>` — one file per C4 L3/L4 view in `spec.views`)
+13. `resources/<id>-diagram-<env>.mmd` (one Mermaid flowchart file per environment in `spec.environments`)
+14. `resources/flows.json` (`infra://flows` — all numbered cross-level flow walkthroughs)
+15. `resources/internals-<viewId>.json` (`infra://internals/<viewId>` — one file per C4 L3/L4 view in `spec.views`)
 
 ## 3. Cross-Platform `materialize` (Windows / macOS / Linux without FUSE)
 
@@ -128,5 +134,9 @@ Select-String -Path infra-lens/.mcpfs/resources/* -Pattern "KMS|GDPR|SPOF"
 }
 ```
 
-All **17 MCP tools**:
-`infra_nodes`, `infra_findings`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff` (supports both `fromEnv`/`toEnv` and L3 `fromView`/`toView`), `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `infra_layout` (deterministic auto-layout + Liang-Barsky orthogonal router), `infra_blast_radius` (failure-propagation simulator), `get_service_internals`, `get_flow_walkthrough`.
+### Execution Model & Scaling
+
+`infra-lens/src/mcp-server.mjs` runs a single `readline` loop over stdio and dispatches each request synchronously to `dispatchTool`, reloading the spec with `readFileSync` on every call. There are no worker threads, cluster workers, or child-process pools — requests execute strictly one at a time per process. To scale throughput across multiple agents or clients, run additional independent `infra-lens mcp` processes against the same spec file.
+
+All **18 MCP tools**:
+`infra_nodes`, `infra_findings`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff` (supports both `fromEnv`/`toEnv` and L3 `fromView`/`toView`), `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `infra_layout` (deterministic auto-layout + Liang-Barsky orthogonal router), `infra_blast_radius` (failure-propagation simulator), `infra_export_mermaid` (Mermaid flowchart export for L2/L3/all views), `get_service_internals`, `get_flow_walkthrough`.

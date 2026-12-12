@@ -232,6 +232,20 @@ export const TOOL_DEFINITIONS = [
       },
     },
   },
+  {
+    name: "infra_export_mermaid",
+    description: "Export any L2 environment, L3/L4 service internals view, or all views as valid Mermaid flowchart syntax so models and agents can read the topology directly without parsing HTML.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        env: { type: "string", description: "Environment key from spec.environments (defaults to spec.defaultEnv)" },
+        view: { type: "string", description: "Optional view key (environment or spec.views ID; takes precedence over env)" },
+        all: { type: "boolean", description: "When true, export all environments and C4 child views as labeled fenced Mermaid blocks" },
+        direction: { type: "string", enum: ["LR", "TD", "TB", "RL", "BT"], description: "Mermaid flowchart direction (default: LR)" },
+        flow: { type: "string", description: "Optional flow key from spec.flowSteps to annotate edges with step numbers" },
+      },
+    },
+  },
 ];
 
 /**
@@ -362,6 +376,15 @@ export function dispatchTool(spec, name, args = {}) {
       }
       return core.computeBlastRadius(spec, viewKey, nodeId);
     }
+    case "infra_export_mermaid":
+      return core.exportMermaid(spec, {
+        env: args.env,
+        view: args.view,
+        all: Boolean(args.all),
+        direction: args.direction,
+        flow: args.flow,
+        fenced: Boolean(args.fenced),
+      });
     default:
       throw new Error(`Unknown MCP tool: ${name}`);
   }

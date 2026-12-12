@@ -10,6 +10,7 @@ import {
   diffViews,
   estimateCost,
   exportMarkdown,
+  exportMermaid,
   exportSingleEnvironment,
   generateTickets,
   getFlowWalkthrough,
@@ -184,6 +185,7 @@ function printHelp() {
     "  scan [repoPath]     [--repoPath <dir>] [--name|--projectName <project>] [--org|--orgName <org>] [--out <spec.json>]",
     "  build-ui            --spec <spec.json> [--out <studio.html>] Build 100% offline standalone Infra Studio HTML",
     "  export-md           --spec <spec.json> [--out <report.md>] Export complete Markdown report",
+    "  export-mermaid      --spec <spec.json> [--env <envKey>] [--view <viewId>] [--all] [--direction LR|TD] [--flow <key>] [--fenced] [--out <diagram.mmd>] Export topology as Mermaid flowchart",
     "  materialize         --spec <spec.json> [--out <dir>] Materialize mcpfs-compatible resources/ & tools/ directory",
     "  tools               List MCP tool schemas exposed by this binary",
     "  mcp                 --spec <spec.json> Run as local stdio JSON-RPC 2.0 MCP server (compatible with openai/mcpfs)",
@@ -591,6 +593,30 @@ try {
       break;
     }
 
+    case "export-mermaid":
+    case "mermaid": {
+      const spec = loadSpec(resolveSpecPath(merged));
+      const mmd = exportMermaid(spec, {
+        env: merged.env,
+        view: merged.view ?? merged.viewId,
+        all: parseBoolFlag(merged.all, false),
+        direction: merged.direction || merged.dir || "LR",
+        flow: merged.flow,
+        fenced: parseBoolFlag(merged.fenced, false),
+      });
+      if (merged.out) {
+        const outPath = resolve(merged.out);
+        mkdirSync(dirname(outPath), { recursive: true });
+        writeFileSync(outPath, mmd, "utf8");
+        process.stdout.write(`Exported Mermaid diagram to ${outPath}\n`);
+      } else if (merged.json) {
+        process.stdout.write(JSON.stringify({ mermaid: mmd }, null, 2) + "\n");
+      } else {
+        process.stdout.write(mmd);
+      }
+      break;
+    }
+
     case "materialize": {
       const specPath = resolveSpecPath(merged);
       const spec = loadSpec(specPath);
@@ -625,6 +651,7 @@ try {
         infra_scan_repo: "scan",
         infra_layout: "layout",
         infra_blast_radius: "blast-radius",
+        infra_export_mermaid: "export-mermaid",
       };
       for (const t of activeDefs) {
         const sub = toolMap[t.name] || "help";

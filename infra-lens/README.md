@@ -54,7 +54,9 @@ node bin/infra-lens.mjs cost --spec examples/acme-saas.json --scenario pilot
 node bin/infra-lens.mjs internals --spec examples/acme-saas.json --env recommended --node api
 node bin/infra-lens.mjs flow --spec examples/acme-saas.json --flow web
 
-# Environment or L3 internal diff (agent-ready ADR update payload) & Jira/Linear CSV ticket export
+# Environment or L3 internal diff (agent-ready ADR update payload), Mermaid export & Jira/Linear CSV tickets
+node bin/infra-lens.mjs export-mermaid --spec examples/acme-saas.json --env recommended
+node bin/infra-lens.mjs export-mermaid --spec examples/acme-saas.json --view recommended-api --flow web
 node bin/infra-lens.mjs diff --spec examples/acme-saas.json --fromEnv staging --toEnv recommended --out diff.json
 node bin/infra-lens.mjs diff --spec examples/acme-saas.json --fromView staging-api --toView recommended-api
 node bin/infra-lens.mjs tickets --spec examples/acme-saas.json --format jira-csv --out tickets.csv
@@ -66,7 +68,7 @@ node bin/infra-lens.mjs compliance --spec examples/acme-saas.json --area dsar
 
 ## Run with `openai/mcpfs` (Linux/macOS FUSE) or Cross-Platform `materialize`
 
-`infra-lens mcp` implements MCP `tools/list` (**17 tools**), `tools/call`, `resources/list`, `resources/read` (**12 base resources + 1 per environment + 1 per L3 view**), and `prompts/list` / `prompts/get` over stdio JSON-RPC 2.0:
+`infra-lens mcp` implements MCP `tools/list` (**18 tools**), `tools/call`, `resources/list`, `resources/read` (**12 base resources + 2 per environment (`topology-*.json` & `diagram-*.mmd`) + 1 per L3 view**), and `prompts/list` / `prompts/get` over stdio JSON-RPC 2.0:
 
 ```bash
 # Mount live MCP resources/ + executable tools/ via openai/mcpfs (FUSE)
@@ -101,4 +103,8 @@ Select-String -Path .mcpfs/resources/* -Pattern "KMS|GDPR|WAF"
 }
 ```
 
-All **17 exposed MCP tools**: `infra_nodes`, `infra_findings`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff`, `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `get_service_internals`, `get_flow_walkthrough`, `infra_layout`, `infra_blast_radius`.
+### Execution & Concurrency Model
+
+`src/mcp-server.mjs` runs a single `readline` loop over stdio and dispatches each JSON-RPC line synchronously to `dispatchTool`, reloading the spec from disk via `readFileSync` on every call. There are no worker threads, cluster pools, or child-process pools in `src/`: requests are handled strictly **one at a time per process**, and throughput scales horizontally by running **more independent server processes** against the same read-only spec file.
+
+All **18 exposed MCP tools**: `infra_nodes`, `infra_findings`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff`, `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `get_service_internals`, `get_flow_walkthrough`, `infra_layout`, `infra_blast_radius`, `infra_export_mermaid`.

@@ -2048,3 +2048,188 @@ export function exportMarkdown(spec) {
 
   return lines.join("\n");
 }
+
+const MERMAID_RESERVED = new Set(["end", "subgraph", "graph", "flowchart", "class", "classdef", "style", "click", "linkstyle", "direction"]);
+
+function mermaidSafeId(raw, prefix = "n") {
+  const cleaned = String(raw || "node").replace(/[^A-Za-z0-9_]/g, "_").replace(/^_+/, "");
+  const base = cleaned || `${prefix}_node`;
+  if (/^[0-9]/.test(base) || MERMAID_RESERVED.has(base.toLowerCase())) {
+    return `${prefix}_${base}`;
+  }
+  return base;
+}
+
+function mermaidEscapeText(s) {
+  return String(s ?? "")
+    .replace(/"/g, "'")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\r?\n/g, " ")
+    .trim();
+}
+
+function renderSingleMermaidView(spec, viewKey, viewObj, opts = {}) {
+  const dirRaw = String(opts.direction || "LR").toUpperCase();
+  const direction = ["LR", "RL", "TD", "TB", "BT"].includes(dirRaw) ? dirRaw : "LR";
+  const project = spec?.project?.name || "Project";
+  const title = viewObj.title || viewObj.name || viewKey;
+  const level = viewObj.level || (spec?.views?.[viewKey] ? "L3" : "L2");
+  const nodes = Array.isArray(viewObj.nodes) ? viewObj.nodes : [];
+  const edges = Array.isArray(viewObj.edges) ? viewObj.edges : [];
+  const zones = Array.isArray(viewObj.zones) ? viewObj.zones : [];
+
+  // Optional numbered flow overlay for the selected flow key
+  const flowStepsByEdge = new Map();
+  if (opts.flow && spec?.flowSteps?.[opts.flow]) {
+    const wt = getFlowWalkthrough(spec, opts.flow);
+    for (const s of wt.steps || []) {
+      if (s.viewId === viewKey) {
+        const ek = `${s.from}->${s.to}`;
+        if (!flowStepsByEdge.has(ek)) flowStepsByEdge.set(ek, []);
+        flowStepsByEdge.get(ek).push(s.step);
+      }
+    }
+  }
+
+  const lines = [
+    `%% ${mermaidEscapeText(project)} — ${mermaidEscapeText(title)} (${viewKey}, ${level})`,
+    `flowchart ${direction}`,
+  ];
+
+  // Assign each node to a zone if its center lies inside a zone box or matches zone id
+  const idMap = new Map();
+  for (const n of nodes) idMap.set(n.id, mermaidSafeId(n.id, "n"));
+
+  const formatNodeDecl = (n) => {
+    const mid = idMap.get(n.id);
+    const parts = [mermaidEscapeText(n.label || n.id)];
+    const meta = [];
+    if (n.sub) meta.push(mermaidEscapeText(n.sub));
+    if (n.badge && !n.external) meta.push(mermaidEscapeText(n.badge));
+    if (n.external) meta.push("EXT");
+    else if (n.status && n.status !== "ok") meta.push(String(n.status).toUpperCase());
+    if (n.childViewId && spec?.views?.[n.childViewId]) meta.push(`internals:${n.childViewId}`);
+    if (meta.length) parts.push(meta.join(" · "));
+    return `${mid}["${parts.join("\\n")}"]`;
+  };
+
+  const assigned = new Set();
+  const zoneBuckets = zones.map((z, idx) => ({
+    id: mermaidSafeId(z.id || `zone_${idx}`, "z"),
+    label: mermaidEscapeText(z.label || z.title || z.id || `Zone ${idx + 1}`),
+    rect: z,
+    nodes: [],
+  }));
+
+  for (const n of nodes) {
+    let bucket = null;
+    if (n.zone) {
+      bucket = zoneBuckets.find((zb) => zb.rect.id === n.zone || zb.label.toLowerCase() === String(n.zone).toLowerCase());
+    }
+    if (!bucket && Number.isFinite(n.x) && Number.isFinite(n.y)) {
+      const cx = n.x + (Number(n.w) || 196) / 2;
+      const cy = n.y + (Number(n.h) || 84) / 2;
+      bucket = zoneBuckets.find(
+        (zb) =>
+          Number.isFinite(zb.rect.x) &&
+          Number.isFinite(zb.rect.y) &&
+          cx >= zb.rect.x &&
+          cx <= zb.rect.x + (Number(zb.rect.w) || 0) &&
+          cy >= zb.rect.y &&
+          cy <= zb.rect.y + (Number(zb.rect.h) || 0),
+      );
+    }
+    if (bucket) {
+      bucket.nodes.push(n);
+      assigned.add(n.id);
+    }
+  }
+
+  for (const zb of zoneBuckets) {
+    if (!zb.nodes.length) continue;
+    lines.push(`  subgraph ${zb.id}["${zb.label}"]`);
+    for (const n of zb.nodes) {
+      lines.push(`    ${formatNodeDecl(n)}`);
+    }
+    lines.push("  end");
+  }
+
+  for (const n of nodes) {
+    if (!assigned.has(n.id)) {
+      lines.push(`  ${formatNodeDecl(n)}`);
+    }
+  }
+
+  if (edges.length) lines.push("");
+  for (const e of edges) {
+    const fromId = idMap.get(e.from);
+    const toId = idMap.get(e.to);
+    if (!fromId || !toId) continue;
+    const arrow = e.dashed ? "-.->" : "-->";
+    const stepNums = flowStepsByEdge.get(`${e.from}->${e.to}`);
+    const stepPrefix = stepNums?.length ? `(${stepNums.join(",")}) ` : "";
+    const rawLbl = mermaidEscapeText(e.label || "");
+    const fullLbl = `${stepPrefix}${rawLbl}`.trim();
+    if (fullLbl) {
+      lines.push(`  ${fromId} ${arrow}|"${fullLbl}"| ${toId}`);
+    } else {
+      lines.push(`  ${fromId} ${arrow} ${toId}`);
+    }
+  }
+
+  const byClass = { ok: [], warn: [], critical: [], ext: [] };
+  for (const n of nodes) {
+    const mid = idMap.get(n.id);
+    if (n.external) byClass.ext.push(mid);
+    else if (n.status === "critical") byClass.critical.push(mid);
+    else if (n.status === "warn") byClass.warn.push(mid);
+    else byClass.ok.push(mid);
+  }
+
+  const hasStyled = Object.values(byClass).some((arr) => arr.length > 0);
+  if (hasStyled) {
+    lines.push("");
+    lines.push("  classDef ok fill:#141418,stroke:#2ea043,color:#f4f4f5");
+    lines.push("  classDef warn fill:#1c1912,stroke:#d29922,color:#f4f4f5");
+    lines.push("  classDef critical fill:#201315,stroke:#e5534b,color:#f4f4f5");
+    lines.push("  classDef ext fill:#0c0c0f,stroke:#636372,stroke-dasharray: 4 3,color:#cbd5e1");
+    for (const [cls, ids] of Object.entries(byClass)) {
+      if (ids.length) lines.push(`  class ${ids.join(",")} ${cls}`);
+    }
+  }
+
+  return lines.join("\n");
+}
+
+/**
+ * Exports any L2 environment, L3/L4 child view, or the full spec topology as valid Mermaid
+ * flowchart syntax so agents, models, and docs can read the architecture directly without HTML inference.
+ */
+export function exportMermaid(spec, opts = {}) {
+  const envs = spec?.environments || {};
+  const views = spec?.views || {};
+  const fence = "```";
+
+  if (opts.all) {
+    const blocks = [];
+    for (const [ek, envObj] of Object.entries(envs)) {
+      const mmd = renderSingleMermaidView(spec, ek, envObj, opts);
+      blocks.push(`### ${envObj.name || ek} (\`${ek}\`, ${envObj.level || "L2"})\n\n${fence}mermaid\n${mmd}\n${fence}`);
+    }
+    for (const [vk, viewObj] of Object.entries(views)) {
+      const mmd = renderSingleMermaidView(spec, vk, viewObj, opts);
+      blocks.push(`### ${viewObj.title || viewObj.name || vk} (\`${vk}\`, ${viewObj.level || "L3"})\n\n${fence}mermaid\n${mmd}\n${fence}`);
+    }
+    return blocks.join("\n\n") + "\n";
+  }
+
+  const key = opts.view || opts.env || spec?.defaultEnv || Object.keys(envs)[0];
+  const target = getView(spec, key);
+  if (!target) {
+    const available = [...Object.keys(envs), ...Object.keys(views)];
+    throw new Error(`Unknown environment or view "${key}". Available: ${available.join(", ") || "(none)"}`);
+  }
+  const mmd = renderSingleMermaidView(spec, key, target, opts);
+  return opts.fenced ? `${fence}mermaid\n${mmd}\n${fence}\n` : mmd + "\n";
+}

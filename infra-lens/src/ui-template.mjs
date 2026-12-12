@@ -2215,6 +2215,7 @@ export function renderStudioHtml(spec) {
       const exportSvgPngCluster = '<div class="toolbar-group">' +
         '<button class="btn btn-sm" data-action="export-svg" title="' + esc(T.exportSvg) + '">SVG</button>' +
         '<button class="btn btn-sm" data-action="export-png" title="' + esc(T.exportPng) + '">PNG</button>' +
+        '<button class="btn btn-sm" data-action="copy-mermaid" title="' + (LOCALE === "es" ? "Copiar diagrama Mermaid" : "Copy Mermaid diagram") + '">Mermaid</button>' +
       '</div>';
 
       const topBar = '<div class="card row-between" style="padding:9px 12px;">' +
@@ -3104,7 +3105,7 @@ export function renderStudioHtml(spec) {
       const envCount = ENV_KEYS.length;
       const viewKeys = Object.keys(SPEC.views || {});
       const flowStepKeys = Object.keys(SPEC.flowSteps || {});
-      const resourceCount = 12 + envCount + viewKeys.length;
+      const resourceCount = 12 + envCount * 2 + viewKeys.length;
       const sampleDrill = listDrillableNodes(SPEC)[0];
       const cliCheatsheet = [
         "# UNIX CLI (grep / jq / Select-String friendly)",
@@ -3119,9 +3120,10 @@ export function renderStudioHtml(spec) {
           : null),
         "node infra-lens/bin/infra-lens.mjs blast-radius --spec infra-spec.json --env " + ENV_KEYS[0] + " --node " + (SPEC.environments[ENV_KEYS[0]]?.nodes?.[0]?.id || "api"),
         "node infra-lens/bin/infra-lens.mjs layout --spec infra-spec.json --out infra-spec.json",
+        "node infra-lens/bin/infra-lens.mjs export-mermaid --spec infra-spec.json --env " + ENV_KEYS[0],
         "node infra-lens/bin/infra-lens.mjs tickets --spec infra-spec.json --format jira-csv --out tickets.csv",
         "",
-        "# Local stdio MCP Server (17 tools, " + resourceCount + " resources, 2 prompts)",
+        "# Local stdio MCP Server (18 tools, " + resourceCount + " resources, 2 prompts)",
         "node infra-lens/bin/infra-lens.mjs mcp --spec infra-spec.json",
         "",
         "# Mount as UNIX VFS via openai/mcpfs (Linux/macOS FUSE)",
@@ -3391,6 +3393,10 @@ export function renderStudioHtml(spec) {
             exportTopologySvgFile();
           } else if (act === "export-png") {
             exportTopologyPngFile();
+          } else if (act === "copy-mermaid") {
+            const viewKey = state.compareMode ? (state.compareViewB || state.compareB) : (state.activeViewId || state.env);
+            const mmd = exportMermaid(SPEC, { view: viewKey, flow: state.flow !== "all" ? state.flow : undefined });
+            copyText(mmd, LOCALE === "es" ? "Mermaid copiado al portapapeles" : "Mermaid copied to clipboard");
           } else if (act === "zoom") {
             if (val === "in") state.zoom = Math.min(2.2, Number((state.zoom + 0.15).toFixed(2)));
             else if (val === "out") state.zoom = Math.max(0.6, Number((state.zoom - 0.15).toFixed(2)));

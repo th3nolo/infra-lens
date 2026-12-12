@@ -2,6 +2,7 @@ import { createInterface } from "node:readline";
 import {
   dispatchTool as dispatchEngineTool,
   exportMarkdown,
+  exportMermaid,
   generateTickets,
   getFlowWalkthrough,
   getNodeInternals,
@@ -117,6 +118,13 @@ export function buildResources(spec) {
       description: `Topology nodes & edges for environment "${envKey}"`,
       mimeType: "application/json",
       read: () => JSON.stringify(spec.environments[envKey], null, 2) + "\n",
+    });
+    resources.push({
+      uri: `infra://${id}/diagram-${envKey}.mmd`,
+      name: `${id}-diagram-${envKey}.mmd`,
+      description: `Mermaid flowchart diagram for environment "${envKey}" (directly readable by models & agents)`,
+      mimeType: "text/plain",
+      read: () => exportMermaid(spec, { env: envKey }),
     });
   }
 
