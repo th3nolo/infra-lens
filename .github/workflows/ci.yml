@@ -21,6 +21,24 @@ jobs:
         with:
           node-version: 22
 
+      - name: Verify root package.json bin & v2.2.0 version sync
+        run: |
+          node -e "
+            import { existsSync, readFileSync } from 'node:fs';
+            import { resolve } from 'node:path';
+            import { spawnSync } from 'node:child_process';
+            const rootPkg = JSON.parse(readFileSync('package.json', 'utf8'));
+            const subPkg = JSON.parse(readFileSync('infra-lens/package.json', 'utf8'));
+            if (rootPkg.version !== '2.2.0') throw new Error('Expected root package.json version 2.2.0, got ' + rootPkg.version);
+            if (subPkg.version !== '2.2.0') throw new Error('Expected infra-lens/package.json version 2.2.0, got ' + subPkg.version);
+            const binPath = resolve(rootPkg.bin['infra-lens']);
+            if (!existsSync(binPath)) throw new Error('Root bin path missing: ' + binPath);
+            const help = spawnSync('node', [binPath, 'help'], { encoding: 'utf8' });
+            if (help.status !== 0) throw new Error('Root bin help exited with ' + help.status + ': ' + help.stderr);
+            if (!help.stdout.includes('2.2.0')) throw new Error('Expected CLI help to report 2.2.0');
+            console.log('Root package.json bin & v2.2.0 sync PASSED');
+          "
+
       - name: Validate example spec strictly
         run: node .agents/skills/infra-lens-onboarding/scripts/validate-spec.mjs infra-lens/examples/acme-saas.json --strict
 
@@ -30,7 +48,7 @@ jobs:
           node infra-lens/bin/infra-lens.mjs export-md --spec infra-lens/examples/acme-saas.json --out /tmp/acme.md
           node infra-lens/bin/infra-lens.mjs materialize --spec infra-lens/examples/acme-saas.json --out /tmp/mcpfs
 
-      - name: Verify CLI commands & MCP stdio JSON-RPC 2.0 protocol
+      - name: Verify CLI commands (including layout & blast-radius) & MCP stdio JSON-RPC 2.0 protocol
         run: |
           node infra-lens/bin/infra-lens.mjs findings --spec infra-lens/examples/acme-saas.json --sev critical --ndjson
           node infra-lens/bin/infra-lens.mjs capacity --spec infra-lens/examples/acme-saas.json --maxInstances 2 --workerInstances 0 --apiPool 5 --tier standard
@@ -39,6 +57,10 @@ jobs:
           node infra-lens/bin/infra-lens.mjs flow --spec infra-lens/examples/acme-saas.json --flow web --tsv
           node infra-lens/bin/infra-lens.mjs diff --spec infra-lens/examples/acme-saas.json --fromEnv staging --toEnv recommended
           node infra-lens/bin/infra-lens.mjs diff --spec infra-lens/examples/acme-saas.json --fromView staging-api --toView recommended-api
+          node infra-lens/bin/infra-lens.mjs layout --spec infra-lens/examples/acme-saas.json --force --out /tmp/acme-layout.json
+          node .agents/skills/infra-lens-onboarding/scripts/validate-spec.mjs /tmp/acme-layout.json --strict
+          node infra-lens/bin/infra-lens.mjs blast-radius --spec infra-lens/examples/acme-saas.json --env recommended --node db --json
+          node infra-lens/bin/infra-lens.mjs blast-radius --spec infra-lens/examples/acme-saas.json --env recommended --node alb --tsv
           node -e "
             import { spawnSync } from 'node:child_process';
             const reqs = [
@@ -49,11 +71,15 @@ jobs:
               { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'get_service_internals', arguments: { env: 'recommended', nodeId: 'api' } } },
               { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'get_flow_walkthrough', arguments: { flow: 'web' } } },
               { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'infra_diff', arguments: { fromView: 'staging-api', toView: 'recommended-api' } } },
+              { jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'infra_blast_radius', arguments: { env: 'recommended', nodeId: 'db' } } },
+              { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'infra_layout', arguments: { env: 'recommended', force: true } } },
             ].map((x) => JSON.stringify(x)).join('\n') + '\n';
             const res = spawnSync('node', ['infra-lens/bin/infra-lens.mjs', 'mcp', '--spec', 'infra-lens/examples/acme-saas.json'], { input: reqs, encoding: 'utf8' });
             const out = res.stdout.trim().split('\n').map((l) => JSON.parse(l));
-            if (out[0].result.serverInfo.version !== '2.1.0') throw new Error('Bad MCP version: ' + out[0].result.serverInfo.version);
-            if (out[1].result.tools.length !== 15) throw new Error('Expected 15 MCP tools, got ' + out[1].result.tools.length);
+            if (out[0].result.serverInfo.version !== '2.2.0') throw new Error('Bad MCP version: ' + out[0].result.serverInfo.version);
+            if (out[1].result.tools.length !== 17) throw new Error('Expected 17 MCP tools, got ' + out[1].result.tools.length);
+            const toolNames = new Set(out[1].result.tools.map((t) => t.name));
+            if (!toolNames.has('infra_layout') || !toolNames.has('infra_blast_radius')) throw new Error('Missing v2.2 MCP tools');
             if (out[2].result.resources.length !== 17) throw new Error('Expected 17 resources (12 base + 2 envs + 3 views), got ' + out[2].result.resources.length);
             if (!out[3].result.content[0].text.startsWith('Issue Type,Summary')) throw new Error('Expected raw CSV');
             const internals = JSON.parse(out[4].result.content[0].text);
@@ -62,7 +88,42 @@ jobs:
             if (!flowRes.found || flowRes.stepCount !== 5) throw new Error('Bad get_flow_walkthrough response');
             const vdiff = JSON.parse(out[6].result.content[0].text);
             if (vdiff.exportKind !== 'infra-view-diff' || vdiff.summary.totalChanges <= 0) throw new Error('Bad L3 view diff response');
-            console.log('MCP JSON-RPC 2.0 v2.1 protocol checks PASSED');
+            const blast = JSON.parse(out[7].result.content[0].text);
+            if (!blast.found || blast.summary.totalImpacted <= 0) throw new Error('Bad infra_blast_radius response');
+            const laidOut = JSON.parse(out[8].result.content[0].text);
+            if (!laidOut.view?.nodes?.length || !laidOut.spec?.environments?.recommended?.nodes?.length) throw new Error('Bad infra_layout response');
+            console.log('MCP JSON-RPC 2.0 v2.2.0 (17 tools) protocol checks PASSED');
+          "
+
+      - name: Verify PR Architecture Diff GitHub Action (env-diff & two-spec modes)
+        run: |
+          node .github/actions/infra-diff/run.mjs --head-spec infra-lens/examples/acme-saas.json --from-env staging --to-env recommended --post-comment false --out /tmp/pr-env-diff.md
+          node -e "
+            import { readFileSync, writeFileSync } from 'node:fs';
+            import { spawnSync } from 'node:child_process';
+            const envMd = readFileSync('/tmp/pr-env-diff.md', 'utf8');
+            if (!envMd.includes('<!-- infra-lens-pr-diff -->') || !envMd.includes('Topology Delta') || !envMd.includes('Monthly Cost Delta')) {
+              throw new Error('Env diff markdown missing expected sections');
+            }
+            const head = JSON.parse(readFileSync('infra-lens/examples/acme-saas.json', 'utf8'));
+            head.capacityModel.recommended.apiPool = 30;
+            head.findings.push({ id: 'F-CI-TEST', sev: 'critical', repo: 'acme-api', category: 'Capacity', title: 'Synthetic overflow test', file: 'acme-api/src/db/pool.ts:12', impact: 'Pool overflow', fix: 'Reduce pool', nodeIds: ['api', 'db'] });
+            writeFileSync('/tmp/acme-head-modified.json', JSON.stringify(head, null, 2), 'utf8');
+            const res = spawnSync('node', [
+              '.github/actions/infra-diff/run.mjs',
+              '--base-spec', 'infra-lens/examples/acme-saas.json',
+              '--head-spec', '/tmp/acme-head-modified.json',
+              '--post-comment', 'false',
+              '--fail-on-overflow', 'true',
+              '--fail-on-critical', 'true',
+              '--out', '/tmp/pr-two-spec-diff.md',
+            ], { encoding: 'utf8' });
+            if (res.status === 0) throw new Error('Expected non-zero exit when overflow and new critical finding exist');
+            const twoMd = readFileSync('/tmp/pr-two-spec-diff.md', 'utf8');
+            if (!twoMd.includes('OVERFLOW') || !twoMd.includes('F-CI-TEST')) {
+              throw new Error('Two-spec diff markdown missing OVERFLOW or new critical finding');
+            }
+            console.log('PR Architecture Diff action checks PASSED');
           "
 
       - name: Verify polyglot scanner output passes strict validation

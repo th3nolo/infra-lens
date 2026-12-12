@@ -1,0 +1,68 @@
+name: "infra-lens Architecture PR Diff"
+description: "Diffs infra-lens specs on pull requests — reporting Topology Delta, L3 Internal Changes, Rolling-Deploy Capacity Utilization, Monthly Cost Delta, and Risk Findings."
+author: "th3nolo"
+branding:
+  icon: "layers"
+  color: "purple"
+
+inputs:
+  base-spec:
+    description: "Path to the base infra-spec.json for two-file PR diff (optional; omit for single-spec env-to-env diff)."
+    required: false
+    default: ""
+  head-spec:
+    description: "Path to the head infra-spec.json."
+    required: false
+    default: "infra-lens/examples/acme-saas.json"
+  from-env:
+    description: "Source environment key for single-spec env-to-env diff (optional)."
+    required: false
+    default: ""
+  to-env:
+    description: "Target environment key for single-spec env-to-env diff (optional)."
+    required: false
+    default: ""
+  fail-on-overflow:
+    description: "Exit non-zero if rolling-deploy capacity utilization reports OVERFLOW."
+    required: false
+    default: "false"
+  fail-on-critical:
+    description: "Exit non-zero if new critical risk findings are detected."
+    required: false
+    default: "false"
+  post-comment:
+    description: "Create or update a sticky pull request comment with the architecture diff report."
+    required: false
+    default: "true"
+  github-token:
+    description: "GitHub token used to post or update PR comments."
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  report-markdown:
+    description: "Generated Markdown architecture diff report."
+    value: ${{ steps.diff.outputs.report-markdown }}
+  capacity-overflow:
+    description: "Whether rolling-deploy capacity utilization reports OVERFLOW ('true' or 'false')."
+    value: ${{ steps.diff.outputs.capacity-overflow }}
+  new-critical-findings:
+    description: "Count of new critical risk findings detected."
+    value: ${{ steps.diff.outputs.new-critical-findings }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Run infra-lens PR architecture diff
+      id: diff
+      shell: bash
+      env:
+        INPUT_BASE_SPEC: ${{ inputs.base-spec }}
+        INPUT_HEAD_SPEC: ${{ inputs.head-spec }}
+        INPUT_FROM_ENV: ${{ inputs.from-env }}
+        INPUT_TO_ENV: ${{ inputs.to-env }}
+        INPUT_FAIL_ON_OVERFLOW: ${{ inputs.fail-on-overflow }}
+        INPUT_FAIL_ON_CRITICAL: ${{ inputs.fail-on-critical }}
+        INPUT_POST_COMMENT: ${{ inputs.post-comment }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: node "${{ github.action_path }}/run.mjs"

@@ -362,11 +362,26 @@ export function renderStudioHtml(spec) {
     .node-group:hover .node-rect { stroke-width: 1.9px; }
     .node-group.is-dimmed { opacity: 0.35; }
     .node-group.is-step-dimmed { opacity: 0.58; }
+    .node-group.is-blast-dimmed { opacity: 0.34; }
     .node-drill-pill, .node-compare-drill-pill { cursor: pointer; }
     .node-drill-pill:hover rect { stroke: var(--primary); stroke-width: 1.2px; }
     .node-compare-drill-pill:hover rect { stroke: var(--diff-mod); stroke-opacity: 0.9; stroke-width: 1.2px; }
     .edge-group { transition: opacity 0.16s ease; }
     .edge-group.is-dimmed { opacity: 0.35; }
+    .edge-group.is-blast-dimmed { opacity: 0.2; }
+    .blast-pill {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      width: 100%; text-align: left;
+      padding: 6px 9px; border-radius: 7px; font-size: 12px;
+      border: 1px solid var(--border); background: var(--sidebar); color: var(--foreground);
+      transition: border-color .14s, background .14s;
+    }
+    .blast-pill:hover {
+      border-color: color-mix(in srgb, var(--warning) 60%, var(--border));
+      background: var(--muted);
+    }
+    .blast-pill-direct { border-left: 2.5px solid var(--warning); }
+    .blast-pill-trans { border-left: 2.5px dashed var(--warning); }
     .step-badge-hit { cursor: pointer; }
     .step-badge-hit:hover circle { stroke: var(--primary); }
     .breadcrumb-bar {
@@ -604,6 +619,33 @@ export function renderStudioHtml(spec) {
         externalBoundary: "External",
         noChildView: "No internal view defined in this environment.",
         doubleClickHint: "Double-click ⊞ nodes to drill in",
+        exportSvg: "Export SVG",
+        exportPng: "Export PNG (2×)",
+        blastRadius: "Blast Radius",
+        blastToggleHint: "Toggle failure simulation (B)",
+        simulateFailure: "Simulate Failure (Blast Radius)",
+        exitBlastRadius: "Exit Blast Radius",
+        exitEsc: "Exit (Esc)",
+        blastBannerTitle: (lbl) => "Failure Simulation: " + lbl + " down",
+        blastBannerDetail: (d, t, f) => d + " direct · " + t + " transitive components impacted · " + f + " linked findings",
+        blastDownBadge: "DOWN",
+        blastHop1Badge: "HOP 1",
+        blastHop2Badge: "HOP 2",
+        blastOriginStatus: "Failure Origin",
+        blastDirectTitle: "Direct Impacted (Hop 1)",
+        blastTransitiveTitle: "Transitive Impacted (Hop 2+)",
+        blastUnaffected: "Unaffected",
+        blastChildViews: "Impacted L3 Internals",
+        blastLinkedFindings: "SPOF & Failover Findings",
+        blastNoDirect: "No direct dependents impacted.",
+        blastNoTransitive: "No transitive cascade.",
+        blastClickToPivot: "Click any node to pivot failure origin",
+        blastDirectionUp: "caller",
+        blastDirectionDown: "downstream",
+        blastVia: "via",
+        blastInternalsCount: (n) => n + " internals",
+        exportPngError: "PNG export failed",
+        exportSvgEmpty: "No topology diagram to export",
       },
       es: {
         studioTag: "Infra Studio",
@@ -710,6 +752,33 @@ export function renderStudioHtml(spec) {
         externalBoundary: "Externo",
         noChildView: "Sin vista interna definida en este entorno.",
         doubleClickHint: "Doble clic en nodos ⊞ para explorar",
+        exportSvg: "Exportar SVG",
+        exportPng: "Exportar PNG (2×)",
+        blastRadius: "Radio de Impacto",
+        blastToggleHint: "Alternar simulación de fallo (B)",
+        simulateFailure: "Simular Fallo (Radio de Impacto)",
+        exitBlastRadius: "Salir de Radio de Impacto",
+        exitEsc: "Salir (Esc)",
+        blastBannerTitle: (lbl) => "Simulación de Fallo: " + lbl + " caído",
+        blastBannerDetail: (d, t, f) => d + " directos · " + t + " transitivos afectados · " + f + " hallazgos vinculados",
+        blastDownBadge: "CAÍDO",
+        blastHop1Badge: "SALTO 1",
+        blastHop2Badge: "SALTO 2",
+        blastOriginStatus: "Origen del Fallo",
+        blastDirectTitle: "Impacto Directo (Salto 1)",
+        blastTransitiveTitle: "Impacto Transitivo (Salto 2+)",
+        blastUnaffected: "Sin Impacto",
+        blastChildViews: "Internals L3 Afectados",
+        blastLinkedFindings: "Hallazgos SPOF y Failover",
+        blastNoDirect: "Sin dependientes directos afectados.",
+        blastNoTransitive: "Sin cascada transitiva.",
+        blastClickToPivot: "Clic en cualquier nodo para cambiar origen del fallo",
+        blastDirectionUp: "cliente",
+        blastDirectionDown: "dependiente",
+        blastVia: "vía",
+        blastInternalsCount: (n) => n + " internos",
+        exportPngError: "Error al exportar PNG",
+        exportSvgEmpty: "No hay diagrama de topología para exportar",
       },
     };
     let T = UI_I18N[LOCALE] || UI_I18N.en;
@@ -780,12 +849,18 @@ export function renderStudioHtml(spec) {
       : (SPEC.defaultNode && (SPEC.environments[_initEnv]?.nodes || []).some((n) => n.id === SPEC.defaultNode)
         ? SPEC.defaultNode
         : (SPEC.environments[_initEnv]?.nodes?.[0]?.id || null));
+    const _rawBlast = _hp.get("blast");
+    const _initBlastValid = Boolean(_rawBlast && (_initViewObj?.nodes || []).some((n) => n.id === _rawBlast));
+    const _initBlastMode = _initBlastValid && !_initCompareMode;
+    const _initBlastNodeId = _initBlastMode ? _rawBlast : null;
 
     const state = {
       tab: _initTab,
       env: _initEnv,
       activeViewId: _initView,
-      selectedNode: _initSelectedNode,
+      selectedNode: _initBlastNodeId || _initSelectedNode,
+      blastMode: _initBlastMode,
+      blastNodeId: _initBlastNodeId,
       flow: _initFlow,
       activeFlowStep: _initStep,
       labelMode: "all",
@@ -818,6 +893,8 @@ export function renderStudioHtml(spec) {
       state.env = SPEC.defaultEnv && SPEC.environments[SPEC.defaultEnv] ? SPEC.defaultEnv : ENV_KEYS[0];
       state.activeViewId = null;
       state.selectedNode = SPEC.defaultNode || (SPEC.environments[state.env]?.nodes?.[0]?.id || null);
+      state.blastMode = false;
+      state.blastNodeId = null;
       state.compareA = ENV_KEYS[0];
       state.compareB = ENV_KEYS[ENV_KEYS.length - 1];
       state.compareViewA = null;
@@ -913,6 +990,382 @@ export function renderStudioHtml(spec) {
       document.body.removeChild(a);
       setTimeout(() => URL.revokeObjectURL(url), 500);
       showToast(T.downloaded + ": " + filename);
+    }
+
+    // ===== Pure Blast-Radius Helper (prefers shared core.mjs computeBlastRadius) =====
+    function localFallbackBlastRadius(spec, viewKey, nodeId) {
+      const view = getView(spec, viewKey);
+      const nodes = view?.nodes || [];
+      const edges = view?.edges || [];
+      const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+      const originNode = nodeMap.get(nodeId);
+      if (!originNode) {
+        return {
+          found: false, viewKey, origin: null, directImpacted: [], transitiveImpacted: [],
+          impactedNodeIds: [], impactedEdgeKeys: [], unaffectedNodeIds: nodes.map((n) => n.id),
+          linkedFindings: [], childViewImpacts: [],
+          summary: { directCount: 0, transitiveCount: 0, totalImpacted: 0, unaffectedCount: nodes.length, findingCount: 0, severity: "low" },
+        };
+      }
+      const outMap = new Map();
+      const inMap = new Map();
+      for (const e of edges) {
+        if (!outMap.has(e.from)) outMap.set(e.from, []);
+        outMap.get(e.from).push(e);
+        if (!inMap.has(e.to)) inMap.set(e.to, []);
+        inMap.get(e.to).push(e);
+      }
+      const isProvider = (n) => (outMap.get(n.id) || []).length === 0 || /pg|sql|db|postgres|mysql|mongo|queue|valkey|redis|kafka|kms|secret|vault|storage/i.test((n.id || "") + " " + (n.label || ""));
+      const visited = new Set([nodeId]);
+      const directImpacted = [];
+      const transitiveImpacted = [];
+      const impactedEdgeKeys = new Set();
+      const queue = [];
+      const enqueue = (targetId, hop, edge, direction, via) => {
+        impactedEdgeKeys.add(edge.from + "->" + edge.to);
+        if (visited.has(targetId) || !nodeMap.has(targetId)) return;
+        visited.add(targetId);
+        const tn = nodeMap.get(targetId);
+        if (hop === 1) directImpacted.push({ id: tn.id, label: tn.label, status: tn.status || "ok", hop: 1, edgeLabel: edge.label || "", direction });
+        else transitiveImpacted.push({ id: tn.id, label: tn.label, status: tn.status || "ok", hop, via });
+        queue.push({ id: tn.id, hop, direction });
+      };
+      if (isProvider(originNode)) {
+        for (const e of inMap.get(nodeId) || []) enqueue(e.from, 1, e, "upstream", originNode.id);
+      } else {
+        for (const e of outMap.get(nodeId) || []) enqueue(e.to, 1, e, "downstream", originNode.id);
+        for (const e of inMap.get(nodeId) || []) enqueue(e.from, 1, e, "upstream", originNode.id);
+      }
+      while (queue.length) {
+        const cur = queue.shift();
+        const list = cur.direction === "upstream" ? (inMap.get(cur.id) || []) : (outMap.get(cur.id) || []);
+        for (const e of list) {
+          const nextId = cur.direction === "upstream" ? e.from : e.to;
+          enqueue(nextId, cur.hop + 1, e, cur.direction, cur.id);
+        }
+      }
+      const impactedNodeIds = Array.from(visited);
+      const unaffectedNodeIds = nodes.filter((n) => !visited.has(n.id)).map((n) => n.id);
+      const linkedFindings = (spec.findings || []).filter((f) => (f.nodeIds || []).some((id) => visited.has(id)));
+      const childViewImpacts = impactedNodeIds
+        .map((id) => nodeMap.get(id))
+        .filter((n) => n && n.childViewId && spec.views && spec.views[n.childViewId])
+        .map((n) => ({ nodeId: n.id, viewId: n.childViewId, label: n.label, internalCount: (spec.views[n.childViewId].nodes || []).filter((x) => !x.external).length }));
+      const totalImpacted = directImpacted.length + transitiveImpacted.length;
+      const severity = linkedFindings.some((f) => f.sev === "critical") || totalImpacted >= 4 ? "critical" : (totalImpacted >= 2 ? "high" : (totalImpacted >= 1 ? "medium" : "low"));
+      return {
+        found: true,
+        viewKey,
+        origin: { id: originNode.id, label: originNode.label, status: originNode.status || "ok", sub: originNode.sub || "", external: Boolean(originNode.external) },
+        directImpacted,
+        transitiveImpacted,
+        impactedNodeIds,
+        impactedEdgeKeys: Array.from(impactedEdgeKeys),
+        unaffectedNodeIds,
+        linkedFindings,
+        childViewImpacts,
+        summary: { directCount: directImpacted.length, transitiveCount: transitiveImpacted.length, totalImpacted, unaffectedCount: unaffectedNodeIds.length, findingCount: linkedFindings.length, severity },
+      };
+    }
+
+    function runBlastRadius(viewKey, nodeId) {
+      if (typeof computeBlastRadius === "function") {
+        return computeBlastRadius(SPEC, viewKey, nodeId);
+      }
+      return localFallbackBlastRadius(SPEC, viewKey, nodeId);
+    }
+
+    function toggleBlastMode(targetNodeId) {
+      const activeView = getView(SPEC, state.activeViewId || state.env);
+      const nodes = activeView?.nodes || [];
+      if (targetNodeId && nodes.some((n) => n.id === targetNodeId)) {
+        state.blastMode = true;
+        state.blastNodeId = targetNodeId;
+        state.selectedNode = targetNodeId;
+        state.compareMode = false;
+        render();
+        return;
+      }
+      if (state.blastMode) {
+        state.blastMode = false;
+        render();
+        return;
+      }
+      const pick = (state.selectedNode && nodes.some((n) => n.id === state.selectedNode))
+        ? state.selectedNode
+        : (nodes[0]?.id || null);
+      if (!pick) return;
+      state.blastMode = true;
+      state.blastNodeId = pick;
+      state.selectedNode = pick;
+      render();
+    }
+
+    // ===== 100% Offline Publication-Ready SVG & 2x Retina PNG Exporter =====
+    const EXPORT_THEME_FALLBACKS = {
+      dark: {
+        "--background": "#09090b", "--content": "#0c0c0f", "--card": "#111114", "--card-elevated": "#18181c",
+        "--sidebar": "#141418", "--surface-2": "#19191f", "--muted": "#1c1c22", "--border": "#24242c",
+        "--border-subtle": "#1b1b22", "--foreground": "#f4f4f5", "--secondary-fg": "#cbd5e1", "--muted-foreground": "#8e8e9a",
+        "--primary": "#5b8def", "--primary-fg": "#dce8ff", "--success": "#2ea043", "--success-fg": "#7ee787",
+        "--warning": "#d29922", "--warning-fg": "#e3b341", "--error": "#e5534b", "--error-fg": "#ff9492",
+        "--diff-add": "#2ea043", "--diff-add-bg": "rgba(46, 160, 67, 0.12)",
+        "--diff-del": "#e5534b", "--diff-del-bg": "rgba(229, 83, 75, 0.12)",
+        "--diff-mod": "#5b8def", "--diff-mod-bg": "rgba(91, 141, 239, 0.12)",
+        "--svg-dot": "rgba(255, 255, 255, 0.07)", "--svg-node-bg": "#141418", "--svg-node-top": "#17171c",
+        "--svg-node-bot": "#121216", "--svg-ext-bg": "#0e0e12", "--svg-node-border": "#2c2c36",
+        "--svg-chip-bg": "#1b1b22", "--svg-pill-bg": "#111115", "--svg-zone-fill": "rgba(255, 255, 255, 0.014)",
+        "--svg-zone-stroke": "rgba(255, 255, 255, 0.11)", "--svg-edge": "#636372", "--svg-title": "#f4f4f5", "--svg-sub": "#8e8e9a",
+        "--font-sans": "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+        "--font-mono": "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+      },
+      light: {
+        "--background": "#f8f8fa", "--content": "#f3f4f6", "--card": "#ffffff", "--card-elevated": "#ffffff",
+        "--sidebar": "#f4f4f6", "--surface-2": "#f1f1f5", "--muted": "#ebebf0", "--border": "#e2e2e8",
+        "--border-subtle": "#ededf2", "--foreground": "#111115", "--secondary-fg": "#27272a", "--muted-foreground": "#60606c",
+        "--primary": "#2563eb", "--primary-fg": "#1d4ed8", "--success": "#1a7f37", "--success-fg": "#116329",
+        "--warning": "#9a6700", "--warning-fg": "#7d4e00", "--error": "#cf222e", "--error-fg": "#a40e26",
+        "--diff-add": "#1a7f37", "--diff-add-bg": "rgba(26, 127, 55, 0.09)",
+        "--diff-del": "#cf222e", "--diff-del-bg": "rgba(207, 34, 46, 0.09)",
+        "--diff-mod": "#2563eb", "--diff-mod-bg": "rgba(37, 99, 235, 0.09)",
+        "--svg-dot": "rgba(17, 17, 21, 0.08)", "--svg-node-bg": "#ffffff", "--svg-node-top": "#ffffff",
+        "--svg-node-bot": "#fafafa", "--svg-ext-bg": "#f5f5f8", "--svg-node-border": "#d4d4dc",
+        "--svg-chip-bg": "#f4f4f7", "--svg-pill-bg": "#ffffff", "--svg-zone-fill": "rgba(17, 17, 21, 0.018)",
+        "--svg-zone-stroke": "rgba(17, 17, 21, 0.15)", "--svg-edge": "#80808e", "--svg-title": "#111115", "--svg-sub": "#60606c",
+        "--font-sans": "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+        "--font-mono": "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+      },
+    };
+
+    function parseCssColorRgba(raw) {
+      const s = String(raw || "").trim().toLowerCase();
+      if (!s || s === "transparent") return [0, 0, 0, 0];
+      if (s.startsWith("#")) {
+        const hex = s.slice(1);
+        if (hex.length === 3) {
+          return [parseInt(hex[0] + hex[0], 16), parseInt(hex[1] + hex[1], 16), parseInt(hex[2] + hex[2], 16), 1];
+        }
+        if (hex.length === 6) {
+          return [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16), 1];
+        }
+        if (hex.length === 8) {
+          return [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16), parseInt(hex.slice(6, 8), 16) / 255];
+        }
+      }
+      const m = s.match(/^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/);
+      if (m) return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] !== undefined ? Number(m[4]) : 1];
+      return null;
+    }
+
+    function resolveSvgCssValues(svgStr) {
+      const cs = typeof getComputedStyle === "function" ? getComputedStyle(document.documentElement) : null;
+      const fb = EXPORT_THEME_FALLBACKS[currentTheme] || EXPORT_THEME_FALLBACKS.dark;
+      const readVar = (name, fallback) => {
+        const live = cs && typeof cs.getPropertyValue === "function" ? String(cs.getPropertyValue(name) || "").trim() : "";
+        const val = live || fb[name] || (fallback ? String(fallback).trim() : "");
+        return val.replace(/"/g, "'");
+      };
+      let out = String(svgStr || "");
+      for (let pass = 0; pass < 4 && out.includes("var(--"); pass++) {
+        out = out.replace(/var\(\s*(--[a-zA-Z0-9_-]+)(?:\s*,\s*([^)]+))?\s*\)/g, (_, name, fallback) => readVar(name, fallback));
+      }
+      // Resolve color-mix(in srgb, c1 pct%, c2) into concrete hex/rgba for Figma/Preview/Canvas compatibility
+      out = out.replace(/color-mix\(\s*in\s+srgb\s*,\s*([^,]+?)\s+([\d.]+)%\s*,\s*([^)]+?)\s*\)/gi, (full, c1Raw, pctRaw, c2Raw) => {
+        const a = parseCssColorRgba(c1Raw);
+        const b = parseCssColorRgba(c2Raw);
+        const p = Math.max(0, Math.min(100, Number(pctRaw))) / 100;
+        if (!a || !b) return full;
+        if (b[3] === 0) {
+          return "rgba(" + Math.round(a[0]) + ", " + Math.round(a[1]) + ", " + Math.round(a[2]) + ", " + Number((a[3] * p).toFixed(3)) + ")";
+        }
+        const w1 = p;
+        const w2 = 1 - p;
+        const alpha = a[3] * w1 + b[3] * w2;
+        if (alpha <= 0.001) return "transparent";
+        const r = Math.round((a[0] * a[3] * w1 + b[0] * b[3] * w2) / alpha);
+        const g = Math.round((a[1] * a[3] * w1 + b[1] * b[3] * w2) / alpha);
+        const bl = Math.round((a[2] * a[3] * w1 + b[2] * b[3] * w2) / alpha);
+        if (alpha >= 0.999) {
+          return "#" + [r, g, bl].map((x) => Math.max(0, Math.min(255, x)).toString(16).padStart(2, "0")).join("");
+        }
+        return "rgba(" + r + ", " + g + ", " + bl + ", " + Number(alpha.toFixed(3)) + ")";
+      });
+      return out;
+    }
+
+    function exportSlug(s) {
+      return String(s || "view").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "view";
+    }
+
+    function parseSvgViewBox(svgEl) {
+      const raw = String(svgEl.getAttribute("viewBox") || "0 0 1200 600").trim().split(/[\s,]+/).map(Number);
+      if (raw.length === 4 && raw.every((x) => Number.isFinite(x)) && raw[2] > 0 && raw[3] > 0) return raw;
+      return [0, 0, 1200, 600];
+    }
+
+    function serializeCleanSvgInner(svgEl) {
+      const clone = svgEl.cloneNode(true);
+      clone.removeAttribute("style");
+      if (clone.classList) clone.classList.remove("has-hover");
+      if (clone.querySelectorAll) {
+        clone.querySelectorAll(".is-hot").forEach((n) => n.classList && n.classList.remove("is-hot"));
+      }
+      if (typeof XMLSerializer === "function" && clone.childNodes && clone.childNodes.length) {
+        const ser = new XMLSerializer();
+        return Array.from(clone.childNodes).map((c) => ser.serializeToString(c)).join("");
+      }
+      return clone.innerHTML || "";
+    }
+
+    function buildStandaloneTopologySvg() {
+      const svgs = Array.from(document.querySelectorAll(".canvas-svg"));
+      if (!svgs.length) {
+        showToast(T.exportSvgEmpty);
+        return null;
+      }
+      const projectId = exportSlug(SPEC.project?.id || SPEC.project?.name || "infra");
+      const projectName = SPEC.project?.name || "Infra Studio";
+      const inlineStyle = "<style>" +
+        "text { font-family: var(--font-sans); }" +
+        ".edge-flow { stroke-dasharray: 5 5; }" +
+        ".edge-label-hover-only { opacity: 0; }" +
+        ".node-group.is-dimmed { opacity: 0.35; }" +
+        ".node-group.is-step-dimmed { opacity: 0.58; }" +
+        ".node-group.is-blast-dimmed { opacity: 0.34; }" +
+        ".edge-group.is-dimmed { opacity: 0.35; }" +
+        ".edge-group.is-blast-dimmed { opacity: 0.2; }" +
+      "</style>";
+
+      let W = 0;
+      let H = 0;
+      let innerContent = "";
+      let watermarkTitle = "";
+      let viewSlug = "";
+
+      if (state.compareMode && svgs.length >= 2) {
+        const cmp = buildComparePayload();
+        const [vxA, vyA, vwA, vhA] = parseSvgViewBox(svgs[0]);
+        const [vxB, vyB, vwB, vhB] = parseSvgViewBox(svgs[1]);
+        const padX = 28, padTop = 24, hdrH = 38, gap = 24, footerH = 34, padBot = 12;
+        const panelH = Math.max(vhA, vhB);
+        W = Math.ceil(padX * 2 + vwA + gap + vwB);
+        H = Math.ceil(padTop + hdrH + panelH + footerH + padBot);
+        const ax = padX;
+        const bx = padX + vwA + gap;
+        const panelY = padTop;
+        const drawPanelFrame = (x, w, pill, title) =>
+          '<g>' +
+            '<rect x="' + x + '" y="' + panelY + '" width="' + w + '" height="' + (hdrH + panelH) + '" rx="10" fill="none" stroke="var(--border)" stroke-width="1"/>' +
+            '<rect x="' + x + '" y="' + panelY + '" width="' + w + '" height="' + hdrH + '" rx="10" fill="var(--card)" stroke="var(--border)" stroke-width="1"/>' +
+            '<rect x="' + (x + 12) + '" y="' + (panelY + 9) + '" width="20" height="20" rx="5" fill="var(--surface-2)" stroke="var(--border)" stroke-width="1"/>' +
+            '<text x="' + (x + 22) + '" y="' + (panelY + 23) + '" text-anchor="middle" fill="var(--secondary-fg)" font-family="var(--font-mono)" font-size="11" font-weight="700">' + esc(pill) + '</text>' +
+            '<text x="' + (x + 40) + '" y="' + (panelY + 23.5) + '" fill="var(--foreground)" font-size="12.5" font-weight="700">' + esc(title) + '</text>' +
+          '</g>';
+        innerContent =
+          drawPanelFrame(ax, vwA, "A", cmp.fromName) +
+          drawPanelFrame(bx, vwB, "B", cmp.toName) +
+          '<svg x="' + ax + '" y="' + (panelY + hdrH) + '" width="' + vwA + '" height="' + vhA + '" viewBox="' + vxA + ' ' + vyA + ' ' + vwA + ' ' + vhA + '">' + serializeCleanSvgInner(svgs[0]) + '</svg>' +
+          '<svg x="' + bx + '" y="' + (panelY + hdrH) + '" width="' + vwB + '" height="' + vhB + '" viewBox="' + vxB + ' ' + vyB + ' ' + vwB + ' ' + vhB + '">' + serializeCleanSvgInner(svgs[1]) + '</svg>';
+        watermarkTitle = cmp.fromName + " ⇄ " + cmp.toName;
+        viewSlug = cmp.fromSlug + "-vs-" + cmp.toSlug;
+      } else {
+        const [vx, vy, vw, vh] = parseSvgViewBox(svgs[0]);
+        const padX = 28, padTop = 26, footerH = 34, padBot = 12;
+        W = Math.ceil(vw + padX * 2);
+        H = Math.ceil(vh + padTop + footerH + padBot);
+        innerContent = '<svg x="' + padX + '" y="' + padTop + '" width="' + vw + '" height="' + vh + '" viewBox="' + vx + ' ' + vy + ' ' + vw + ' ' + vh + '">' + serializeCleanSvgInner(svgs[0]) + '</svg>';
+        if (state.compareMode) {
+          const cmp = buildComparePayload();
+          const showA = state.compareFlipSide === "A";
+          watermarkTitle = (showA ? "A · " + cmp.fromName : "B · " + cmp.toName);
+          viewSlug = showA ? cmp.fromSlug : cmp.toSlug;
+        } else {
+          const vKey = state.activeViewId || state.env;
+          const vObj = getView(SPEC, vKey) || {};
+          watermarkTitle = vObj.title || vObj.name || vKey;
+          if (state.blastMode && state.blastNodeId) {
+            const oNode = (vObj.nodes || []).find((n) => n.id === state.blastNodeId);
+            watermarkTitle += " · " + T.blastRadius + ": " + (oNode ? oNode.label : state.blastNodeId);
+          }
+          viewSlug = vKey;
+        }
+      }
+
+      const footY = H - 16;
+      const watermark = projectName + " · " + watermarkTitle + " · infra-lens";
+      const rawSvg =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '">' +
+          inlineStyle +
+          '<defs><pattern id="export-dot-grid" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r="1" fill="var(--svg-dot)"/></pattern></defs>' +
+          '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="var(--content)"/>' +
+          '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="url(#export-dot-grid)"/>' +
+          innerContent +
+          '<line x1="28" y1="' + (H - 36) + '" x2="' + (W - 28) + '" y2="' + (H - 36) + '" stroke="var(--border)" stroke-width="1" opacity="0.7"/>' +
+          '<text x="28" y="' + footY + '" fill="var(--muted-foreground)" font-family="var(--font-mono)" font-size="10.5" font-weight="600">' + esc(watermark) + '</text>' +
+        '</svg>';
+
+      const svgString = resolveSvgCssValues(rawSvg);
+      const filenameBase = projectId + "-" + exportSlug(viewSlug) + "-" + currentTheme;
+      return { svgString, width: W, height: H, filenameBase };
+    }
+
+    function exportTopologySvgFile() {
+      const built = buildStandaloneTopologySvg();
+      if (!built) return null;
+      downloadFile(built.filenameBase + ".svg", built.svgString, "image/svg+xml;charset=utf-8");
+      return built;
+    }
+
+    function exportTopologyPngFile() {
+      const built = buildStandaloneTopologySvg();
+      if (!built) return null;
+      const scale = 2;
+      const svgBlob = new Blob([built.svgString], { type: "image/svg+xml;charset=utf-8" });
+      const url = URL.createObjectURL(svgBlob);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.round(built.width * scale);
+          canvas.height = Math.round(built.height * scale);
+          const ctx = canvas.getContext("2d");
+          ctx.scale(scale, scale);
+          ctx.drawImage(img, 0, 0, built.width, built.height);
+          URL.revokeObjectURL(url);
+          const pngName = built.filenameBase + ".png";
+          if (typeof canvas.toBlob === "function") {
+            canvas.toBlob((pngBlob) => {
+              if (!pngBlob) { showToast(T.exportPngError); return; }
+              const pUrl = URL.createObjectURL(pngBlob);
+              const a = document.createElement("a");
+              a.href = pUrl;
+              a.download = pngName;
+              document.body.appendChild(a);
+              a.click();
+              document.body.removeChild(a);
+              setTimeout(() => URL.revokeObjectURL(pUrl), 500);
+              showToast(T.downloaded + ": " + pngName);
+            }, "image/png");
+          } else {
+            const a = document.createElement("a");
+            a.href = canvas.toDataURL("image/png");
+            a.download = pngName;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            showToast(T.downloaded + ": " + pngName);
+          }
+        } catch {
+          URL.revokeObjectURL(url);
+          showToast(T.exportPngError);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        showToast(T.exportPngError);
+      };
+      img.src = url;
+      return built;
     }
 
     // Complete offline Markdown -> HTML renderer (supports GFM tables, fenced code blocks, lists, headings, blockquotes)
@@ -1090,6 +1543,12 @@ export function renderStudioHtml(spec) {
       const internalDiffs = opts.internalDiffs || null;
       const flowWalkthrough = !isCompare && opts.flowWalkthrough && opts.flowWalkthrough.found ? opts.flowWalkthrough : null;
       const activeFlowStep = Number(opts.activeFlowStep || 0);
+      const blast = !isCompare && opts.blastResult && opts.blastResult.found ? opts.blastResult : null;
+      const blastOriginId = blast && blast.origin ? blast.origin.id : null;
+      const blastDirectSet = blast ? new Set((blast.directImpacted || []).map((x) => x.id)) : null;
+      const blastTransMap = blast ? new Map((blast.transitiveImpacted || []).map((x) => [x.id, x])) : null;
+      const blastEdgeSet = blast ? new Set(blast.impactedEdgeKeys || []) : null;
+      const blastImpactedSet = blast ? new Set(blast.impactedNodeIds || []) : null;
       const stepsByEdge = new Map();
       let activeStepInView = null;
       if (flowWalkthrough) {
@@ -1136,9 +1595,14 @@ export function renderStudioHtml(spec) {
         const isStepFocusedEdge = Boolean(activeStepInView && activeStepInView.from === e.from && activeStepInView.to === e.to);
         const matchFlow = activeFlow === "all" || (e.flows || []).includes(activeFlow) || hasEdgeStep;
         const isDimmed = isCompare && focusDelta && !edt;
-        const isStepDimmed = Boolean(activeStepInView && !isStepFocusedEdge);
+        const isStepDimmed = Boolean(!blast && activeStepInView && !isStepFocusedEdge);
+        const isBlastEdge = Boolean(blast && blastEdgeSet.has(ek));
+        const isBlastHop1Edge = Boolean(isBlastEdge && (e.from === blastOriginId || e.to === blastOriginId));
+        const isBlastDimmed = Boolean(blast && !isBlastEdge);
         let baseOpacity = !matchFlow ? 0.14 : (isDimmed ? 0.35 : 0.94);
-        if (activeStepInView) {
+        if (blast) {
+          baseOpacity = isBlastHop1Edge ? 1 : (isBlastEdge ? 0.96 : 0.2);
+        } else if (activeStepInView) {
           baseOpacity = isStepFocusedEdge ? 1 : (hasEdgeStep ? 0.55 : 0.28);
         } else if (flowWalkthrough) {
           baseOpacity = hasEdgeStep ? 0.98 : (matchFlow ? 0.55 : 0.14);
@@ -1159,6 +1623,14 @@ export function renderStudioHtml(spec) {
             stroke = "var(--diff-mod)"; marker = "arr-mod"; strokeW = 1.95;
           } else {
             stroke = "var(--svg-edge)"; marker = "arr-def"; strokeW = 1.5;
+          }
+        } else if (blast) {
+          if (isBlastHop1Edge) {
+            stroke = "var(--error)"; marker = "arr-crit"; strokeW = 2.25; dashAttr = 'class="edge-flow"';
+          } else if (isBlastEdge) {
+            stroke = "var(--warning)"; marker = "arr-warn"; strokeW = 1.95; dashAttr = 'class="edge-flow"';
+          } else {
+            stroke = "var(--svg-edge)"; marker = "arr-def"; strokeW = 1.4;
           }
         } else if (isStepFocusedEdge) {
           stroke = "var(--primary)"; marker = "arr-pri"; strokeW = 2.4;
@@ -1192,14 +1664,16 @@ export function renderStudioHtml(spec) {
 
         const isSideCompact = isCompare && opts.compareLayout === "side";
         const hoverOnlyLabel = isSideCompact && !edt;
-        const showLabel = e.label && (isCompare ? true : (opts.labelMode !== "compact" || (matchFlow && activeFlow !== "all") || hasEdgeStep || tone === "critical" || tone === "warn"));
+        const showLabel = e.label && (isCompare ? true : (opts.labelMode !== "compact" || (matchFlow && activeFlow !== "all") || hasEdgeStep || isBlastEdge || tone === "critical" || tone === "warn"));
         const fontSz = isSideCompact ? 9.8 : 10.2;
         const pillH = isSideCompact ? 19 : 20;
         const pillW = e.label ? Math.max(58, e.label.length * (isSideCompact ? 6.1 : 6.4) + 16) : 0;
         const pillBorder = isCompare
           ? (edt ? stroke : "var(--svg-node-border)")
-          : (isStepFocusedEdge ? "var(--primary)" : ((tone === "critical" || tone === "error" || tone === "warn") ? stroke : (hasEdgeStep ? "var(--primary)" : "var(--svg-node-border)")));
-        const pillBorderOp = isStepFocusedEdge ? "0.95" : ((isCompare ? Boolean(edt) : (tone === "critical" || tone === "error" || tone === "warn" || hasEdgeStep)) ? "0.56" : "0.9");
+          : (blast
+            ? (isBlastEdge ? stroke : "var(--svg-node-border)")
+            : (isStepFocusedEdge ? "var(--primary)" : ((tone === "critical" || tone === "error" || tone === "warn") ? stroke : (hasEdgeStep ? "var(--primary)" : "var(--svg-node-border)"))));
+        const pillBorderOp = (isStepFocusedEdge || isBlastHop1Edge) ? "0.95" : ((isCompare ? Boolean(edt) : (isBlastEdge || tone === "critical" || tone === "error" || tone === "warn" || hasEdgeStep)) ? "0.62" : "0.9");
 
         let labelSvg = "";
         if (hasEdgeStep) {
@@ -1237,7 +1711,7 @@ export function renderStudioHtml(spec) {
             '<text x="' + lx + '" y="' + (ly + 3.4) + '" text-anchor="middle" fill="var(--svg-title)" font-size="' + fontSz + '" font-weight="600">' + esc(e.label) + '</text></g>';
         }
 
-        return '<g class="edge-group' + (isDimmed ? ' is-dimmed' : '') + (isStepDimmed ? ' is-step-dimmed' : '') + '" data-from="' + esc(e.from) + '" data-to="' + esc(e.to) + '" opacity="' + baseOpacity + '">' +
+        return '<g class="edge-group' + (isDimmed ? ' is-dimmed' : '') + (isStepDimmed ? ' is-step-dimmed' : '') + (isBlastDimmed ? ' is-blast-dimmed' : '') + '" data-from="' + esc(e.from) + '" data-to="' + esc(e.to) + '" opacity="' + baseOpacity + '">' +
           '<path d="' + pathD + '" fill="none" stroke="' + stroke + '" stroke-width="' + strokeW + '" ' +
           dashAttr + ' marker-end="url(#' + marker + '-' + uid + ')" stroke-linejoin="round" stroke-linecap="round"/>' +
           labelSvg + '</g>';
@@ -1259,10 +1733,15 @@ export function renderStudioHtml(spec) {
         const c = statusColor(n.status);
         const dt = isCompare ? diffTags[n.id] : null;
         const isDimmed = isCompare && focusDelta && !dt;
-        const isStepNodeHot = Boolean(activeStepInView && (activeStepInView.from === n.id || activeStepInView.to === n.id));
-        const isStepDimmed = Boolean(activeStepInView && !isStepNodeHot);
+        const isStepNodeHot = Boolean(!blast && activeStepInView && (activeStepInView.from === n.id || activeStepInView.to === n.id));
+        const isStepDimmed = Boolean(!blast && activeStepInView && !isStepNodeHot);
+        const isBlastOrigin = Boolean(blast && n.id === blastOriginId);
+        const isBlastDirect = Boolean(blast && !isBlastOrigin && blastDirectSet.has(n.id));
+        const blastTransRec = blast && !isBlastOrigin && !isBlastDirect ? blastTransMap.get(n.id) : null;
+        const isBlastTrans = Boolean(blastTransRec);
+        const isBlastDimmed = Boolean(blast && !blastImpactedSet.has(n.id));
 
-        // Card border & accent logic: Monochrome-first for healthy, calm dashed recessed for external boundaries, semantic punctuation for risks/diffs
+        // Card border & accent logic: Monochrome-first for healthy, calm dashed recessed for external boundaries, semantic punctuation for risks/diffs/blast
         let rectStroke = "var(--svg-node-border)";
         let rectStrokeW = 1.1;
         let rectDash = isExternal ? ' stroke-dasharray="4 3"' : "";
@@ -1273,6 +1752,7 @@ export function renderStudioHtml(spec) {
         let iconStroke = "var(--muted-foreground)";
         let topRightSvg = "";
         let cardOpacity = "";
+        let blastTagW = 0;
 
         const extTagSvg = '<g><rect x="' + (n.x + n.w - 36) + '" y="' + (n.y + 9) + '" width="28" height="15" rx="4" fill="var(--surface-2)" stroke="var(--border)" stroke-width="0.8"/>' +
           '<text x="' + (n.x + n.w - 22) + '" y="' + (n.y + 19.2) + '" text-anchor="middle" fill="var(--muted-foreground)" font-family="var(--font-mono)" font-size="7.8" font-weight="600">EXT</text></g>';
@@ -1301,6 +1781,45 @@ export function renderStudioHtml(spec) {
               ? extTagSvg
               : '<circle cx="' + (n.x + n.w - 14) + '" cy="' + (n.y + 18) + '" r="3" fill="' + c + '"/>';
           }
+        } else if (blast) {
+          if (isBlastOrigin) {
+            rectStroke = "var(--error)";
+            rectStrokeW = 2;
+            rectDash = "";
+            iconBg = 'color-mix(in srgb, var(--error) 14%, var(--surface-2))';
+            iconBorder = 'color-mix(in srgb, var(--error) 45%, var(--svg-node-border))';
+            iconStroke = "var(--error)";
+            const lbl = T.blastDownBadge;
+            blastTagW = Math.max(36, Math.round(lbl.length * 6.2 + 12));
+            topRightSvg = '<g><rect x="' + (n.x + n.w - blastTagW - 8) + '" y="' + (n.y + 9) + '" width="' + blastTagW + '" height="16" rx="4" fill="var(--diff-del-bg)" stroke="var(--diff-del)" stroke-opacity="0.55" stroke-width="0.9"/>' +
+              '<text x="' + (n.x + n.w - blastTagW / 2 - 8) + '" y="' + (n.y + 19.6) + '" text-anchor="middle" fill="var(--diff-del)" font-family="var(--font-mono)" font-size="8" font-weight="700">' + esc(lbl) + '</text></g>';
+          } else if (isBlastDirect) {
+            rectStroke = "var(--warning)";
+            rectStrokeW = 1.5;
+            rectDash = isExternal ? ' stroke-dasharray="4 3"' : "";
+            iconBg = 'color-mix(in srgb, var(--warning) 12%, var(--surface-2))';
+            iconBorder = 'color-mix(in srgb, var(--warning) 40%, var(--svg-node-border))';
+            iconStroke = "var(--warning)";
+            const lbl = T.blastHop1Badge;
+            blastTagW = Math.max(38, Math.round(lbl.length * 5.8 + 12));
+            topRightSvg = '<g><rect x="' + (n.x + n.w - blastTagW - 8) + '" y="' + (n.y + 9) + '" width="' + blastTagW + '" height="16" rx="4" fill="rgba(210,153,34,0.14)" stroke="var(--warning)" stroke-opacity="0.5" stroke-width="0.85"/>' +
+              '<text x="' + (n.x + n.w - blastTagW / 2 - 8) + '" y="' + (n.y + 19.6) + '" text-anchor="middle" fill="var(--warning-fg)" font-family="var(--font-mono)" font-size="7.9" font-weight="700">' + esc(lbl) + '</text></g>';
+          } else if (isBlastTrans) {
+            rectStroke = "var(--warning)";
+            rectStrokeW = 1.2;
+            rectDash = ' stroke-dasharray="5 3"';
+            iconBg = 'color-mix(in srgb, var(--warning) 8%, var(--surface-2))';
+            iconBorder = 'color-mix(in srgb, var(--warning) 30%, var(--svg-node-border))';
+            iconStroke = "var(--warning)";
+            const lbl = (LOCALE === "es" ? "SALTO " : "HOP ") + (blastTransRec.hop || 2);
+            blastTagW = Math.max(38, Math.round(lbl.length * 5.8 + 12));
+            topRightSvg = '<g><rect x="' + (n.x + n.w - blastTagW - 8) + '" y="' + (n.y + 9) + '" width="' + blastTagW + '" height="16" rx="4" fill="rgba(210,153,34,0.10)" stroke="var(--warning)" stroke-opacity="0.4" stroke-width="0.8"/>' +
+              '<text x="' + (n.x + n.w - blastTagW / 2 - 8) + '" y="' + (n.y + 19.6) + '" text-anchor="middle" fill="var(--warning-fg)" font-family="var(--font-mono)" font-size="7.9" font-weight="700">' + esc(lbl) + '</text></g>';
+          } else {
+            topRightSvg = isExternal
+              ? extTagSvg
+              : '<circle cx="' + (n.x + n.w - 14) + '" cy="' + (n.y + 18) + '" r="3" fill="' + c + '"/>';
+          }
         } else {
           if (isExternal) {
             topRightSvg = extTagSvg;
@@ -1320,18 +1839,20 @@ export function renderStudioHtml(spec) {
           }
         }
 
-        if (isSel) {
+        if (!blast && isSel) {
           rectStroke = "var(--primary)";
           rectStrokeW = 2;
-        } else if (isStepNodeHot && !isCompare) {
+        } else if (!blast && isStepNodeHot && !isCompare) {
           rectStroke = "var(--primary)";
           rectStrokeW = 1.75;
         }
-        const selRingSvg = isSel
-          ? '<rect x="' + (n.x - 3) + '" y="' + (n.y - 3) + '" width="' + (n.w + 6) + '" height="' + (n.h + 6) + '" rx="13" fill="none" stroke="var(--primary)" stroke-width="3" stroke-opacity="0.22" pointer-events="none"/>'
-          : (isStepNodeHot && !isCompare
-            ? '<rect x="' + (n.x - 2.5) + '" y="' + (n.y - 2.5) + '" width="' + (n.w + 5) + '" height="' + (n.h + 5) + '" rx="12.5" fill="none" stroke="var(--primary)" stroke-width="2" stroke-opacity="0.2" pointer-events="none"/>'
-            : "");
+        const selRingSvg = isBlastOrigin
+          ? '<rect x="' + (n.x - 3.5) + '" y="' + (n.y - 3.5) + '" width="' + (n.w + 7) + '" height="' + (n.h + 7) + '" rx="13.5" fill="none" stroke="var(--error)" stroke-width="3" stroke-opacity="0.22" pointer-events="none"/>'
+          : (!blast && isSel
+            ? '<rect x="' + (n.x - 3) + '" y="' + (n.y - 3) + '" width="' + (n.w + 6) + '" height="' + (n.h + 6) + '" rx="13" fill="none" stroke="var(--primary)" stroke-width="3" stroke-opacity="0.22" pointer-events="none"/>'
+            : (!blast && isStepNodeHot && !isCompare
+              ? '<rect x="' + (n.x - 2.5) + '" y="' + (n.y - 2.5) + '" width="' + (n.w + 5) + '" height="' + (n.h + 5) + '" rx="12.5" fill="none" stroke="var(--primary)" stroke-width="2" stroke-opacity="0.2" pointer-events="none"/>'
+              : ""));
 
         // Bottom-right micro-pill: Single mode drillable (⊞ N) OR Compare mode internal diff (⊞ ΔN)
         let rightPillSvg = "";
@@ -1390,12 +1911,13 @@ export function renderStudioHtml(spec) {
             '<text x="' + (n.x + 18.5) + '" y="' + (n.y + n.h - 12.6) + '" fill="' + chipText + '" font-family="var(--font-mono)" font-size="' + badgeFs + '" font-weight="500">' + esc(badgeStr) + '</text>';
         }
 
-        // Untruncated node title with graceful font-size scaling so it never collides with top-right pills (EXT, +NEW, ΔMOD)
+        // Untruncated node title with graceful font-size scaling so it never collides with top-right pills (EXT, +NEW, ΔMOD, DOWN, HOP 1/2)
         const rawTitle = String(n.label || "");
         const hasDiffTag = Boolean(isCompare && dt);
-        const hasExtTag = Boolean(isExternal && !hasDiffTag);
-        const titleX = hasDiffTag ? (n.x + 35) : (n.x + 37);
-        const rightReserve = hasDiffTag ? 46 : (hasExtTag ? 40 : 22);
+        const hasBlastTag = Boolean(blastTagW > 0);
+        const hasExtTag = Boolean(isExternal && !hasDiffTag && !hasBlastTag);
+        const titleX = (hasDiffTag || hasBlastTag) ? (n.x + 35) : (n.x + 37);
+        const rightReserve = hasBlastTag ? (blastTagW + 13) : (hasDiffTag ? 46 : (hasExtTag ? 40 : 22));
         const titleMaxW = Math.max(60, n.w - (titleX - n.x) - rightReserve);
         let titleFontSz = 12.4;
         if (estTextW(rawTitle, 12.4) > titleMaxW) titleFontSz = 11.4;
@@ -1407,7 +1929,7 @@ export function renderStudioHtml(spec) {
         const filterAttr = isExternal ? "" : (' filter="url(#node-shadow-' + uid + ')"');
         const titleOpacityAttr = isExternal ? ' opacity="0.88"' : "";
 
-        return '<g class="node-group' + (isDimmed ? ' is-dimmed' : '') + (isStepDimmed ? ' is-step-dimmed' : '') + '" data-node="' + esc(n.id) + '" data-env="' + esc(envKey) + '"' + drillViewAttr + compareDrillAttrs + filterAttr + cardOpacity + '>' +
+        return '<g class="node-group' + (isDimmed ? ' is-dimmed' : '') + (isStepDimmed ? ' is-step-dimmed' : '') + (isBlastDimmed ? ' is-blast-dimmed' : '') + '" data-node="' + esc(n.id) + '" data-env="' + esc(envKey) + '"' + drillViewAttr + compareDrillAttrs + filterAttr + cardOpacity + '>' +
           selRingSvg +
           '<rect class="node-rect" x="' + n.x + '" y="' + n.y + '" width="' + n.w + '" height="' + n.h + '" rx="10" fill="' + rectFill + '" stroke="' + rectStroke + '" stroke-width="' + rectStrokeW + '"' + rectDash + '/>' +
           topTintSvg +
@@ -1484,7 +2006,7 @@ export function renderStudioHtml(spec) {
               '<button class="tab-btn' + (state.tab === k ? " active" : "") + '" data-tab="' + k + '">' + esc(lbl) + '</button>'
             ).join("") +
           '</nav>' +
-          '<span class="xs muted" style="display:flex;align-items:center;gap:5px;"><span class="kbd">1-6</span><span class="kbd">T</span><span class="kbd">+/-</span><span class="kbd">Esc</span><span class="kbd">/</span></span>' +
+          '<span class="xs muted" style="display:flex;align-items:center;gap:5px;"><span class="kbd">1-6</span><span class="kbd">T</span><span class="kbd">B</span><span class="kbd">+/-</span><span class="kbd">Esc</span><span class="kbd">/</span></span>' +
         '</div>' +
       '</header>';
     }
@@ -1621,6 +2143,8 @@ export function renderStudioHtml(spec) {
       const v = SPEC.views[viewId];
       if (v.parentEnv && SPEC.environments[v.parentEnv]) state.env = v.parentEnv;
       state.activeViewId = viewId;
+      state.blastMode = false;
+      state.blastNodeId = null;
       const firstInternal = (v.nodes || []).find((n) => !n.external) || (v.nodes || [])[0];
       state.selectedNode = firstInternal ? firstInternal.id : null;
       state.zoom = 1;
@@ -1675,12 +2199,22 @@ export function renderStudioHtml(spec) {
         : null;
       const node = (activeView.nodes || []).find((n) => n.id === state.selectedNode) || (activeView.nodes || [])[0];
       const linkedFindings = node ? (SPEC.findings || []).filter((f) => (f.nodeIds || []).includes(node.id)) : [];
+      const activeBlastNodeId = state.blastMode && !state.compareMode
+        ? ((activeView.nodes || []).some((n) => n.id === state.blastNodeId) ? state.blastNodeId : (node ? node.id : null))
+        : null;
+      const blastResult = activeBlastNodeId ? runBlastRadius(currentViewKey, activeBlastNodeId) : null;
+      const isBlastActive = Boolean(blastResult && blastResult.found);
 
       const zoomCluster = '<div class="toolbar-group">' +
         '<button class="btn btn-sm btn-icon" data-action="zoom" data-val="out" title="Zoom out (−)">−</button>' +
         '<span class="xs mono muted" style="padding:0 5px;">' + Math.round(state.zoom * 100) + '%</span>' +
         '<button class="btn btn-sm btn-icon" data-action="zoom" data-val="in" title="Zoom in (+)">+</button>' +
         '<button class="btn btn-sm" data-action="zoom" data-val="reset" title="Reset zoom (0)">' + T.zoomFit + '</button>' +
+      '</div>';
+
+      const exportSvgPngCluster = '<div class="toolbar-group">' +
+        '<button class="btn btn-sm" data-action="export-svg" title="' + esc(T.exportSvg) + '">SVG</button>' +
+        '<button class="btn btn-sm" data-action="export-png" title="' + esc(T.exportPng) + '">PNG</button>' +
       '</div>';
 
       const topBar = '<div class="card row-between" style="padding:9px 12px;">' +
@@ -1703,6 +2237,7 @@ export function renderStudioHtml(spec) {
         '<div class="row" style="gap:8px;">' +
           (!state.compareMode
             ? zoomCluster +
+              exportSvgPngCluster +
               '<button class="btn btn-sm" data-action="export-env">' + T.exportEnvJson + '</button>'
             : '<div class="toolbar-group">' +
                 '<button class="btn btn-sm' + (state.compareLayout === "flip" ? " active" : "") + '" data-action="set-clayout" data-val="flip">' + T.compareFlip + '</button>' +
@@ -1712,6 +2247,7 @@ export function renderStudioHtml(spec) {
               '<button class="btn btn-sm' + (state.compareFocusDelta ? " active" : "") + '" data-action="toggle-focus-delta" title="Dim unchanged nodes and edges">' + T.compareFocusDelta + '</button>' +
               zoomCluster +
               '<div class="row" style="gap:5px;">' +
+                exportSvgPngCluster +
                 '<button class="btn btn-sm" data-action="export-diff">' + T.exportDiffJson + '</button>' +
                 '<button class="btn btn-sm" data-action="copy-adr-prompt">' + T.copyAdrPrompt + '</button>' +
               '</div>'
@@ -1990,9 +2526,18 @@ export function renderStudioHtml(spec) {
         : '';
 
       const stripAccent = (activeView.bannerTone === "critical" || activeView.bannerTone === "error") ? "var(--error)" : activeView.bannerTone === "ok" ? "var(--success)" : "var(--warning)";
-      const statusStrip = activeView.bannerText
-        ? '<div class="status-strip" style="--strip-accent:' + stripAccent + ';"><span class="dot" style="background:' + stripAccent + ';"></span><div><strong>' + esc(activeView.title || activeView.name || currentViewKey) + '</strong> — ' + esc(activeView.bannerText) + '</div></div>'
-        : '';
+      const statusStrip = isBlastActive
+        ? '<div class="status-strip" style="--strip-accent:var(--error);justify-content:space-between;">' +
+            '<div class="row" style="gap:9px;min-width:0;flex:1;">' +
+              '<span class="dot" style="background:var(--error);"></span>' +
+              '<div><strong>' + esc(T.blastBannerTitle(blastResult.origin.label)) + '</strong> — ' +
+              esc(T.blastBannerDetail(blastResult.summary.directCount, blastResult.summary.transitiveCount, blastResult.summary.findingCount)) + '</div>' +
+            '</div>' +
+            '<button class="btn btn-sm" data-action="exit-blast">' + esc(T.exitEsc) + '</button>' +
+          '</div>'
+        : (activeView.bannerText
+          ? '<div class="status-strip" style="--strip-accent:' + stripAccent + ';"><span class="dot" style="background:' + stripAccent + ';"></span><div><strong>' + esc(activeView.title || activeView.name || currentViewKey) + '</strong> — ' + esc(activeView.bannerText) + '</div></div>'
+          : '');
 
       const walkthroughByKey = new Map(walkthroughList.map((w) => [w.key, w]));
       const flowBar = '<div class="row-between">' +
@@ -2019,8 +2564,12 @@ export function renderStudioHtml(spec) {
               '</div>'
             : '') +
         '</div>' +
-        '<div class="row xs muted" style="gap:10px;">' +
+        '<div class="row xs muted" style="gap:8px;">' +
           '<button class="btn btn-sm" data-action="toggle-labels">' + T.labelsLabel + ': ' + (state.labelMode === "all" ? T.labelsAll : T.labelsCompact) + '</button>' +
+          '<button class="btn btn-sm' + (isBlastActive ? ' btn-danger' : '') + '" data-action="toggle-blast" title="' + esc(T.blastToggleHint) + '">' +
+            '<span class="dot" style="background:' + (isBlastActive ? 'var(--error)' : 'var(--muted-foreground)') + ';"></span>' +
+            esc(T.blastRadius) +
+          '</button>' +
           '<span class="row" style="gap:4px;"><span class="dot" style="background:var(--success);"></span>' + T.legendOk + '</span>' +
           '<span class="row" style="gap:4px;"><span class="dot" style="background:var(--warning);"></span>' + T.legendWarn + '</span>' +
           '<span class="row" style="gap:4px;"><span class="dot" style="background:var(--error);"></span>' + T.legendCritical + '</span>' +
@@ -2067,36 +2616,130 @@ export function renderStudioHtml(spec) {
       const drillBtnHtml = node && node.childViewId && SPEC.views && SPEC.views[node.childViewId]
         ? '<button class="btn btn-primary" style="justify-content:center;width:100%;" data-action="drill-into" data-val="' + esc(node.childViewId) + '">' + esc(T.openInternals(nodeChildCount)) + '</button>'
         : '';
+      const blastCtaHtml = node
+        ? (isBlastActive && blastResult.origin.id === node.id
+          ? '<button class="btn btn-danger" style="justify-content:center;width:100%;" data-action="exit-blast">' + esc(T.exitBlastRadius) + '</button>'
+          : '<button class="btn" style="justify-content:center;width:100%;" data-action="simulate-blast" data-val="' + esc(node.id) + '">' +
+              '<span class="dot" style="background:var(--error);"></span>' + esc(T.simulateFailure) +
+            '</button>')
+        : '';
+
+      const SEV_RANK = { critical: 0, high: 1, medium: 2, low: 3 };
+      const nodeLabelById = new Map((activeView.nodes || []).map((n) => [n.id, n.label]));
+
+      let blastPanelHtml = "";
+      if (isBlastActive) {
+        const bSev = String(blastResult.summary.severity || "medium").toLowerCase();
+        const bSevCls = bSev === "critical" ? "badge-critical" : bSev === "high" ? "badge-high" : bSev === "medium" ? "badge-medium" : "badge-low";
+        const sortedBlastFindings = [...(blastResult.linkedFindings || [])].sort(
+          (a, b) => (SEV_RANK[a.sev] ?? 9) - (SEV_RANK[b.sev] ?? 9)
+        );
+        const directPills = (blastResult.directImpacted || []).length
+          ? blastResult.directImpacted.map((d) =>
+              '<button class="blast-pill blast-pill-direct" data-action="focus-blast-node" data-val="' + esc(d.id) + '" title="' + esc(T.blastClickToPivot) + '">' +
+                '<div class="col" style="gap:1px;min-width:0;flex:1;">' +
+                  '<span class="xs semibold truncate">' + esc(d.label) + '</span>' +
+                  (d.edgeLabel ? '<span class="xs mono muted truncate">' + esc(d.edgeLabel) + '</span>' : '') +
+                '</div>' +
+                '<span class="badge badge-warn mono" style="font-size:9.5px;padding:1px 6px;">' + (d.direction === "upstream" ? '↑ ' + esc(T.blastDirectionUp) : '↓ ' + esc(T.blastDirectionDown)) + '</span>' +
+              '</button>'
+            ).join("")
+          : '<div class="xs muted">' + esc(T.blastNoDirect) + '</div>';
+
+        const transPills = (blastResult.transitiveImpacted || []).length
+          ? blastResult.transitiveImpacted.map((tr) =>
+              '<button class="blast-pill blast-pill-trans" data-action="focus-blast-node" data-val="' + esc(tr.id) + '" title="' + esc(T.blastClickToPivot) + '">' +
+                '<div class="col" style="gap:1px;min-width:0;flex:1;">' +
+                  '<span class="xs semibold truncate">' + esc(tr.label) + '</span>' +
+                  (tr.via ? '<span class="xs muted truncate">' + esc(T.blastVia) + ' ' + esc(nodeLabelById.get(tr.via) || tr.via) + '</span>' : '') +
+                '</div>' +
+                '<span class="badge badge-neutral mono" style="font-size:9.5px;padding:1px 6px;">HOP ' + esc(tr.hop || 2) + '</span>' +
+              '</button>'
+            ).join("")
+          : '<div class="xs muted">' + esc(T.blastNoTransitive) + '</div>';
+
+        const childImpactHtml = (blastResult.childViewImpacts || []).length
+          ? '<div class="col" style="gap:5px;">' +
+              '<div class="xs semibold muted">' + esc(T.blastChildViews) + ' (' + blastResult.childViewImpacts.length + ')</div>' +
+              blastResult.childViewImpacts.map((cv) =>
+                '<button class="btn btn-sm" style="justify-content:space-between;width:100%;" data-action="drill-into" data-val="' + esc(cv.viewId) + '">' +
+                  '<span class="semibold truncate">⊞ ' + esc(cv.label) + '</span>' +
+                  '<span class="xs mono muted nowrap">' + esc(T.blastInternalsCount(cv.internalCount)) + ' →</span>' +
+                '</button>'
+              ).join("") +
+            '</div>'
+          : '';
+
+        const blastFindingsHtml = '<div class="col" style="gap:6px;">' +
+          '<div class="xs semibold muted">' + esc(T.blastLinkedFindings) + ' (' + sortedBlastFindings.length + ')</div>' +
+          (sortedBlastFindings.length
+            ? sortedBlastFindings.map((f) =>
+                '<div class="subcard col" style="gap:4px;">' +
+                  '<div class="row-between"><span class="badge badge-' + esc(f.sev) + '">' + esc(f.id) + ' · ' + esc(f.sev) + '</span><span class="xs muted">' + esc(f.category) + '</span></div>' +
+                  '<div class="xs bold">' + esc(f.title) + '</div>' +
+                  '<div class="xs muted">' + esc(f.fix) + '</div>' +
+                '</div>'
+              ).join("")
+            : '<div class="xs muted">' + esc(T.noFindings) + '</div>') +
+        '</div>';
+
+        blastPanelHtml =
+          '<div class="subcard col" style="gap:6px;border-left:2.5px solid var(--error);">' +
+            '<div class="row-between">' +
+              '<span class="xs semibold muted">' + esc(T.blastOriginStatus) + '</span>' +
+              '<div class="row" style="gap:5px;">' +
+                '<span class="badge badge-critical mono">' + esc(T.blastDownBadge) + '</span>' +
+                '<span class="badge ' + bSevCls + ' mono">' + esc(bSev.toUpperCase()) + '</span>' +
+              '</div>' +
+            '</div>' +
+            '<div class="row xs mono muted" style="gap:10px;">' +
+              '<span><strong style="color:var(--warning-fg);">' + blastResult.summary.directCount + '</strong> hop 1</span>' +
+              '<span><strong style="color:var(--foreground);">' + blastResult.summary.transitiveCount + '</strong> hop 2+</span>' +
+              '<span>' + blastResult.summary.unaffectedCount + ' ' + esc(T.blastUnaffected.toLowerCase()) + '</span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="col" style="gap:5px;"><div class="xs semibold muted">' + esc(T.blastDirectTitle) + ' (' + blastResult.summary.directCount + ')</div>' + directPills + '</div>' +
+          '<div class="col" style="gap:5px;"><div class="xs semibold muted">' + esc(T.blastTransitiveTitle) + ' (' + blastResult.summary.transitiveCount + ')</div>' + transPills + '</div>' +
+          childImpactHtml +
+          blastFindingsHtml;
+      }
 
       const inspectorHtml = node
         ? '<aside class="card col" style="gap:10px;">' +
             '<div class="row-between"><div><div class="bold" style="font-size:15px;">' + esc(node.label) + '</div><div class="xs muted">' + esc(node.sub || "") + '</div></div>' +
               '<div class="row" style="gap:5px;">' +
                 (node.external ? '<span class="badge badge-neutral mono">EXT</span>' : '') +
-                '<span class="badge badge-' + esc(node.status) + '">' + esc(node.status.toUpperCase()) + '</span>' +
+                (isBlastActive && blastResult.origin.id === node.id
+                  ? '<span class="badge badge-critical mono">' + esc(T.blastDownBadge) + '</span>'
+                  : '<span class="badge badge-' + esc(node.status) + '">' + esc(node.status.toUpperCase()) + '</span>') +
               '</div></div>' +
             drillBtnHtml +
-            '<div class="subcard col" style="gap:6px;">' +
-              '<div class="xs"><span class="muted">' + T.inspectorRole + ':</span> ' + esc(node.role) + '</div>' +
-              '<div class="xs"><span class="muted">' + T.inspectorTech + ':</span> ' + esc(node.tech) + '</div>' +
-              '<div class="xs"><span class="muted">' + T.inspectorScaling + ':</span> ' + esc(node.scaling) + '</div>' +
-            '</div>' +
-            '<div class="col" style="gap:4px;"><div class="xs semibold muted">' + T.inspectorNotes + '</div><div class="sm">' + esc(node.notes) + '</div></div>' +
-            '<div class="col" style="gap:4px;"><div class="xs semibold muted">' + T.inspectorFiles + '</div>' +
-              (node.files || []).map((f) => '<code class="xs" style="display:block;word-break:break-all;">' + esc(f) + '</code>').join("") +
-            '</div>' +
-            '<div class="col" style="gap:6px;"><div class="xs semibold muted">' + T.inspectorFindings + ' (' + linkedFindings.length + ')</div>' +
-              (linkedFindings.length
-                ? linkedFindings.map((f) => '<div class="subcard col" style="gap:4px;"><div class="row-between"><span class="badge badge-' + esc(f.sev) + '">' + esc(f.id) + ' · ' + esc(f.sev) + '</span><span class="xs muted">' + esc(f.category) + '</span></div><div class="xs bold">' + esc(f.title) + '</div><div class="xs muted">' + esc(f.fix) + '</div></div>').join("")
-                : '<div class="xs muted">' + T.noFindings + '</div>') +
-            '</div>' +
+            blastCtaHtml +
+            (isBlastActive
+              ? blastPanelHtml
+              : '<div class="subcard col" style="gap:6px;">' +
+                  '<div class="xs"><span class="muted">' + T.inspectorRole + ':</span> ' + esc(node.role) + '</div>' +
+                  '<div class="xs"><span class="muted">' + T.inspectorTech + ':</span> ' + esc(node.tech) + '</div>' +
+                  '<div class="xs"><span class="muted">' + T.inspectorScaling + ':</span> ' + esc(node.scaling) + '</div>' +
+                '</div>' +
+                '<div class="col" style="gap:4px;"><div class="xs semibold muted">' + T.inspectorNotes + '</div><div class="sm">' + esc(node.notes) + '</div></div>' +
+                '<div class="col" style="gap:4px;"><div class="xs semibold muted">' + T.inspectorFiles + '</div>' +
+                  (node.files || []).map((f) => '<code class="xs" style="display:block;word-break:break-all;">' + esc(f) + '</code>').join("") +
+                '</div>' +
+                '<div class="col" style="gap:6px;"><div class="xs semibold muted">' + T.inspectorFindings + ' (' + linkedFindings.length + ')</div>' +
+                  (linkedFindings.length
+                    ? linkedFindings.map((f) => '<div class="subcard col" style="gap:4px;"><div class="row-between"><span class="badge badge-' + esc(f.sev) + '">' + esc(f.id) + ' · ' + esc(f.sev) + '</span><span class="xs muted">' + esc(f.category) + '</span></div><div class="xs bold">' + esc(f.title) + '</div><div class="xs muted">' + esc(f.fix) + '</div></div>').join("")
+                    : '<div class="xs muted">' + T.noFindings + '</div>') +
+                '</div>') +
           '</aside>'
         : '<aside class="card xs muted">' + T.inspectorHint + '</aside>';
 
       const hasDrillables = (activeView.nodes || []).some((n) => n.childViewId && SPEC.views && SPEC.views[n.childViewId]);
-      const footerLeft = activeWalkthrough.found
-        ? activeWalkthrough.description
-        : ((SPEC.flowDescriptions && SPEC.flowDescriptions[state.flow]) || (hasDrillables ? T.doubleClickHint : T.inspectorHint));
+      const footerLeft = isBlastActive
+        ? T.blastClickToPivot
+        : (activeWalkthrough.found
+          ? activeWalkthrough.description
+          : ((SPEC.flowDescriptions && SPEC.flowDescriptions[state.flow]) || (hasDrillables ? T.doubleClickHint : T.inspectorHint)));
       const footerRight = isDrilledIn && internalsInfo && internalsInfo.found
         ? (internalsInfo.internalNodes.length + (LOCALE === "es" ? ' internos · ' : ' internal · ') + internalsInfo.boundaryNodes.length + (LOCALE === "es" ? ' externos · ' : ' boundary · ') + internalsInfo.edges.length + (LOCALE === "es" ? ' enlaces' : ' edges'))
         : ((activeView.nodes || []).length + (LOCALE === "es" ? ' nodos · ' : ' nodes · ') + (activeView.edges || []).length + (LOCALE === "es" ? ' enlaces' : ' edges'));
@@ -2110,6 +2753,7 @@ export function renderStudioHtml(spec) {
                 flowWalkthrough: activeWalkthrough,
                 activeFlowStep: state.activeFlowStep,
                 selectedNode: state.selectedNode,
+                blastResult: isBlastActive ? blastResult : null,
                 labelMode: state.labelMode,
                 zoom: state.zoom,
                 uid: "main",
@@ -2473,9 +3117,11 @@ export function renderStudioHtml(spec) {
         (viewKeys.length >= 2
           ? "node infra-lens/bin/infra-lens.mjs diff --spec infra-spec.json --fromView " + viewKeys[0] + " --toView " + viewKeys[1]
           : null),
+        "node infra-lens/bin/infra-lens.mjs blast-radius --spec infra-spec.json --env " + ENV_KEYS[0] + " --node " + (SPEC.environments[ENV_KEYS[0]]?.nodes?.[0]?.id || "api"),
+        "node infra-lens/bin/infra-lens.mjs layout --spec infra-spec.json --out infra-spec.json",
         "node infra-lens/bin/infra-lens.mjs tickets --spec infra-spec.json --format jira-csv --out tickets.csv",
         "",
-        "# Local stdio MCP Server (15 tools, " + resourceCount + " resources, 2 prompts)",
+        "# Local stdio MCP Server (17 tools, " + resourceCount + " resources, 2 prompts)",
         "node infra-lens/bin/infra-lens.mjs mcp --spec infra-spec.json",
         "",
         "# Mount as UNIX VFS via openai/mcpfs (Linux/macOS FUSE)",
@@ -2585,6 +3231,9 @@ export function renderStudioHtml(spec) {
         el.addEventListener("click", () => {
           if (!state.compareMode) {
             state.selectedNode = el.dataset.node;
+            if (state.blastMode) {
+              state.blastNodeId = el.dataset.node;
+            }
             render();
           }
         });
@@ -2626,7 +3275,13 @@ export function renderStudioHtml(spec) {
           if (act === "set-env") {
             state.env = val;
             state.activeViewId = null;
-            state.selectedNode = SPEC.environments[val]?.nodes?.[0]?.id || null;
+            const envNodes = SPEC.environments[val]?.nodes || [];
+            if (state.blastMode && state.blastNodeId && envNodes.some((n) => n.id === state.blastNodeId)) {
+              state.selectedNode = state.blastNodeId;
+            } else {
+              state.selectedNode = envNodes[0]?.id || null;
+              if (state.blastMode) state.blastNodeId = state.selectedNode;
+            }
             render();
           } else if (act === "drill-into") {
             drillIntoView(val);
@@ -2658,7 +3313,9 @@ export function renderStudioHtml(spec) {
             render();
           } else if (act === "set-compare") {
             state.compareMode = val === "true";
-            if (!state.compareMode) {
+            if (state.compareMode) {
+              state.blastMode = false;
+            } else {
               state.compareViewA = null;
               state.compareViewB = null;
               state.compareNodeId = null;
@@ -2723,6 +3380,17 @@ export function renderStudioHtml(spec) {
           } else if (act === "toggle-labels") {
             state.labelMode = state.labelMode === "all" ? "compact" : "all";
             render();
+          } else if (act === "toggle-blast") {
+            toggleBlastMode();
+          } else if (act === "simulate-blast" || act === "focus-blast-node") {
+            toggleBlastMode(val);
+          } else if (act === "exit-blast") {
+            state.blastMode = false;
+            render();
+          } else if (act === "export-svg") {
+            exportTopologySvgFile();
+          } else if (act === "export-png") {
+            exportTopologyPngFile();
           } else if (act === "zoom") {
             if (val === "in") state.zoom = Math.min(2.2, Number((state.zoom + 0.15).toFixed(2)));
             else if (val === "out") state.zoom = Math.max(0.6, Number((state.zoom - 0.15).toFixed(2)));
@@ -2855,11 +3523,21 @@ export function renderStudioHtml(spec) {
           } else if (e.key === "0") {
             state.zoom = 1;
             render();
+          } else if ((e.key === "b" || e.key === "B") && state.tab === "topology" && !state.compareMode) {
+            toggleBlastMode();
           } else if ((e.key === "f" || e.key === "F") && state.tab === "topology" && state.compareMode) {
             state.compareLayout = "flip";
             state.compareFlipSide = state.compareFlipSide === "A" ? "B" : "A";
             render();
-          } else if (e.key === "Escape" || e.key === "Backspace") {
+          } else if (e.key === "Escape") {
+            if (state.tab === "topology" && !state.compareMode && state.blastMode) {
+              state.blastMode = false;
+              e.preventDefault();
+              render();
+            } else if (state.tab === "topology" && drillUpOneLevel()) {
+              e.preventDefault();
+            }
+          } else if (e.key === "Backspace") {
             if (state.tab === "topology" && drillUpOneLevel()) {
               e.preventDefault();
             }
@@ -3004,6 +3682,16 @@ export function renderStudioHtml(spec) {
         });
       });
     }
+
+    window.__infraLens = {
+      buildStandaloneTopologySvg,
+      exportTopologySvgFile,
+      exportTopologyPngFile,
+      runBlastRadius,
+      toggleBlastMode,
+      getState: () => state,
+      hasCoreBlastRadius: () => typeof computeBlastRadius === "function",
+    };
 
     render();
   })();

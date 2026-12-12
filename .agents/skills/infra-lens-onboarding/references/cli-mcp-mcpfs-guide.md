@@ -1,4 +1,4 @@
-# CLI, Local MCP & `openai/mcpfs` Consumption Guide (v2.1)
+# CLI, Local MCP & `openai/mcpfs` Consumption Guide (v2.2)
 
 `infra-lens` implements the **build-once, consume-everywhere** pattern: one pure core (`src/core.mjs` + `src/engine.mjs`) serves the UNIX CLI, the local stdio MCP server, `openai/mcpfs`, and the standalone offline HTML Studio identically.
 
@@ -30,10 +30,18 @@ node infra-lens/bin/infra-lens.mjs capacity --spec aws-lambda.json --rps 300 --a
 node infra-lens/bin/infra-lens.mjs cost --spec infra-spec.json --scenario prod
 echo '{"scenario":"growth","wafEnabled":true}' | node infra-lens/bin/infra-lens.mjs cost --spec infra-spec.json --stdin
 
-# Inspect C4 Level 3/4 service internals & numbered flow walkthroughs (v2.1)
+# Inspect C4 Level 3/4 service internals & numbered flow walkthroughs (v2.1+)
 node infra-lens/bin/infra-lens.mjs internals --spec infra-spec.json --env recommended --node api --json
 node infra-lens/bin/infra-lens.mjs internals --spec infra-spec.json --view recommended-api --tsv
 node infra-lens/bin/infra-lens.mjs flow --spec infra-spec.json --flow web --tsv
+
+# Deterministic zero-dependency auto-layout & Liang-Barsky orthogonal edge router (v2.2)
+node infra-lens/bin/infra-lens.mjs layout --spec draft-no-coords.json --out laid-out-spec.json
+node infra-lens/bin/infra-lens.mjs layout --spec infra-spec.json --env recommended --force --out infra-spec.json
+
+# Simulate single-node failure blast radius across any L2 environment or L3 view (v2.2)
+node infra-lens/bin/infra-lens.mjs blast-radius --spec infra-spec.json --env recommended --node db --json
+node infra-lens/bin/infra-lens.mjs blast-radius --spec infra-spec.json --view recommended-api --node auth --tsv
 
 # Export a single environment slice OR an agent-ready ADR diff (environments OR L3 internal views)
 node infra-lens/bin/infra-lens.mjs export-env --spec infra-spec.json --env recommended --out env-recommended.json
@@ -65,7 +73,7 @@ node infra-lens/bin/infra-lens.mjs findings --spec infra-spec.json --ndjson | jq
 
 ## 2. Mounting Live with `openai/mcpfs` (Linux / macOS FUSE)
 
-Because `infra-lens mcp` implements MCP `tools/list` (**15 tools**), `tools/call`, `resources/list`, `resources/read` (**`12 + N + V` resources**: 11 base + `flows.json` + 1 per environment + 1 per child view), and `prompts/list` / `prompts/get` over stdio JSON-RPC 2.0, it mounts cleanly via [`github.com/openai/mcpfs`](https://github.com/openai/mcpfs) using its `mcpfs-fusefs` FUSE binary and `stdio://` URI:
+Because `infra-lens mcp` implements MCP `tools/list` (**17 tools**), `tools/call`, `resources/list`, `resources/read` (**`12 + N + V` resources**: 11 base + `flows.json` + 1 per environment + 1 per child view), and `prompts/list` / `prompts/get` over stdio JSON-RPC 2.0, it mounts cleanly via [`github.com/openai/mcpfs`](https://github.com/openai/mcpfs) using its `mcpfs-fusefs` FUSE binary and `stdio://` URI:
 
 ```bash
 # Mount live MCP server as a local UNIX filesystem via openai/mcpfs
@@ -120,5 +128,5 @@ Select-String -Path infra-lens/.mcpfs/resources/* -Pattern "KMS|GDPR|SPOF"
 }
 ```
 
-All **15 MCP tools**:
-`infra_nodes`, `infra_findings`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff` (supports both `fromEnv`/`toEnv` and L3 `fromView`/`toView`), `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `get_service_internals`, `get_flow_walkthrough`.
+All **17 MCP tools**:
+`infra_nodes`, `infra_findings`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff` (supports both `fromEnv`/`toEnv` and L3 `fromView`/`toView`), `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `infra_layout` (deterministic auto-layout + Liang-Barsky orthogonal router), `infra_blast_radius` (failure-propagation simulator), `get_service_internals`, `get_flow_walkthrough`.

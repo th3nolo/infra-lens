@@ -1,9 +1,11 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as core from "./core.mjs";
+import { autoLayoutSpec, autoLayoutView } from "./layout.mjs";
 import { scanRepository } from "./scanner.mjs";
 
 export * from "./core.mjs";
+export { autoLayoutSpec, autoLayoutView } from "./layout.mjs";
 
 export function loadSpec(specPath) {
   const full = resolve(specPath);
@@ -205,6 +207,31 @@ export const TOOL_DEFINITIONS = [
       },
     },
   },
+  {
+    name: "infra_layout",
+    description: "Deterministically auto-layout topology nodes, enclosing zones, viewBox, and Liang-Barsky obstacle-avoiding orthogonal edge routes for an environment, C4 child view, or entire spec.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        env: { type: "string", description: "Optional environment key from spec.environments to layout" },
+        view: { type: "string", description: "Optional view key (environment or spec.views ID) to layout" },
+        force: { type: "boolean", description: "When true, recompute coordinates and routes even if already present" },
+      },
+    },
+  },
+  {
+    name: "infra_blast_radius",
+    description: "Simulate single-node failure propagation (upstream callers + downstream targets) across any L2 environment or L3/L4 child view, returning direct/transitive impacts, impacted edges, linked findings, and child view impacts.",
+    inputSchema: {
+      type: "object",
+      required: ["nodeId"],
+      properties: {
+        env: { type: "string", description: "Environment key from spec.environments (defaults to spec.defaultEnv)" },
+        view: { type: "string", description: "Optional view key (environment or spec.views ID; takes precedence over env)" },
+        nodeId: { type: "string", description: "Node ID to simulate failing (e.g. 'db', 'alb', 'api', 'queue')" },
+      },
+    },
+  },
 ];
 
 /**
@@ -301,6 +328,40 @@ export function dispatchTool(spec, name, args = {}) {
       return core.querySelfHosted(spec);
     case "infra_scan_repo":
       return scanRepository(args.repoPath, args.projectName, args.orgName);
+    case "infra_layout": {
+      const laidOut = autoLayoutSpec(spec, {
+        env: args.env,
+        view: args.view,
+        force: Boolean(args.force),
+      });
+      const targetKey = args.view || args.env || null;
+      const viewsUpdated = targetKey
+        ? [targetKey]
+        : [
+            ...Object.keys(laidOut.environments || {}),
+            ...Object.keys(laidOut.views || {}),
+          ];
+      return {
+        project: laidOut.project?.name || "Project",
+        force: Boolean(args.force),
+        viewsUpdated,
+        ...(targetKey
+          ? {
+              viewKey: targetKey,
+              view: laidOut.environments?.[targetKey] || laidOut.views?.[targetKey] || null,
+            }
+          : {}),
+        spec: laidOut,
+      };
+    }
+    case "infra_blast_radius": {
+      const viewKey = args.view || args.env || spec?.defaultEnv || Object.keys(spec?.environments || {})[0];
+      const nodeId = args.nodeId || args.node;
+      if (!nodeId) {
+        throw new Error("Missing required parameter: nodeId");
+      }
+      return core.computeBlastRadius(spec, viewKey, nodeId);
+    }
     default:
       throw new Error(`Unknown MCP tool: ${name}`);
   }

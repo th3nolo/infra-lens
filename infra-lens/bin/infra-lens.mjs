@@ -4,6 +4,8 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   TOOL_DEFINITIONS,
+  autoLayoutSpec,
+  computeBlastRadius,
   diffEnvironments,
   diffViews,
   estimateCost,
@@ -31,6 +33,7 @@ import { buildResources, runMcpServer } from "../src/mcp-server.mjs";
 import { scanRepository } from "../src/scanner.mjs";
 import { renderStudioHtml } from "../src/ui-template.mjs";
 
+const CLI_VERSION = "2.2.0";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 function resolveSpecPath(flags) {
@@ -146,11 +149,12 @@ function emit(data, flags, tsvConfig) {
 
 function printHelp() {
   const lines = [
-    "infra-lens v2.1.0 — Build like MCP, consume like a UNIX CLI (grep / jq / Select-String)",
+    `infra-lens v${CLI_VERSION} — Build like MCP, consume like a UNIX CLI (grep / jq / Select-String)`,
     "",
     "Usage: node bin/infra-lens.mjs <command> [options]",
     "",
     "Global options:",
+    "  --version, -v       Print infra-lens version",
     "  --spec <path>       Path to infra-spec JSON (or set INFRA_LENS_SPEC / ./infra-spec.json)",
     "  --input-json <json> Pass MCP-style JSON arguments directly (or use --stdin for piped JSON)",
     "  --stdin             Read MCP-style JSON arguments from stdin pipe",
@@ -162,6 +166,8 @@ function printHelp() {
     "  nodes               [--env <envKey>] [--status ok|warn|critical] [--repo <name>]",
     "  internals           [--env <envKey>] [--node|--nodeId <id>] [--view|--viewId <viewId>] Inspect C4 L3/L4 service internals (omit node/view to list drillables)",
     "  flow [flowKey]      [--flow <flowKey>] Inspect numbered flow walkthrough steps across L2/L3 views (omit flow to list available flows)",
+    "  blast-radius [id]   [--env <envKey>] [--view <viewId>] --node|--nodeId <id> [--json|--ndjson|--tsv] Simulate single-node failure propagation",
+    "  layout              [--out <spec.json>] [--env <envKey>] [--view <viewId>] [--force] Deterministic auto-layout & Liang-Barsky orthogonal edge router",
     "  findings            [--sev critical|high|medium|low] [--repo <name>] [--category <kw>] [--node <id>]",
     "  capacity            [--tier <id>] [--maxInstances|--inst N] [--workerInstances N] [--apiPool|--api N] [--workerPool|--worker N] [--jobPool|--job N] [--rps N --avgDurationMs N] [--serviceCount N --replicasPerService N]",
     "  cost                [--scenario <id>] [--tier <id>] [--sla true|false|--no-sla] [--apiInstances N] [--workerVcpu|--worker-vcpu N] [--activeHours|--sseHours|--sse-hours N] [--stagingMode off|zero|on] [--cdnFrontend|--no-gcs] [--wafEnabled]",
@@ -204,11 +210,18 @@ function buildWrapperHeader(tool, commentPrefix) {
 }
 
 const { command, rest, flags } = parseCliArgs(process.argv.slice(2));
-const jsonIn = command !== "mcp" ? readJsonInput({ ...flags, command }) : {};
+const effectiveCommand = flags.version ? "--version" : command;
+const jsonIn = effectiveCommand !== "mcp" ? readJsonInput({ ...flags, command: effectiveCommand }) : {};
 const merged = { ...jsonIn, ...flags };
 
 try {
-  switch (command) {
+  switch (effectiveCommand) {
+    case "version":
+    case "--version":
+    case "-v":
+      process.stdout.write(`infra-lens v${CLI_VERSION}\n`);
+      break;
+
     case "help":
     case "--help":
     case "-h":
@@ -276,6 +289,80 @@ try {
           rows: res.steps,
           columns: ["step", "viewId", "viewLevel", "from", "to", "label", "note"],
         });
+      }
+      break;
+    }
+
+    case "layout": {
+      const spec = loadSpec(resolveSpecPath(merged));
+      const laidOut = autoLayoutSpec(spec, {
+        env: merged.env,
+        view: merged.view,
+        force: parseBoolFlag(merged.force, false),
+      });
+      if (merged.out) {
+        const outPath = resolve(merged.out);
+        mkdirSync(dirname(outPath), { recursive: true });
+        writeFileSync(outPath, JSON.stringify(laidOut, null, 2) + "\n", "utf8");
+        const envCount = Object.keys(laidOut.environments || {}).length;
+        const viewCount = Object.keys(laidOut.views || {}).length;
+        process.stdout.write(`Wrote auto-laid-out infra spec to ${outPath} (${envCount} envs, ${viewCount} child views)\n`);
+      } else {
+        process.stdout.write(JSON.stringify(laidOut, null, 2) + "\n");
+      }
+      break;
+    }
+
+    case "blast-radius": {
+      const spec = loadSpec(resolveSpecPath(merged));
+      const nodeId = merged.node ?? merged.nodeId ?? rest[0];
+      if (!nodeId) {
+        throw new Error("Missing required --node <nodeId> (or --nodeId <nodeId>) for blast-radius.");
+      }
+      const viewKey = merged.view ?? merged.env ?? spec.defaultEnv ?? Object.keys(spec.environments || {})[0];
+      const res = computeBlastRadius(spec, viewKey, nodeId);
+      const flatRows = res.found
+        ? [
+            {
+              id: res.origin.id,
+              impact: "origin",
+              hop: 0,
+              direction: "origin",
+              via: "",
+              status: res.origin.status,
+              label: res.origin.label,
+              edgeLabel: "",
+            },
+            ...res.directImpacted.map((x) => ({
+              id: x.id,
+              impact: "direct",
+              hop: x.hop,
+              direction: x.direction,
+              via: res.origin.id,
+              status: x.status,
+              label: x.label,
+              edgeLabel: x.edgeLabel || "",
+            })),
+            ...res.transitiveImpacted.map((x) => ({
+              id: x.id,
+              impact: "transitive",
+              hop: x.hop,
+              direction: x.direction || "",
+              via: x.via || "",
+              status: x.status,
+              label: x.label,
+              edgeLabel: x.edgeLabel || "",
+            })),
+          ]
+        : [];
+      if (merged.ndjson) {
+        for (const row of flatRows) process.stdout.write(JSON.stringify(row) + "\n");
+      } else if (merged.tsv) {
+        process.stdout.write(
+          toTsv(flatRows, ["id", "impact", "hop", "direction", "via", "status", "label", "edgeLabel"]) + "\n",
+        );
+      } else {
+        process.stdout.write(JSON.stringify(res, null, 2) + "\n");
       }
       break;
     }
@@ -536,6 +623,8 @@ try {
         infra_tickets: "tickets",
         infra_self_hosted: "self-hosted",
         infra_scan_repo: "scan",
+        infra_layout: "layout",
+        infra_blast_radius: "blast-radius",
       };
       for (const t of activeDefs) {
         const sub = toolMap[t.name] || "help";
@@ -551,7 +640,7 @@ try {
         JSON.stringify(
           {
             format: "mcpfs-compatible-vfs",
-            version: "2.1.0",
+            version: CLI_VERSION,
             project: spec.project.name,
             resources: resources.map(({ uri, name, mimeType, description }) => ({ uri, file: `resources/${name}`, mimeType, description })),
             tools: activeDefs.map((t) => ({

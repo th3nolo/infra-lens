@@ -1642,7 +1642,7 @@ export function exportSingleEnvironment(spec, envKey) {
   const envs = spec.environments || {};
   const key = envKey || spec.defaultEnv || Object.keys(envs)[0];
   const env = envs[key];
-  if (!env) throw new Error(`Unknown environment "${key}". Available: ${Object.keys(envs).join(", ")}`);
+  if (!env) throw new Error(`Unknown environment "${key}". Available: ${Object.keys(envs)[0] ? Object.keys(envs).join(", ") : "(none)"}`);
   const nodeIds = new Set((env.nodes || []).map((n) => n.id));
   return {
     exportKind: "infra-single-env",
@@ -1655,6 +1655,263 @@ export function exportSingleEnvironment(spec, envKey) {
     decisionRationale: (spec.decisionRationale || []).filter((r) => !r.appliesTo || r.appliesTo.includes(key)),
     iamAndNetwork: spec.iamAndNetwork || {},
     compliance: spec.compliance || {},
+  };
+}
+
+/**
+ * Pure, zero-dependency SRE blast-radius failure simulator ("What fails if nodeId goes down?").
+ * Works identically on top-level L2 environments (`spec.environments`) and C4 L3/L4 child views (`spec.views`).
+ *
+ * Failure propagation semantics (non-zigzagging bidirectional dependency & traffic BFS):
+ *   1. Upstream callers (reverse edges `u -> curr`): if a dependency/provider/API/gateway fails,
+ *      every caller that depends on it (and transitively its callers) experiences errors/outages.
+ *   2. Downstream targets (forward edges `curr -> w`): if an ingress/gateway/proxy/compute/broker node
+ *      with outgoing edges fails, downstream services/pipelines fed by it lose traffic or stall.
+ *   3. No zig-zagging: upstream propagation stays strictly upstream and downstream stays strictly
+ *      downstream, so unrelated sibling branches (e.g. static CDN when API fails, or /ready probe
+ *      when auth middleware fails) remain accurately classified as unaffected.
+ */
+export function computeBlastRadius(spec, viewKey, nodeId) {
+  const envs = spec?.environments || {};
+  const resolvedKey = viewKey || spec?.defaultEnv || Object.keys(envs)[0] || null;
+  const view = getView(spec, resolvedKey);
+
+  const emptyResult = (unaffectedIds = []) => ({
+    found: false,
+    viewKey: resolvedKey,
+    origin: null,
+    directImpacted: [],
+    transitiveImpacted: [],
+    impactedNodeIds: [],
+    impactedEdgeKeys: [],
+    unaffectedNodeIds: unaffectedIds,
+    linkedFindings: [],
+    childViewImpacts: [],
+    summary: {
+      directCount: 0,
+      transitiveCount: 0,
+      totalImpacted: 0,
+      unaffectedCount: unaffectedIds.length,
+      findingCount: 0,
+      severity: "low",
+    },
+  });
+
+  if (!view) return emptyResult([]);
+  const nodes = view.nodes || [];
+  const edges = view.edges || [];
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  const originNode = nodeId ? nodeMap.get(nodeId) : null;
+  if (!originNode) {
+    return emptyResult(nodes.map((n) => n.id));
+  }
+
+  // Build forward and reverse adjacency lists
+  const outEdges = new Map();
+  const inEdges = new Map();
+  for (const n of nodes) {
+    outEdges.set(n.id, []);
+    inEdges.set(n.id, []);
+  }
+  for (const e of edges) {
+    if (!nodeMap.has(e.from) || !nodeMap.has(e.to)) continue;
+    if (e.from === e.to) continue;
+    outEdges.get(e.from).push(e);
+    inEdges.get(e.to).push(e);
+  }
+
+  const edgeKeyOf = (e) => `${e.from}->${e.to}`;
+  const impactedEdgeSet = new Set();
+
+  // Track best (shortest) hop record per impacted node
+  // id -> { id, hop, via, edgeLabel, direction }
+  const impactMap = new Map();
+
+  // Pass 1: Upstream dependency propagation (reverse edges: u -> curr means u depends on curr)
+  {
+    const dist = new Map([[originNode.id, 0]]);
+    const queue = [originNode.id];
+    while (queue.length > 0) {
+      const curr = queue.shift();
+      const d = dist.get(curr);
+      for (const e of inEdges.get(curr) || []) {
+        const caller = e.from;
+        if (caller === originNode.id) continue;
+        const nextDist = d + 1;
+        if (!dist.has(caller)) {
+          dist.set(caller, nextDist);
+          queue.push(caller);
+          impactedEdgeSet.add(edgeKeyOf(e));
+          const prev = impactMap.get(caller);
+          if (!prev || nextDist < prev.hop) {
+            impactMap.set(caller, {
+              id: caller,
+              hop: nextDist,
+              via: curr,
+              edgeLabel: e.label || "",
+              direction: "upstream",
+            });
+          }
+        } else if (dist.get(caller) === nextDist) {
+          impactedEdgeSet.add(edgeKeyOf(e));
+        }
+      }
+    }
+  }
+
+  // Pass 2: Downstream traffic / pipeline propagation (forward edges: curr -> w)
+  // Only propagates when origin has outgoing edges (ingress, proxy, gateway, compute, broker).
+  if ((outEdges.get(originNode.id) || []).length > 0) {
+    const dist = new Map([[originNode.id, 0]]);
+    const queue = [originNode.id];
+    while (queue.length > 0) {
+      const curr = queue.shift();
+      const d = dist.get(curr);
+      for (const e of outEdges.get(curr) || []) {
+        const target = e.to;
+        if (target === originNode.id) continue;
+        const nextDist = d + 1;
+        if (!dist.has(target)) {
+          dist.set(target, nextDist);
+          queue.push(target);
+          impactedEdgeSet.add(edgeKeyOf(e));
+          const prev = impactMap.get(target);
+          if (!prev || nextDist < prev.hop) {
+            impactMap.set(target, {
+              id: target,
+              hop: nextDist,
+              via: curr,
+              edgeLabel: e.label || "",
+              direction: "downstream",
+            });
+          }
+        } else if (dist.get(target) === nextDist) {
+          impactedEdgeSet.add(edgeKeyOf(e));
+        }
+      }
+    }
+  }
+
+  const directImpacted = [];
+  const transitiveImpacted = [];
+
+  for (const rec of impactMap.values()) {
+    const n = nodeMap.get(rec.id);
+    if (!n) continue;
+    if (rec.hop === 1) {
+      directImpacted.push({
+        id: n.id,
+        label: n.label || n.id,
+        status: n.status || "ok",
+        hop: 1,
+        edgeLabel: rec.edgeLabel,
+        direction: rec.direction,
+      });
+    } else {
+      transitiveImpacted.push({
+        id: n.id,
+        label: n.label || n.id,
+        status: n.status || "ok",
+        hop: rec.hop,
+        via: rec.via,
+        edgeLabel: rec.edgeLabel,
+        direction: rec.direction,
+      });
+    }
+  }
+
+  // Deterministic ordering: downstream before upstream, then node order in spec
+  const orderIdx = new Map(nodes.map((n, i) => [n.id, i]));
+  directImpacted.sort((a, b) => (orderIdx.get(a.id) ?? 0) - (orderIdx.get(b.id) ?? 0));
+  transitiveImpacted.sort((a, b) => a.hop - b.hop || (orderIdx.get(a.id) ?? 0) - (orderIdx.get(b.id) ?? 0));
+
+  const impactedNodeIds = [
+    originNode.id,
+    ...directImpacted.map((x) => x.id),
+    ...transitiveImpacted.map((x) => x.id),
+  ];
+  const impactedSet = new Set(impactedNodeIds);
+  const unaffectedNodeIds = nodes.filter((n) => !impactedSet.has(n.id)).map((n) => n.id);
+  const impactedEdgeKeys = [...impactedEdgeSet];
+
+  // Unique findings linked to any impacted node, sorted by severity
+  const sevRank = { critical: 0, high: 1, medium: 2, low: 3 };
+  const seenFindingIds = new Set();
+  const linkedFindings = (spec?.findings || [])
+    .filter((f) => {
+      if (!f || seenFindingIds.has(f.id)) return false;
+      const hit = (f.nodeIds || []).some((nid) => impactedSet.has(nid));
+      if (hit) seenFindingIds.add(f.id);
+      return hit;
+    })
+    .sort((a, b) => (sevRank[a.sev] ?? 9) - (sevRank[b.sev] ?? 9));
+
+  // Child view impacts for any impacted node (including origin) that drills into spec.views
+  const views = spec?.views || {};
+  const childViewImpacts = [];
+  for (const nid of impactedNodeIds) {
+    const n = nodeMap.get(nid);
+    if (n?.childViewId && views[n.childViewId]) {
+      const childView = views[n.childViewId];
+      const internalCount = (childView.nodes || []).filter((cn) => !cn.external).length;
+      childViewImpacts.push({
+        nodeId: n.id,
+        viewId: n.childViewId,
+        label: n.label || n.id,
+        internalCount,
+      });
+    }
+  }
+
+  const directCount = directImpacted.length;
+  const transitiveCount = transitiveImpacted.length;
+  const totalImpacted = impactedNodeIds.length;
+  const unaffectedCount = unaffectedNodeIds.length;
+  const findingCount = linkedFindings.length;
+  const impactedRatio = nodes.length > 0 ? totalImpacted / nodes.length : 0;
+
+  let severity = "low";
+  if (
+    originNode.status === "critical" ||
+    linkedFindings.some((f) => f.sev === "critical") ||
+    (impactedRatio >= 0.5 && directCount + transitiveCount >= 2)
+  ) {
+    severity = "critical";
+  } else if (
+    originNode.status === "warn" ||
+    linkedFindings.some((f) => f.sev === "high") ||
+    directCount + transitiveCount >= 3
+  ) {
+    severity = "high";
+  } else if (directCount + transitiveCount >= 1 || findingCount > 0) {
+    severity = "medium";
+  }
+
+  return {
+    found: true,
+    viewKey: resolvedKey,
+    origin: {
+      id: originNode.id,
+      label: originNode.label || originNode.id,
+      status: originNode.status || "ok",
+      sub: originNode.sub || "",
+      external: Boolean(originNode.external),
+    },
+    directImpacted,
+    transitiveImpacted,
+    impactedNodeIds,
+    impactedEdgeKeys,
+    unaffectedNodeIds,
+    linkedFindings,
+    childViewImpacts,
+    summary: {
+      directCount,
+      transitiveCount,
+      totalImpacted,
+      unaffectedCount,
+      findingCount,
+      severity,
+    },
   };
 }
 

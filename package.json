@@ -1,0 +1,42 @@
+{
+  "name": "infra-lens",
+  "version": "2.2.0",
+  "description": "Turn any codebase into an offline interactive Infra Studio, blast-radius simulator, capacity/cost engine, auto-layout CLI, and local stdio MCP / openai/mcpfs server — zero dependencies.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "infra-lens": "./infra-lens/bin/infra-lens.mjs"
+  },
+  "repository": "https://github.com/th3nolo/infra-lens",
+  "homepage": "https://th3nolo.github.io/infra-lens/",
+  "keywords": [
+    "infrastructure",
+    "architecture",
+    "c4-model",
+    "mcp",
+    "mcpfs",
+    "sre",
+    "finops",
+    "capacity-planning",
+    "blast-radius",
+    "auto-layout",
+    "cli"
+  ],
+  "files": [
+    "infra-lens/",
+    ".agents/skills/",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "help": "node infra-lens/bin/infra-lens.mjs help",
+    "tools": "node infra-lens/bin/infra-lens.mjs tools",
+    "example:ui": "node infra-lens/bin/infra-lens.mjs build-ui --spec infra-lens/examples/acme-saas.json --out infra-lens/dist/acme-saas-studio.html",
+    "example:md": "node infra-lens/bin/infra-lens.mjs export-md --spec infra-lens/examples/acme-saas.json --out infra-lens/dist/acme-saas-infra.md",
+    "example:mcp": "node infra-lens/bin/infra-lens.mjs mcp --spec infra-lens/examples/acme-saas.json",
+    "validate:example": "node .agents/skills/infra-lens-onboarding/scripts/validate-spec.mjs infra-lens/examples/acme-saas.json --strict"
+  }
+}

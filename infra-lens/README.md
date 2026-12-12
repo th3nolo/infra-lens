@@ -1,26 +1,34 @@
-# `infra-lens` (v2.1)
+# `infra-lens` (v2.2)
 
 Project-agnostic, cloud-agnostic, zero-dependency infrastructure exploration & audit toolkit built with the **Single-Core / MCP + UNIX-CLI-First** pattern:
-- **Build once** in [`src/core.mjs`](src/core.mjs) + [`src/engine.mjs`](src/engine.mjs) with polymorphic capacity/cost models and unrestricted dynamic MCP tool schemas.
+- **Build once** in [`src/core.mjs`](src/core.mjs) + [`src/layout.mjs`](src/layout.mjs) + [`src/engine.mjs`](src/engine.mjs) with polymorphic capacity/cost models, failure blast-radius simulation, deterministic orthogonal auto-layout, and unrestricted dynamic MCP tool schemas.
+- **Run zero-clone via `npx`** (`npx github:th3nolo/infra-lens <command>`) or locally with Node.js >= 20 and **0 npm dependencies**.
 - **Consume like a normal console tool** (`--tsv`, `--ndjson`, `--json`, camelCase MCP flags, `--input-json`, or `--stdin`) piped into `grep`, `ripgrep`, `jq`, or PowerShell `Select-String`.
 - **Run as a local stdio MCP server** (`infra-lens mcp`) for Antigravity, Claude Code, Codex, Cursor, or [`github.com/openai/mcpfs`](https://github.com/openai/mcpfs).
-- **Generate a 100% offline standalone visual Infra Studio HTML** (`infra-lens build-ui` — zero external CDN scripts, Obsidian/Zinc dark & Architectural Paper light cores, English & Spanish i18n, C4 L2→L3 drill-down with dashed `EXT` boundary context, numbered step-by-step flow playback, SVG zoom/pan, recursive Compare A ⇄ B internal diff, ADR Diff & Jira/Linear CSV export) + complete Markdown report (`infra-lens export-md`).
+- **Generate a 100% offline standalone visual Infra Studio HTML** (`infra-lens build-ui` — zero external CDN scripts, Obsidian/Zinc dark & Architectural Paper light cores, English & Spanish i18n, **Export Clean SVG & 2× PNG**, **Interactive Blast-Radius Mode** (`B` / `#blast=<node>`), C4 L2→L3 drill-down with dashed `EXT` boundary context, numbered step-by-step flow playback, SVG zoom/pan, recursive Compare A ⇄ B internal diff, ADR Diff & Jira/Linear CSV export) + complete Markdown report (`infra-lens export-md`). [Try Live Studio on GitHub Pages →](https://th3nolo.github.io/infra-lens/)
 
 ---
 
 ## Quickstart on Any Project
 
 ```bash
+# Zero-clone via npx (Node >= 20, zero dependencies):
+npx github:th3nolo/infra-lens scan /path/to/repo --name "MyProject" --org "MyOrg" --out infra-spec.json
+npx github:th3nolo/infra-lens layout --spec infra-spec.json --force --out infra-spec.json
+npx github:th3nolo/infra-lens build-ui --spec infra-spec.json --out infra-studio.html
+
+# Or from a local clone inside infra-lens/:
 # 1. Auto-scan any repository (Node/TS, Python, Go, .NET, Java, Rust, Terraform, CDK, SAM, Bicep, Pulumi, Helm/K8s, Docker, CI)
 node bin/infra-lens.mjs scan /path/to/repo --name "MyProject" --org "MyOrg" --out specs/my-project.json
 
-# 2. Validate strictly (geometry, non-crossing edges, standalone HTML, engine math, MCP resources)
+# 2. Auto-layout coordinate-less specs with zero edge crossings
+node bin/infra-lens.mjs layout --spec specs/my-project.json --force --out specs/my-project.json
+
+# 3. Validate strictly (geometry, non-crossing edges, standalone HTML, engine math, MCP resources)
 node ../.agents/skills/infra-lens-onboarding/scripts/validate-spec.mjs specs/my-project.json --strict
 
-# 3. Build 100% offline standalone visual Infra Studio HTML
+# 4. Build 100% offline standalone visual Infra Studio HTML & Markdown report
 node bin/infra-lens.mjs build-ui --spec specs/my-project.json --out dist/my-project-studio.html
-
-# 4. Export full Markdown report
 node bin/infra-lens.mjs export-md --spec specs/my-project.json --out dist/my-project-infra.md
 ```
 
@@ -32,6 +40,11 @@ Pass `--spec <path>`, set `INFRA_LENS_SPEC`, or place `./infra-spec.json` in you
 # Findings as NDJSON or TSV
 node bin/infra-lens.mjs findings --spec examples/acme-saas.json --sev critical --ndjson
 node bin/infra-lens.mjs search gdpr --spec examples/acme-saas.json --tsv
+
+# Deterministic orthogonal auto-layout & Blast-Radius failure simulation
+node bin/infra-lens.mjs layout --spec examples/acme-saas.json --force --out dist/acme-layout.json
+node bin/infra-lens.mjs blast-radius --spec examples/acme-saas.json --env recommended --node db --json
+node bin/infra-lens.mjs blast-radius --spec examples/acme-saas.json --env recommended --node alb --tsv
 
 # Polymorphic capacity & cost simulation (supports both kebab-case CLI flags & camelCase MCP args)
 node bin/infra-lens.mjs capacity --spec examples/acme-saas.json --maxInstances 2 --apiPool 5 --workerPool 5 --jobPool 2 --tier standard
@@ -53,7 +66,7 @@ node bin/infra-lens.mjs compliance --spec examples/acme-saas.json --area dsar
 
 ## Run with `openai/mcpfs` (Linux/macOS FUSE) or Cross-Platform `materialize`
 
-`infra-lens mcp` implements MCP `tools/list` (**15 tools**), `tools/call`, `resources/list`, `resources/read` (**12 base resources + 1 per environment + 1 per L3 view**), and `prompts/list` / `prompts/get` over stdio JSON-RPC 2.0:
+`infra-lens mcp` implements MCP `tools/list` (**17 tools**), `tools/call`, `resources/list`, `resources/read` (**12 base resources + 1 per environment + 1 per L3 view**), and `prompts/list` / `prompts/get` over stdio JSON-RPC 2.0:
 
 ```bash
 # Mount live MCP resources/ + executable tools/ via openai/mcpfs (FUSE)
@@ -88,4 +101,4 @@ Select-String -Path .mcpfs/resources/* -Pattern "KMS|GDPR|WAF"
 }
 ```
 
-All **15 exposed MCP tools**: `infra_nodes`, `infra_findings`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff`, `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `get_service_internals`, `get_flow_walkthrough`.
+All **17 exposed MCP tools**: `infra_nodes`, `infra_findings`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff`, `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `get_service_internals`, `get_flow_walkthrough`, `infra_layout`, `infra_blast_radius`.

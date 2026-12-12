@@ -1,13 +1,13 @@
-# Canonical `infra-spec.json` Schema Contract (v2.1)
+# Canonical `infra-spec.json` Schema Contract (v2.2)
 
-Every project audited with `infra-lens` is represented by a single portable JSON file (`infra-spec.json`). The offline visual Studio, Markdown exporter, UNIX CLI, local MCP server, and `mcpfs` resource catalog all execute the exact same pure core (`src/core.mjs`) over this contract. `v2.1` is 100% backwards-compatible with `v2.0` (`views`, `childViewId`, `external`, and `flowSteps` are all optional).
+Every project audited with `infra-lens` is represented by a single portable JSON file (`infra-spec.json`). The offline visual Studio, Markdown exporter, UNIX CLI, local MCP server, and `mcpfs` resource catalog all execute the exact same pure core (`src/core.mjs`) over this contract. `v2.2` is 100% backwards-compatible with `v2.0` and `v2.1` (`views`, `childViewId`, `external`, and `flowSteps` are all optional, and authors may omit node `x/y/w/h` and edge `pts/lx/ly` during authoring and materialize clean coordinates with `infra-lens layout`).
 
 ## Top-Level Structure
 
 ```json
 {
-  "schemaVersion": "2.1.0",
-  "specVersion": "2.1",
+  "schemaVersion": "2.2.0",
+  "specVersion": "2.2",
   "locale": "en",
   "project": {
     "id": "kebab-case-id",
@@ -93,12 +93,12 @@ All rates and component labels live in `costModel` (zero hardcoded provider name
 ## Canonical Enums & Section Contracts
 
 ### `environments.<envKey>`
-- `name`, `shortName`, `bannerTone` (`"ok"|"warning"|"critical"|"error"`), `bannerText`, `viewBox` (e.g. `"0 0 1200 600"`, taller for 12+ microservices).
-- `zones[]`: `{ x, y, w, h, label }`.
-- `nodes[]`: `id`, `x`, `y`, `w`, `h`, `label` (`<= 26 chars`), `sub` (`<= 34 chars`), `badge` (`<= 26 chars`), `status` (`"ok"|"warn"|"critical"`), `repo` (any repo/service string), `role`, `tech`, `scaling`, `notes`, `files[]`, plus optional `v2.1` fields:
+- `name`, `shortName`, `bannerTone` (`"ok"|"warning"|"critical"|"error"`), `bannerText`, `viewBox` (e.g. `"0 0 1200 600"`, taller for 12+ microservices; auto-computed by `infra-lens layout` when omitted).
+- `zones[]`: `{ x, y, w, h, label }` (auto-computed by `infra-lens layout` when omitted).
+- `nodes[]`: `id`, `x`, `y`, `w`, `h` (optional during draft authoring — run `infra-lens layout` to compute deterministic coordinates before `--strict` validation), `zone?` (optional explicit zone label/group respected by `infra-lens layout`), `label` (`<= 26 chars`), `sub` (`<= 34 chars`), `badge` (`<= 26 chars`), `status` (`"ok"|"warn"|"critical"`), `repo` (any repo/service string), `role`, `tech`, `scaling`, `notes`, `files[]`, plus optional `v2.1` fields:
   - `childViewId?`: key inside `spec.views` (enables `⊞ N` drill-down badge, double-click zoom-in, Inspector button, and recursive Compare A ⇄ B internal diff).
   - `parentId?`: optional parent node identifier for hierarchical grouping.
-- `edges[]`: `from`, `to`, `label` (`<= 28 chars`), `flows[]`, `tone?` (`"ok"|"warn"|"critical"|"error"|"primary"`), `dashed?`, `pts: [[x,y], ...]`, `lx`, `ly`. Segments must not cross intermediate nodes.
+- `edges[]`: `from`, `to`, `label` (`<= 28 chars`), `flows[]`, `tone?` (`"ok"|"warn"|"critical"|"error"|"primary"`), `dashed?`, `pts: [[x,y], ...]`, `lx`, `ly`, `labelPos?: [lx, ly]` (all optional during draft authoring — `infra-lens layout` routes edges orthogonally with Liang-Barsky obstacle avoidance and collision-free label placement). Segments must not cross intermediate nodes.
 
 ### `views.<viewId>` (Optional `v2.1` — C4 Level 3/4 Service Internals)
 Allows arbitrary-depth hierarchical drill-down (validated recursively by `validate-spec.mjs --strict` with 3-color DFS cycle detection and Liang-Barsky crossing checks):
