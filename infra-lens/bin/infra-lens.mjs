@@ -30,6 +30,7 @@ import {
   simulateCapacity,
 } from "../src/engine.mjs";
 import { buildResources, runMcpServer } from "../src/mcp-server.mjs";
+import { exportMermaid } from "../src/mermaid.mjs";
 import { scanRepository } from "../src/scanner.mjs";
 import { renderStudioHtml } from "../src/ui-template.mjs";
 
@@ -184,6 +185,7 @@ function printHelp() {
     "  scan [repoPath]     [--repoPath <dir>] [--name|--projectName <project>] [--org|--orgName <org>] [--out <spec.json>]",
     "  build-ui            --spec <spec.json> [--out <studio.html>] Build 100% offline standalone Infra Studio HTML",
     "  export-md           --spec <spec.json> [--out <report.md>] Export complete Markdown report",
+    "  export-mermaid      [--env <envKey> | --view <viewId> | --all] [--direction LR|TD] [--out <diagram.mmd>] Export the topology as an agent-readable Mermaid flowchart",
     "  materialize         --spec <spec.json> [--out <dir>] Materialize mcpfs-compatible resources/ & tools/ directory",
     "  tools               List MCP tool schemas exposed by this binary",
     "  mcp                 --spec <spec.json> Run as local stdio JSON-RPC 2.0 MCP server (compatible with openai/mcpfs)",
@@ -587,6 +589,25 @@ try {
         process.stdout.write(`Exported Markdown report to ${outPath}\n`);
       } else {
         process.stdout.write(md + "\n");
+      }
+      break;
+    }
+
+    case "export-mermaid": {
+      const spec = loadSpec(resolveSpecPath(merged));
+      const mmd = exportMermaid(spec, {
+        env: merged.env,
+        view: merged.view ?? merged.viewId,
+        all: parseBoolFlag(merged.all, false),
+        direction: merged.direction,
+      });
+      if (merged.out) {
+        const outPath = resolve(merged.out);
+        mkdirSync(dirname(outPath), { recursive: true });
+        writeFileSync(outPath, mmd, "utf8");
+        process.stdout.write(`Exported Mermaid diagram to ${outPath}\n`);
+      } else {
+        process.stdout.write(mmd);
       }
       break;
     }
