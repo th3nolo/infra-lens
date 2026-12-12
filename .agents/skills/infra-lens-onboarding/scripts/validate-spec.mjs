@@ -334,17 +334,30 @@ if (cm && Array.isArray(cm.tiers) && cm.tiers.length > 0) {
 
 // 4. Findings & Severity Rubric
 const findings = spec.findings || [];
-if (findings.length === 0) warn("spec.findings is empty.");
+const repoKind = String(spec.project?.kind || "").toLowerCase();
+const nonServiceKind = ["cli", "library", "mcp-server", "unknown"].includes(repoKind);
+if (findings.length === 0 && !nonServiceKind) warn("spec.findings is empty.");
 for (const f of findings) {
   if (!f.id || !f.title || !f.file || !f.impact || !f.fix) err(`finding ${f.id || "?"} missing required field (id/title/file/impact/fix).`);
+  if (f.file === ".") err(`finding ${f.id || "?"}: file must not be "." — cite a real file/line or manifest scope.`);
   if (!["critical", "high", "medium", "low"].includes(f.sev)) err(`finding ${f.id}: invalid severity "${f.sev}".`);
+  if (f.evidence !== undefined) {
+    const ev = f.evidence;
+    if (!ev || typeof ev !== "object" || !["present", "absent"].includes(ev.kind) || !ev.file || ev.file === "." || !ev.detail) {
+      err(`finding ${f.id}: invalid evidence object (requires kind 'present'|'absent', non-dot file, detail).`);
+    } else if (ev.kind === "present" && (!Number.isInteger(ev.line) || ev.line < 1)) {
+      err(`finding ${f.id}: present evidence must include a positive integer line number.`);
+    } else if (ev.kind === "absent" && (!ev.scope || !Array.isArray(ev.scope.globs) || typeof ev.scope.fileCount !== "number" || !ev.scope.pattern)) {
+      err(`finding ${f.id}: absent evidence must include scope { globs, fileCount, pattern }.`);
+    }
+  }
   for (const nid of f.nodeIds || []) {
     if (!allNodeIds.has(nid)) warn(`finding ${f.id}: nodeId "${nid}" not present in any environment.`);
   }
 }
 
 // 5. Checklist
-if (!Array.isArray(spec.checklist) || spec.checklist.length === 0) warn("spec.checklist is empty.");
+if ((!Array.isArray(spec.checklist) || spec.checklist.length === 0) && !nonServiceKind) warn("spec.checklist is empty.");
 
 // 6. Scaling, Stateless Matrix & Capacity Tests
 const sc = spec.scaling || {};

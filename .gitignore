@@ -2,6 +2,7 @@
 infra-lens/specs/
 infra-lens/dist/
 infra-lens/.mcpfs/
+.infra-lens/
 
 # OS & Node artifacts
 node_modules/

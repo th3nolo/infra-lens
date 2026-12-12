@@ -1,6 +1,6 @@
 {
   "name": "infra-lens",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Turn any codebase into an offline interactive Infra Studio, blast-radius simulator, capacity/cost engine, auto-layout CLI, and local stdio MCP / openai/mcpfs server — zero dependencies.",
   "type": "module",
   "license": "MIT",

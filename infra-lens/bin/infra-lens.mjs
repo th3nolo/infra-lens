@@ -7,11 +7,13 @@ import {
   autoLayoutSpec,
   computeBlastRadius,
   diffEnvironments,
+  diffSpecs,
   diffViews,
   estimateCost,
   exportMarkdown,
   exportMermaid,
   exportSingleEnvironment,
+  formatScanChangesMarkdown,
   generateTickets,
   getFlowWalkthrough,
   getNodeInternals,
@@ -19,6 +21,7 @@ import {
   listDrillableNodes,
   listFlows,
   loadSpec,
+  loadStoredChanges,
   queryChecklist,
   queryClouds,
   queryCompliance,
@@ -27,6 +30,7 @@ import {
   queryNodes,
   queryScaling,
   querySelfHosted,
+  saveScanGraph,
   searchSpec,
   simulateCapacity,
 } from "../src/engine.mjs";
@@ -34,7 +38,7 @@ import { buildResources, runMcpServer } from "../src/mcp-server.mjs";
 import { scanRepository } from "../src/scanner.mjs";
 import { renderStudioHtml } from "../src/ui-template.mjs";
 
-const CLI_VERSION = "2.2.0";
+const CLI_VERSION = "2.3.0";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 function resolveSpecPath(flags) {
@@ -182,7 +186,8 @@ function printHelp() {
     "  export-env          --env <envKey> [--out <env.json>]",
     "  tickets             [--format json|jira-csv|linear-csv|md] [--sev ...] [--repo ...] [--from|--fromEnv <A> --to|--toEnv <B>] [--out <file>]",
     "  self-hosted         Inspect self-hosted/bare-metal playbook & cloud graduation triggers",
-    "  scan [repoPath]     [--repoPath <dir>] [--name|--projectName <project>] [--org|--orgName <org>] [--out <spec.json>]",
+    "  scan [repoPath]     [--repoPath <dir>] [--name|--projectName <project>] [--org|--orgName <org>] [--kind service|mcp-server|cli|library|unknown] [--save] [--state <dir>] [--since <prev.json>] [--out <spec.json>]",
+    "  changes             [--project <id>] [--spec <cur.json>] [--previous <prev.json>] [--state <dir>] [--json|--ndjson|--tsv|--md] Diff two persisted repository scan graphs over time",
     "  build-ui            --spec <spec.json> [--out <studio.html>] Build 100% offline standalone Infra Studio HTML",
     "  export-md           --spec <spec.json> [--out <report.md>] Export complete Markdown report",
     "  export-mermaid      --spec <spec.json> [--env <envKey>] [--view <viewId>] [--all] [--direction LR|TD] [--flow <key>] [--fenced] [--out <diagram.mmd>] Export topology as Mermaid flowchart",
@@ -370,9 +375,19 @@ try {
     }
 
     case "findings": {
-      const spec = loadSpec(resolveSpecPath(merged));
+      const specArg = merged.spec || (rest[0] && existsSync(resolve(rest[0])) ? rest[0] : undefined);
+      const spec = loadSpec(resolveSpecPath({ ...merged, ...(specArg ? { spec: specArg } : {}) }));
       const res = queryFindings(spec, { sev: merged.sev, repo: merged.repo, category: merged.category || merged.cat, node: merged.node });
-      emit(res, merged, { rows: res.findings, columns: ["id", "sev", "repo", "category", "title", "file", "fix"] });
+      const rows = (res.findings || []).map((f) => {
+        const ev = f.evidence;
+        const evCol = ev?.kind === "present"
+          ? `${ev.file}:${ev.line}`
+          : ev?.kind === "absent"
+            ? `${ev.file} (absent; ${ev.scope?.fileCount ?? 0} files)`
+            : f.file;
+        return { ...f, evidence: evCol };
+      });
+      emit(res, merged, { rows, columns: ["id", "sev", "repo", "category", "title", "evidence", "fix"] });
       break;
     }
 
@@ -557,14 +572,70 @@ try {
 
     case "scan": {
       const target = merged.repoPath || rest[0] || ".";
-      const scanned = scanRepository(target, merged.projectName || merged.name, merged.orgName || merged.org);
+      let scanned = scanRepository(target, merged.projectName || merged.name, merged.orgName || merged.org, {
+        kind: merged.kind,
+      });
+      let savedInfo = null;
+      if (parseBoolFlag(merged.save, false)) {
+        savedInfo = saveScanGraph(scanned, target, {
+          stateDir: merged.state || merged.stateDir,
+          sincePath: merged.since,
+        });
+        scanned = savedInfo.spec;
+      } else if (merged.since) {
+        const prev = loadSpec(merged.since);
+        scanned.changesSincePrevious = diffSpecs(prev, scanned);
+      }
       if (merged.out) {
         const outPath = resolve(merged.out);
         mkdirSync(dirname(outPath), { recursive: true });
-        writeFileSync(outPath, JSON.stringify(scanned, null, 2), "utf8");
-        process.stdout.write(`Wrote scanned infra spec to ${outPath} (${scanned.findings.length} findings, ${scanned.environments.detected.nodes.length} nodes)\n`);
+        writeFileSync(outPath, JSON.stringify(scanned, null, 2) + "\n", "utf8");
+        const rulesApplied = (scanned.project?.appliedRules?.applied || []).join(", ") || "none";
+        const deltaNote = scanned.changesSincePrevious
+          ? `, delta: ${scanned.changesSincePrevious.summary.totalChanges} change(s)`
+          : "";
+        const saveNote = savedInfo ? `, saved: ${savedInfo.graphPath}` : "";
+        process.stdout.write(
+          `Wrote scanned infra spec to ${outPath} (kind=${scanned.project.kind}, rules=[${rulesApplied}], ${scanned.findings.length} findings, ${scanned.environments.detected.nodes.length} nodes${deltaNote}${saveNote})\n`,
+        );
+      } else if (savedInfo && !merged.json) {
+        const rulesApplied = (scanned.project?.appliedRules?.applied || []).join(", ") || "none";
+        const deltaNote = savedInfo.changes
+          ? `, delta: ${savedInfo.changes.summary.totalChanges} change(s) vs previous`
+          : ", initial baseline saved";
+        process.stdout.write(
+          `Saved scanned graph to ${savedInfo.graphPath} (kind=${scanned.project.kind}, rules=[${rulesApplied}], ${scanned.findings.length} findings, ${scanned.environments.detected.nodes.length} nodes${deltaNote})\n`,
+        );
       } else {
         process.stdout.write(JSON.stringify(scanned, null, 2) + "\n");
+      }
+      break;
+    }
+
+    case "changes": {
+      const specPathArg = merged.spec || (rest[0] && existsSync(resolve(rest[0])) ? rest[0] : undefined);
+      const specObj = specPathArg ? loadSpec(specPathArg) : null;
+      const projectId = merged.project || merged.projectId || specObj?.project?.id || (!specPathArg && rest[0] ? rest[0] : undefined);
+      const delta = loadStoredChanges({
+        spec: specObj,
+        projectId,
+        stateDir: merged.state || merged.stateDir,
+        previousPath: merged.previous || merged.previousPath || merged.since,
+        currentPath: merged.current || merged.currentPath || specPathArg,
+      });
+      if (merged.md || merged.format === "md") {
+        process.stdout.write(formatScanChangesMarkdown(delta) + "\n");
+      } else if (merged.tsv || merged.ndjson) {
+        const rows = [
+          ...delta.addedNodes.map((n) => ({ change: "added_node", id: n.id, detail: n.label })),
+          ...delta.removedNodes.map((n) => ({ change: "removed_node", id: n.id, detail: n.label })),
+          ...delta.changedNodes.map((n) => ({ change: "changed_node", id: n.id, detail: n.changes.map((c) => `${c.field}:${c.from}->${c.to}`).join("; ") })),
+          ...delta.newFindings.map((f) => ({ change: "new_finding", id: f.id, detail: `${f.sev} ${f.title} (${f.file})` })),
+          ...delta.resolvedFindings.map((f) => ({ change: "resolved_finding", id: f.id, detail: `${f.sev} ${f.title}` })),
+        ];
+        emit(delta, merged, { rows, columns: ["change", "id", "detail"] });
+      } else {
+        process.stdout.write(JSON.stringify(delta, null, 2) + "\n");
       }
       break;
     }
@@ -652,6 +723,7 @@ try {
         infra_layout: "layout",
         infra_blast_radius: "blast-radius",
         infra_export_mermaid: "export-mermaid",
+        infra_changes: "changes",
       };
       for (const t of activeDefs) {
         const sub = toolMap[t.name] || "help";

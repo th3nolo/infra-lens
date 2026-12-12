@@ -1,18 +1,22 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 
+export const VALID_REPO_KINDS = ["service", "mcp-server", "cli", "library", "unknown"];
+
 const IGNORE_DIRS = new Set([
   ".git", "node_modules", ".next", "dist", "build", ".venv", "venv",
   "__pycache__", "coverage", ".turbo", "target", "vendor", ".terraform",
-  "bin", "obj", ".idea", ".vscode", ".gradle",
+  "bin", "obj", ".idea", ".vscode", ".gradle", ".infra-lens",
 ]);
 const TOOLING_DIRS = new Set([
   "tools", "scripts", "docs", "infra-lens", ".agents", "examples", "fixtures", "test", "tests", "__tests__",
 ]);
+const SOURCE_EXT_RE = /\.(ts|tsx|js|mjs|cjs|py|rs|go|java|kt|cs|rb|php)$/i;
 
 function walk(dir, maxDepth = 8, depth = 0, out = []) {
   if (depth > maxDepth || !existsSync(dir)) return out;
-  for (const entry of readdirSync(dir)) {
+  const entries = readdirSync(dir).sort();
+  for (const entry of entries) {
     if (IGNORE_DIRS.has(entry)) continue;
     if (depth === 0 && TOOLING_DIRS.has(entry.toLowerCase())) continue;
     const full = join(dir, entry);
@@ -28,14 +32,256 @@ function walk(dir, maxDepth = 8, depth = 0, out = []) {
   return out;
 }
 
-function safeRead(file) {
+function safeRead(file, maxBytes = 512 * 1024) {
   try {
     const st = statSync(file);
-    if (st.size > 512 * 1024) return ""; // skip huge binaries/lockfiles
+    if (st.size > maxBytes) return ""; // skip huge binaries/lockfiles
     return readFileSync(file, "utf8");
   } catch {
     return "";
   }
+}
+
+function findMatchesWithLines(fileList, root, regex, maxMatches = 3, maxBytes = 256 * 1024) {
+  const matches = [];
+  let scanned = 0;
+  for (const full of fileList) {
+    const text = safeRead(full, maxBytes);
+    if (!text) continue;
+    scanned++;
+    if (!regex.test(text)) continue;
+    const relPath = relative(root, full).replace(/\\/g, "/");
+    const lines = text.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      if (regex.test(lines[i])) {
+        matches.push({ file: relPath, line: i + 1, detail: lines[i].trim().slice(0, 140) });
+        if (matches.length >= maxMatches) return { matched: true, matches, fileCount: scanned };
+        break;
+      }
+    }
+  }
+  return { matched: matches.length > 0, matches, fileCount: scanned };
+}
+
+function parseTomlSection(text, sectionHeader) {
+  const escaped = sectionHeader.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const lines = String(text || "").split(/\r?\n/);
+  const out = [];
+  let inSection = false;
+  const headerRe = new RegExp(`^\\s*\\[${escaped}\\]\\s*(#.*)?$`);
+  for (const line of lines) {
+    if (/^\s*\[/.test(line)) {
+      inSection = headerRe.test(line);
+      continue;
+    }
+    if (inSection) out.push(line);
+  }
+  return out.join("\n");
+}
+
+function parseTomlStringValue(sectionText, key) {
+  const re = new RegExp(`^\\s*${key}\\s*=\\s*["']([^"']+)["']`, "m");
+  const m = String(sectionText || "").match(re);
+  return m ? m[1].trim() : null;
+}
+
+function parseTomlStringArray(sectionText, key) {
+  const re = new RegExp(`^\\s*${key}\\s*=\\s*\\[([\\s\\S]*?)\\]`, "m");
+  const m = String(sectionText || "").match(re);
+  if (!m) return [];
+  const items = [];
+  for (const hit of m[1].matchAll(/["']([^"']+)["']/g)) {
+    items.push(hit[1].trim());
+  }
+  return items;
+}
+
+function parseTomlKeys(sectionText) {
+  const keys = [];
+  for (const line of String(sectionText || "").split(/\r?\n/)) {
+    const clean = line.replace(/#.*$/, "").trim();
+    if (!clean) continue;
+    const m = clean.match(/^["']?([A-Za-z0-9._-]+)["']?\s*=/);
+    if (m) keys.push(m[1]);
+  }
+  return keys;
+}
+
+function parseManifest(fullPath, relPath, text) {
+  const base = basename(relPath);
+  const dir = dirname(relPath).replace(/\\/g, "/");
+  const normDir = dir === "" ? "." : dir;
+
+  if (base.toLowerCase() === "package.json") {
+    try {
+      const pkg = JSON.parse(text);
+      const binList = typeof pkg.bin === "string"
+        ? [pkg.name || "cli"]
+        : (pkg.bin && typeof pkg.bin === "object")
+          ? Object.keys(pkg.bin)
+          : [];
+      const workspaces = Array.isArray(pkg.workspaces)
+        ? pkg.workspaces
+        : (pkg.workspaces && Array.isArray(pkg.workspaces.packages))
+          ? pkg.workspaces.packages
+          : [];
+      return {
+        ecosystem: "node",
+        manifestFile: relPath,
+        dir: normDir,
+        name: pkg.name ? String(pkg.name).trim() : null,
+        bin: binList,
+        main: pkg.main || pkg.module || null,
+        workspaces,
+        isRoot: normDir === ".",
+        isPrivate: Boolean(pkg.private),
+        deps: Object.keys({ ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) }),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  if (base.toLowerCase() === "pyproject.toml") {
+    const projSec = parseTomlSection(text, "project");
+    const poetrySec = parseTomlSection(text, "tool.poetry");
+    const scriptsSec = parseTomlSection(text, "project.scripts");
+    const poetryScriptsSec = parseTomlSection(text, "tool.poetry.scripts");
+    const uvWsSec = parseTomlSection(text, "tool.uv.workspace");
+    const setuptoolsSec = parseTomlSection(text, "tool.setuptools.packages");
+    const name = parseTomlStringValue(projSec, "name") || parseTomlStringValue(poetrySec, "name");
+    const bin = [...new Set([...parseTomlKeys(scriptsSec), ...parseTomlKeys(poetryScriptsSec)])];
+    const workspaces = parseTomlStringArray(uvWsSec, "members");
+    const packages = parseTomlStringArray(setuptoolsSec, "include");
+    return {
+      ecosystem: "python",
+      manifestFile: relPath,
+      dir: normDir,
+      name,
+      bin,
+      main: packages[0] || null,
+      workspaces,
+      isRoot: normDir === ".",
+      isPrivate: false,
+      deps: parseTomlStringArray(projSec, "dependencies"),
+    };
+  }
+
+  if (base.toLowerCase() === "setup.py") {
+    const nameMatch = text.match(/\bname\s*=\s*["']([^"']+)["']/);
+    const hasScripts = /console_scripts/i.test(text);
+    const scriptHits = [...text.matchAll(/["']([A-Za-z0-9._-]+)\s*=\s*[^"']+["']/g)].map((m) => m[1]);
+    return {
+      ecosystem: "python",
+      manifestFile: relPath,
+      dir: normDir,
+      name: nameMatch ? nameMatch[1].trim() : null,
+      bin: hasScripts ? (scriptHits.length ? scriptHits : ["console_script"]) : [],
+      main: null,
+      workspaces: [],
+      isRoot: normDir === ".",
+      isPrivate: false,
+      deps: [],
+    };
+  }
+
+  if (base.toLowerCase() === "cargo.toml") {
+    const pkgSec = parseTomlSection(text, "package");
+    const wsSec = parseTomlSection(text, "workspace");
+    const name = parseTomlStringValue(pkgSec, "name");
+    const hasBin = /\[\[bin\]\]/i.test(text);
+    const workspaces = parseTomlStringArray(wsSec, "members");
+    return {
+      ecosystem: "rust",
+      manifestFile: relPath,
+      dir: normDir,
+      name,
+      bin: hasBin ? [name || "bin"] : [],
+      main: null,
+      workspaces,
+      isRoot: normDir === ".",
+      isPrivate: false,
+      deps: [],
+    };
+  }
+
+  if (base.toLowerCase() === "go.mod") {
+    const modMatch = text.match(/^\s*module\s+(\S+)/m);
+    const modPath = modMatch ? modMatch[1].trim() : null;
+    const shortName = modPath ? modPath.split("/").pop() : null;
+    return {
+      ecosystem: "go",
+      manifestFile: relPath,
+      dir: normDir,
+      name: shortName || modPath,
+      bin: [],
+      main: modPath,
+      workspaces: [],
+      isRoot: normDir === ".",
+      isPrivate: false,
+      deps: [],
+    };
+  }
+
+  if (/\.(csproj|fsproj)$/i.test(base)) {
+    const pkgId = text.match(/<PackageId>([^<]+)<\/PackageId>/i)?.[1]?.trim();
+    const asmName = text.match(/<AssemblyName>([^<]+)<\/AssemblyName>/i)?.[1]?.trim();
+    const outType = text.match(/<OutputType>([^<]+)<\/OutputType>/i)?.[1]?.trim();
+    return {
+      ecosystem: "dotnet",
+      manifestFile: relPath,
+      dir: normDir,
+      name: pkgId || asmName || base.replace(/\.(csproj|fsproj)$/i, ""),
+      bin: /^exe$/i.test(outType || "") ? [pkgId || asmName || base] : [],
+      main: null,
+      workspaces: [],
+      isRoot: normDir === ".",
+      isPrivate: false,
+      deps: [],
+    };
+  }
+
+  if (base.toLowerCase() === "pom.xml") {
+    const clean = text.replace(/<parent>[\s\S]*?<\/parent>/gi, "");
+    const art = clean.match(/<artifactId>([^<]+)<\/artifactId>/i)?.[1]?.trim() || null;
+    return {
+      ecosystem: "java",
+      manifestFile: relPath,
+      dir: normDir,
+      name: art,
+      bin: [],
+      main: null,
+      workspaces: [],
+      isRoot: normDir === ".",
+      isPrivate: false,
+      deps: [],
+    };
+  }
+
+  return null;
+}
+
+function parsePnpmWorkspaces(text) {
+  const out = [];
+  let inPkgs = false;
+  for (const line of String(text || "").split(/\r?\n/)) {
+    const clean = line.replace(/#.*$/, "");
+    if (/^\s*packages\s*:\s*$/.test(clean)) { inPkgs = true; continue; }
+    if (inPkgs && /^\S/.test(clean) && clean.trim()) { inPkgs = false; continue; }
+    if (inPkgs) {
+      const m = clean.match(/^\s*-\s*["']?([^"'\s]+)["']?/);
+      if (m && !m[1].startsWith("!")) out.push(m[1].replace(/\/+$/, ""));
+    }
+  }
+  return out;
+}
+
+function globMatchesDir(pattern, dirPath) {
+  const normPat = String(pattern || "").replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");
+  const normDir = String(dirPath || "").replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");
+  if (!normPat || !normDir || normDir === ".") return false;
+  const escaped = normPat.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*\*/g, "__DOUBLE__").replace(/\*/g, "[^/]+").replace(/__DOUBLE__/g, ".*");
+  return new RegExp(`^${escaped}$`).test(normDir);
 }
 
 function slugify(str) {
@@ -71,7 +317,7 @@ function buildOrthogonalEdge(fromNode, toNode, label, flows, laneIdx = 0, totalL
  * Datastores (PG, MySQL, SQL Server, DynamoDB, Mongo), and Messaging (Redis/Valkey, SQS, Kafka, Service Bus, RabbitMQ).
  * Emits a valid schemaVersion 2.1.0 starter spec (with drillable L3 views) that passes `validate-spec.mjs --strict`.
  */
-export function scanRepository(repoPath, projectName, orgName) {
+export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   const root = resolve(repoPath);
   const name = projectName || basename(root);
   const org = orgName || "Organization";
@@ -79,7 +325,7 @@ export function scanRepository(repoPath, projectName, orgName) {
   const rel = (f) => relative(root, f).replace(/\\/g, "/") || ".";
   const hasFile = (re) => files.filter((f) => re.test(rel(f)));
 
-  // Container / Orchestration / IaC / CI files
+  // Container / Orchestration / IaC / CI / Action / Hook files
   const dockerfiles = hasFile(/(^|\/)Dockerfile(\..+)?$/i);
   const composeFiles = hasFile(/(^|\/)(docker-)?compose(\..+)?\.ya?ml$/i);
   const nginxFiles = hasFile(/nginx.*\.(conf|template)$/i);
@@ -94,17 +340,21 @@ export function scanRepository(repoPath, projectName, orgName) {
   const kustomizeFiles = hasFile(/(^|\/)kustomization\.ya?ml$/i);
   const samCfnFiles = hasFile(/(^|\/)(template|sam|serverless|cloudformation|.*stack.*)\.(ya?ml|json)$/i);
   const ciFiles = hasFile(/(\.github\/workflows\/.+\.ya?ml|\.gitlab-ci\.ya?ml|azure-pipelines\.ya?ml|\.circleci\/config\.yml|bitbucket-pipelines\.yml)$/i);
+  const actionFiles = hasFile(/(^|\/)action\.ya?ml$/i);
+  const preCommitHookFiles = hasFile(/(^|\/)\.pre-commit-hooks\.ya?ml$/i);
+  const pnpmWorkspaceFiles = hasFile(/(^|\/)pnpm-workspace\.ya?ml$/i);
 
   // Polyglot application manifests
   const pkgFiles = hasFile(/(^|\/)package\.json$/i);
-  const pyFiles = hasFile(/(^|\/)(pyproject\.toml|requirements.*\.txt|Pipfile)$/i);
+  const pyFiles = hasFile(/(^|\/)(pyproject\.toml|setup\.py|requirements.*\.txt|Pipfile)$/i);
   const goFiles = hasFile(/(^|\/)go\.mod$/i);
   const dotnetFiles = hasFile(/\.(csproj|fsproj|sln)$/i);
   const javaFiles = hasFile(/(^|\/)(pom\.xml|build\.gradle(\.kts)?)$/i);
   const rustFiles = hasFile(/(^|\/)Cargo\.toml$/i);
   const yamlFiles = hasFile(/\.ya?ml$/i).slice(0, 60);
+  const sourceCodeFiles = files.filter((f) => SOURCE_EXT_RE.test(rel(f))).slice(0, 450);
 
-  const combinedText = (list) => list.map(safeRead).join("\n");
+  const combinedText = (list) => list.map((f) => safeRead(f)).join("\n");
   const pkgText = combinedText(pkgFiles);
   const pyText = combinedText(pyFiles);
   const goText = combinedText(goFiles);
@@ -127,8 +377,22 @@ export function scanRepository(repoPath, projectName, orgName) {
     combinedText(helmFiles),
     combinedText(kustomizeFiles),
   ].join("\n");
-  const k8sYamlText = yamlFiles.map(safeRead).filter((t) => /kind:\s*(Deployment|StatefulSet|Ingress|Service|VirtualService|HorizontalPodAutoscaler)/i.test(t)).join("\n");
+  const k8sYamlText = yamlFiles.map((f) => safeRead(f)).filter((t) => /kind:\s*(Deployment|StatefulSet|Ingress|Service|VirtualService|HorizontalPodAutoscaler)/i.test(t)).join("\n");
   const allInfraText = [allManifestText, composeText, proxyText, iacText, k8sYamlText].join("\n");
+
+  // Parse manifests cleanly instead of treating them as flat text (Issue #5)
+  const rawManifestList = [...pkgFiles, ...pyFiles, ...goFiles, ...dotnetFiles, ...javaFiles, ...rustFiles];
+  const parsedManifests = [];
+  for (const mf of rawManifestList) {
+    const r = rel(mf);
+    const parsed = parseManifest(mf, r, safeRead(mf));
+    if (parsed && parsed.name) parsedManifests.push(parsed);
+  }
+  const rootManifests = parsedManifests.filter((m) => m.isRoot);
+  const workspaceGlobs = [
+    ...rootManifests.flatMap((m) => m.workspaces || []),
+    ...pnpmWorkspaceFiles.flatMap((f) => parsePnpmWorkspaces(safeRead(f))),
+  ];
 
   // Detect languages / stacks
   const stacks = [];
@@ -173,29 +437,176 @@ export function scanRepository(repoPath, projectName, orgName) {
   const usesServiceBus = /@azure\/service-bus|Azure\.Messaging\.ServiceBus|azure-servicebus|Microsoft\.ServiceBus/i.test(allInfraText);
   const usesRabbit = /amqplib|pika|rabbitmq|MassTransit\.RabbitMQ/i.test(allInfraText);
 
-  // Detect Observability, KMS/Secrets, Rate Limiting across ALL languages
-  const usesKms = /@google-cloud\/kms|@aws-sdk\/client-kms|boto3.*kms|\bkms\b|keyvault|Azure\.Security\.KeyVault|hashicorp\/vault|aws_kms_key/i.test(allInfraText);
-  const usesOtel = /@opentelemetry\/|opentelemetry-|go\.opentelemetry\.io\/otel|OpenTelemetry|io\.opentelemetry|datadog|dd-trace|sentry/i.test(allInfraText);
-  const usesRateLimit = /rate-limit|ratelimit|slowapi|throttl|cloud.?armor|aws_wafv2|limit_req|local_ratelimit|AspNetCoreRateLimit|Bucket4j|governor/i.test(allInfraText);
+  // Source + infra evidence scanning (Issue #4: search manifests, infra, AND source files with exact line numbers)
+  const infraAndSourceFiles = [...new Set([...rawManifestList, ...composeFiles, ...nginxFiles, ...traefikFiles, ...caddyFiles, ...envoyFiles, ...tfFiles, ...cdkFiles, ...bicepFiles, ...pulumiFiles, ...samCfnFiles, ...yamlFiles, ...sourceCodeFiles])];
+  const kmsPattern = /@google-cloud\/kms|@aws-sdk\/client-kms|boto3.*kms|\bkms\b|keyvault|Azure\.Security\.KeyVault|hashicorp\/vault|aws_kms_key|envelope.?encrypt/i;
+  const otelPattern = /@opentelemetry\/|opentelemetry-|opentelemetry_|go\.opentelemetry\.io\/otel|OpenTelemetry|io\.opentelemetry|tracing_opentelemetry|datadog|dd-trace|sentry/i;
+  const rateLimitPattern = /\b(RateLimiter|RateLimit|rate_limit|rateLimiter|rate-limit|ratelimit|slowapi|express-rate-limit|tower_governor|governor|Bucket4j|AspNetCoreRateLimit|limit_req|local_ratelimit|cloud.?armor|aws_wafv2|token_bucket|sliding_window|read_budget|rate_budget)\b/i;
 
-  // Discover distinct services (monorepo / microservices / multi-Dockerfile), excluding tooling/docs folders
-  const serviceDirs = new Map();
-  const manifestFiles = [...pkgFiles, ...pyFiles, ...goFiles, ...dotnetFiles, ...javaFiles, ...rustFiles, ...dockerfiles];
-  for (const f of manifestFiles) {
-    const r = rel(f);
-    const dir = dirname(r);
-    if (dir === "." || dir === "") continue;
-    const topParts = dir.split("/");
-    if (TOOLING_DIRS.has(topParts[0].toLowerCase()) || topParts[0].toLowerCase() === "deploy") continue;
-    const svcKey = (["services", "apps", "packages", "cmd", "microservices"].includes(topParts[0]) && topParts[1])
-      ? `${topParts[0]}/${topParts[1]}`
-      : topParts[0];
-    if (!serviceDirs.has(svcKey)) {
-      serviceDirs.set(svcKey, { dir: svcKey, name: basename(svcKey), files: [] });
+  const kmsScan = findMatchesWithLines(infraAndSourceFiles, root, kmsPattern, 3);
+  const otelScan = findMatchesWithLines(infraAndSourceFiles, root, otelPattern, 3);
+  let rateLimitScan = findMatchesWithLines(infraAndSourceFiles, root, rateLimitPattern, 3);
+  if (!rateLimitScan.matched) {
+    const limitNamedFiles = sourceCodeFiles.filter((f) => /(limit|rate|throttl|quota|budget)/i.test(rel(f)));
+    if (limitNamedFiles.length) {
+      const budgetScan = findMatchesWithLines(limitNamedFiles, root, /\b(budget|limiter|throttle|quota)\b/i, 3);
+      if (budgetScan.matched) rateLimitScan = { ...budgetScan, fileCount: rateLimitScan.fileCount };
     }
-    serviceDirs.get(svcKey).files.push(r);
   }
-  const discoveredServices = [...serviceDirs.values()].slice(0, 6);
+  const usesKms = kmsScan.matched;
+  const usesOtel = otelScan.matched;
+  const usesRateLimit = rateLimitScan.matched;
+
+  // Classify repository kind before emitting findings (Issue #3)
+  const mcpPattern = /@modelcontextprotocol\/sdk|\bFastMCP\b|mcp\.server|ModelContextProtocol|StdioServerTransport|tools\/list["'][\s\S]{0,200}resources\/list|mcpServers/i;
+  const mcpScan = findMatchesWithLines([...rawManifestList, ...sourceCodeFiles], root, mcpPattern, 2);
+  const httpServerPattern = /\b(express|fastify|hono|koa|@nestjs\/core|fastapi|uvicorn|gunicorn|flask|django|axum|actix_web|warp|tonic|gin\.Default|echo\.New|fiber\.New|http\.ListenAndServe|http\.createServer|Deno\.serve|Bun\.serve|TcpListener::bind|SpringBootApplication|WebApplication\.CreateBuilder)\b/i;
+  const httpServerScan = findMatchesWithLines([...rawManifestList, ...sourceCodeFiles], root, httpServerPattern, 2);
+  const nonLoopbackBindPattern = /(?:bind|listen|host)\s*[:=(]\s*["']?(?:0\.0\.0\.0|::)["']?|--host\s+0\.0\.0\.0/i;
+  const loopbackBindPattern = /(?:127\.0\.0\.1|localhost|::1)/i;
+  const nonLoopbackScan = findMatchesWithLines(sourceCodeFiles, root, nonLoopbackBindPattern, 2);
+  const loopbackScan = findMatchesWithLines(sourceCodeFiles, root, loopbackBindPattern, 2);
+
+  const rootHasCliBin = rootManifests.some((m) => m.bin && m.bin.length > 0);
+  const hasCliArtifact = rootHasCliBin || actionFiles.length > 0 || preCommitHookFiles.length > 0;
+  const rootNamesHaveMcp = rootManifests.some((m) => /\bmcp\b/i.test(m.name || "") || (m.bin || []).some((b) => /\bmcp\b/i.test(b)));
+  const isMcpRepo = mcpScan.matched || (rootNamesHaveMcp && findMatchesWithLines(sourceCodeFiles, root, /jsonrpc|stdio|tools\/list/i, 1).matched);
+  const bindsNonLoopback = nonLoopbackScan.matched && !(!nonLoopbackScan.matched && loopbackScan.matched);
+
+  let repoKind = "unknown";
+  let kindSignal = "No manifest, server, or CLI signals detected";
+  const overrideKind = opts?.kind ? String(opts.kind).trim().toLowerCase() : null;
+  if (overrideKind) {
+    if (!VALID_REPO_KINDS.includes(overrideKind)) {
+      throw new Error(`Invalid --kind "${opts.kind}". Expected one of: ${VALID_REPO_KINDS.join(", ")}`);
+    }
+    repoKind = overrideKind;
+    kindSignal = `Explicit --kind override (${overrideKind})`;
+  } else if (isMcpRepo) {
+    repoKind = "mcp-server";
+    const ev = mcpScan.matches[0];
+    const bindNote = bindsNonLoopback
+      ? `non-loopback bind at ${nonLoopbackScan.matches[0].file}:${nonLoopbackScan.matches[0].line}`
+      : (loopbackScan.matched ? `loopback/stdio only (${loopbackScan.matches[0].file}:${loopbackScan.matches[0].line})` : "stdio transport");
+    kindSignal = ev ? `MCP server detected at ${ev.file}:${ev.line} (${bindNote})` : `MCP package manifest (${bindNote})`;
+  } else if (usesIac || composeFiles.length > 0 || Boolean(proxyKind) || httpServerScan.matched) {
+    repoKind = "service";
+    if (usesIac) kindSignal = `IaC / orchestration detected (${iacTools.join(", ")})`;
+    else if (composeFiles.length) kindSignal = `Container service compose detected (${rel(composeFiles[0])})`;
+    else if (proxyKind) kindSignal = `Edge proxy detected (${proxyKind})`;
+    else {
+      const ev = httpServerScan.matches[0];
+      kindSignal = `Network server detected at ${ev.file}:${ev.line}`;
+    }
+  } else if (hasCliArtifact) {
+    repoKind = "cli";
+    if (rootHasCliBin) {
+      const m = rootManifests.find((x) => x.bin.length > 0);
+      kindSignal = `CLI entry points (${m.bin.slice(0, 3).join(", ")}) in ${m.manifestFile}`;
+    } else if (actionFiles.length) {
+      kindSignal = `GitHub Action manifest (${rel(actionFiles[0])})`;
+    } else {
+      kindSignal = `Pre-commit hook manifest (${rel(preCommitHookFiles[0])})`;
+    }
+  } else if (parsedManifests.length > 0) {
+    repoKind = "library";
+    const m = rootManifests[0] || parsedManifests[0];
+    kindSignal = `Package manifest "${m.name}" (${m.manifestFile}) with no listening server or deploy manifest`;
+  }
+
+  const runServiceRules = repoKind === "service" || (repoKind === "mcp-server" && bindsNonLoopback);
+  const appliedRules = { applied: [], skipped: [] };
+  if (runServiceRules) {
+    appliedRules.applied.push("iac", "observability-otel", "rate-limiting");
+  } else {
+    const whySkip = repoKind === "mcp-server"
+      ? "Skipped for stdio/loopback-only mcp-server (not network-exposed)"
+      : `Skipped for repository kind "${repoKind}" (applies to network services only)`;
+    appliedRules.skipped.push(
+      { rule: "iac", reason: whySkip },
+      { rule: "observability-otel", reason: whySkip },
+      { rule: "rate-limiting", reason: whySkip },
+    );
+  }
+  if (dockerfiles.length > 0 && ciFiles.length > 0) appliedRules.applied.push("docker-ci");
+  if (usesNginx) appliedRules.applied.push("nginx-security-headers");
+
+  // Discover packages/services from parsed manifests first, NEVER skipping root manifests (Issue #5)
+  const manifestFiles = [...rawManifestList, ...dockerfiles];
+  const discoveredServices = [];
+  const seenPkgKeys = new Set();
+
+  // 1. Declared workspace packages (package.json workspaces, pnpm-workspace.yaml, uv/Cargo workspaces)
+  const workspacePackages = workspaceGlobs.length
+    ? parsedManifests.filter((m) => !m.isRoot && workspaceGlobs.some((g) => globMatchesDir(g, m.dir)))
+    : [];
+
+  if (workspacePackages.length > 0) {
+    for (const wp of workspacePackages) {
+      const key = `${wp.name}@${wp.dir}`;
+      if (seenPkgKeys.has(key)) continue;
+      seenPkgKeys.add(key);
+      discoveredServices.push({
+        dir: wp.dir,
+        name: wp.name,
+        manifest: wp.manifestFile,
+        files: [wp.manifestFile],
+        inferred: false,
+      });
+    }
+  } else {
+    // 2. Root manifest(s) ALWAYS create a package node first
+    for (const rm of rootManifests) {
+      const key = `${rm.name}@${rm.dir}`;
+      if (seenPkgKeys.has(key)) continue;
+      seenPkgKeys.add(key);
+      discoveredServices.push({
+        dir: rm.dir,
+        name: rm.name,
+        manifest: rm.manifestFile,
+        files: [rm.manifestFile],
+        inferred: false,
+      });
+    }
+    // 3. Additional non-root parsed manifests (monorepos without workspace globs)
+    for (const pm of parsedManifests) {
+      if (pm.isRoot) continue;
+      const topSeg = pm.dir.split("/")[0].toLowerCase();
+      if (TOOLING_DIRS.has(topSeg) || topSeg === "deploy") continue;
+      const key = `${pm.name}@${pm.dir}`;
+      if (seenPkgKeys.has(key)) continue;
+      seenPkgKeys.add(key);
+      discoveredServices.push({
+        dir: pm.dir,
+        name: pm.name,
+        manifest: pm.manifestFile,
+        files: [pm.manifestFile],
+        inferred: false,
+      });
+    }
+  }
+
+  // 4. Path-segment fallback ONLY when no parseable manifests exist (marked inferred: true)
+  const serviceDirs = new Map();
+  if (discoveredServices.length === 0) {
+    for (const f of manifestFiles) {
+      const r = rel(f);
+      const dir = dirname(r);
+      if (dir === "." || dir === "") continue;
+      const topParts = dir.split("/");
+      if (TOOLING_DIRS.has(topParts[0].toLowerCase()) || topParts[0].toLowerCase() === "deploy") continue;
+      const svcKey = (["services", "apps", "packages", "cmd", "microservices"].includes(topParts[0]) && topParts[1])
+        ? `${topParts[0]}/${topParts[1]}`
+        : topParts[0];
+      if (!serviceDirs.has(svcKey)) {
+        serviceDirs.set(svcKey, { dir: svcKey, name: basename(svcKey), manifest: r, files: [], inferred: true });
+      }
+      serviceDirs.get(svcKey).files.push(r);
+    }
+    for (const svc of [...serviceDirs.values()].slice(0, 6)) {
+      discoveredServices.push(svc);
+    }
+  }
 
   // Discover L3 internal source layers across common polyglot source folders
   const sourceFiles = files.map(rel);
@@ -212,8 +623,42 @@ export function scanRepository(repoPath, projectName, orgName) {
   const edges = [];
   const findings = [];
   let fid = 1;
-  const addFinding = (sev, repo, category, nodeIds, title, file, impact, fix) => {
-    findings.push({ id: `S${fid++}`, sev, repo, category, nodeIds, title, file, impact, fix });
+  const primaryAnchorFile = parsedManifests[0]?.manifestFile
+    || (dockerfiles[0] ? rel(dockerfiles[0]) : null)
+    || (ciFiles[0] ? rel(ciFiles[0]) : null)
+    || (files[0] ? rel(files[0]) : "README.md");
+
+  const addFinding = (sev, repo, category, nodeIds, title, evidence, impact, fix) => {
+    if (!evidence || typeof evidence !== "object") return;
+    if (evidence.kind === "present") {
+      if (!evidence.file || evidence.file === "." || !Number.isInteger(evidence.line) || evidence.line < 1) return;
+      findings.push({
+        id: `S${fid++}`,
+        sev,
+        repo,
+        category,
+        nodeIds,
+        title,
+        file: `${evidence.file}:${evidence.line}`,
+        evidence,
+        impact,
+        fix,
+      });
+    } else if (evidence.kind === "absent") {
+      const safeFile = (!evidence.file || evidence.file === ".") ? primaryAnchorFile : evidence.file;
+      findings.push({
+        id: `S${fid++}`,
+        sev,
+        repo,
+        category,
+        nodeIds,
+        title,
+        file: safeFile,
+        evidence: { ...evidence, file: safeFile },
+        impact,
+        fix,
+      });
+    }
   };
 
   const hasProxy = Boolean(proxyKind);
@@ -230,25 +675,46 @@ export function scanRepository(repoPath, projectName, orgName) {
   if (usesRabbit) datastores.push({ id: "queue-rmq", label: "RabbitMQ", sub: "AMQP Broker", tech: "RabbitMQ detected", badge: "Check Quorum" });
 
   // Compute viewBox height dynamically to prevent vertical overflow
-  const svcList = discoveredServices.length > 1
+  const svcList = discoveredServices.length > 0
     ? discoveredServices.slice(0, 4)
-    : [{ dir: ".", name: isServerless ? "Serverless API" : "Application API", files: manifestFiles.slice(0, 3).map(rel) }];
-  const maxRows = Math.max(svcList.length, datastores.length, 2);
+    : [{ dir: ".", name: isServerless ? "Serverless API" : name, manifest: primaryAnchorFile, files: [primaryAnchorFile], inferred: true }];
+  const hasCiNode = ciFiles.length > 0;
+  const leftColCount = hasCiNode ? 2 : 1;
+  const maxRows = Math.max(svcList.length, datastores.length, leftColCount, 2);
   const rowPitch = 122;
   const vbH = Math.max(540, 120 + maxRows * rowPitch);
   const vbW = 1200;
 
-  // Zone 1: Edge / Clients
+  // Zone 1: Edge / Clients (+ optional CI/CD node when workflows exist)
+  const clientY = hasCiNode ? 76 : Math.round(vbH / 2 - 44);
+  const clientLabel = repoKind === "cli" ? "CLI / User" : repoKind === "mcp-server" ? "MCP Client" : repoKind === "library" ? "Consumers" : "Clients / Edge";
+  const clientSub = repoKind === "cli" ? "Local Shell / Hook" : repoKind === "mcp-server" ? "Stdio / Local IPC" : repoKind === "library" ? "Package Imports" : "HTTPS Traffic";
   const clientNode = {
-    id: "client", x: 24, y: Math.round(vbH / 2 - 44), w: 152, h: 88,
-    label: "Clients / Edge", sub: "HTTPS Traffic", status: "ok", repo: "cross",
-    role: "External browsers, mobile apps, webhooks, or API consumers",
-    tech: "TLS termination at edge / API Gateway / Load Balancer",
-    scaling: "External traffic entrypoint",
-    files: ciFiles.length ? ciFiles.slice(0, 2).map(rel) : [rel(manifestFiles[0] || root)],
-    notes: "Auto-detected external entrypoint.",
+    id: "client", x: 24, y: clientY, w: 152, h: 88,
+    label: clientLabel, sub: clientSub, status: "ok", repo: "cross",
+    role: "External callers, CLI users, MCP hosts, or API consumers",
+    tech: repoKind === "service" ? "TLS termination at edge / API Gateway / Load Balancer" : `${repoKind} invocation boundary`,
+    scaling: "External caller entrypoint",
+    files: [primaryAnchorFile],
+    notes: `Auto-detected entrypoint for repository kind "${repoKind}".`,
   };
   nodes.push(clientNode);
+
+  let ciNode = null;
+  if (hasCiNode) {
+    ciNode = {
+      id: "ci-cd", x: 24, y: 76 + rowPitch, w: 152, h: 88,
+      label: "CI / CD", sub: trunc(`${ciFiles.length} workflow(s)`, 24),
+      status: "ok", repo: "cross",
+      badge: dockerfiles.length ? `${dockerfiles.length} Dockerfile` : "CI",
+      role: "Automated build, test, and deployment workflows",
+      tech: ciFiles.slice(0, 2).map(rel).join(", "),
+      scaling: "Ephemeral CI runners",
+      files: [...ciFiles.slice(0, 2), ...dockerfiles.slice(0, 1)].map(rel),
+      notes: "Auto-detected CI/CD pipeline workflows.",
+    };
+    nodes.push(ciNode);
+  }
 
   // Optional Zone 2a: Proxy / Gateway
   let proxyNode = null;
@@ -266,50 +732,95 @@ export function scanRepository(repoPath, projectName, orgName) {
       role: "Ingress routing, TLS termination, and reverse proxy",
       tech: `${proxyKind} configuration detected`,
       scaling: "Stateless ingress / proxy layer",
-      files: proxyEvidence.length ? proxyEvidence : [rel(manifestFiles[0] || root)],
+      files: proxyEvidence.length ? proxyEvidence : [primaryAnchorFile],
       notes: `Detected ${proxyKind}. Verify CSP/HSTS headers, timeouts, and streaming buffering.`,
     };
     nodes.push(proxyNode);
     edges.push(buildOrthogonalEdge(clientNode, proxyNode, "HTTPS", ["browser"]));
-    if (usesNginx && !hasCsp) {
-      addFinding("high", "edge", "Security Headers", ["proxy"], "Missing Content-Security-Policy in Nginx", rel(nginxFiles[0] || root), "No browser-level XSS/data-exfiltration containment.", "Define strict CSP header in Nginx security-headers snippet.");
+    if (usesNginx && !hasCsp && nginxFiles.length > 0) {
+      const serverHit = findMatchesWithLines(nginxFiles, root, /^\s*server\s*\{|listen\s+\d+/im, 1);
+      if (serverHit.matched) {
+        addFinding("high", "edge", "Security Headers", ["proxy"], "Missing Content-Security-Policy in Nginx", { kind: "present", ...serverHit.matches[0] }, "No browser-level XSS/data-exfiltration containment.", "Define strict CSP header in Nginx security-headers snippet.");
+      }
     }
-    if (usesNginx && !hasSseSafe && /proxy_pass/i.test(nginxText)) {
-      addFinding("medium", "edge", "Streaming / Proxy", ["proxy"], "Nginx proxy_buffering not disabled for streaming", rel(nginxFiles[0] || root), "Default buffering stalls SSE/streaming responses and drops idle streams at 60s.", "Add proxy_buffering off and extended proxy_read_timeout on streaming locations.");
+    if (usesNginx && !hasSseSafe && nginxFiles.length > 0) {
+      const passHit = findMatchesWithLines(nginxFiles, root, /proxy_pass\s+/i, 1);
+      if (passHit.matched) {
+        addFinding("medium", "edge", "Streaming / Proxy", ["proxy"], "Nginx proxy_buffering not disabled for streaming", { kind: "present", ...passHit.matches[0] }, "Default buffering stalls SSE/streaming responses and drops idle streams at 60s.", "Add proxy_buffering off and extended proxy_read_timeout on streaming locations.");
+      }
     }
   }
 
-  // Zone 2b: Application / Compute Service Nodes
+  // Zone 2b: Application / Package Nodes (manifest-named, stable IDs)
   const appColX = hasProxy ? 564 : 390;
   const appNodes = [];
+  const usedAppIds = new Set();
   svcList.forEach((svc, idx) => {
-    const nodeId = svcList.length === 1 ? "app" : `svc-${slugify(svc.name)}`;
+    let baseId = `pkg-${slugify(svc.name)}`;
+    let nodeId = baseId;
+    let suffix = 2;
+    while (usedAppIds.has(nodeId)) nodeId = `${baseId}-${suffix++}`;
+    usedAppIds.add(nodeId);
     const y = 76 + idx * rowPitch;
+    const svcWarn = runServiceRules && (!usesRateLimit || !usesOtel);
+    const badgeLabel = svc.inferred
+      ? "Inferred"
+      : iacTools.length
+        ? trunc(iacTools[0], 18)
+        : dockerfiles.length
+          ? `${dockerfiles.length} Dockerfile`
+          : trunc(repoKind, 18);
     const node = {
       id: nodeId,
       x: appColX,
       y,
       w: 196,
       h: 92,
-      label: trunc(svcList.length === 1 ? svc.name : svc.name, 22),
-      sub: trunc(isServerless ? `${stackHint} · FaaS` : isK8s ? `${stackHint} · K8s` : stackHint, 26),
-      status: (!usesRateLimit || !usesOtel) ? "warn" : "ok",
-      repo: svcList.length === 1 ? "backend" : slugify(svc.name),
-      badge: iacTools.length ? trunc(iacTools[0], 18) : (dockerfiles.length ? `${dockerfiles.length} Dockerfile` : "No IaC"),
-      role: `Application workload (${svc.dir})`,
-      tech: `${stackHint} (${iacTools.join(", ") || "no IaC detected"})`,
+      label: trunc(svc.name, 22),
+      sub: trunc(isServerless ? `${stackHint} · FaaS` : isK8s ? `${stackHint} · K8s` : `${stackHint} · ${svc.dir}`, 26),
+      status: svcWarn ? "warn" : "ok",
+      repo: slugify(svc.name),
+      badge: badgeLabel,
+      manifest: svc.manifest || primaryAnchorFile,
+      location: svc.dir,
+      ...(svc.inferred ? { inferred: true } : {}),
+      role: `${repoKind} package (${svc.dir})`,
+      tech: `${stackHint} (${iacTools.join(", ") || repoKind})`,
       scaling: isServerless
         ? "Serverless concurrency scaling; audit cold starts, timeout caps, and downstream throttling."
         : isK8s
           ? "Kubernetes HPA horizontal scaling; audit PodDisruptionBudget, requests/limits, and maxSurge."
-          : "Verify statelessness, connection pool caps, and graceful SIGTERM shutdown.",
-      files: svc.files.length ? svc.files.slice(0, 3) : [rel(root)],
-      notes: `Auto-scanned: IaC=[${iacTools.join(",") || "none"}], OTel=${usesOtel}, RateLimit=${usesRateLimit}, KMS=${usesKms}.`,
+          : repoKind === "service"
+            ? "Verify statelessness, connection pool caps, and graceful SIGTERM shutdown."
+            : `Local ${repoKind} package — scales per invocation/process.`,
+      files: svc.files.length ? svc.files.slice(0, 3) : [primaryAnchorFile],
+      notes: `Kind=${repoKind} (${kindSignal}). Manifest=${svc.manifest || primaryAnchorFile}. IaC=[${iacTools.join(",") || "none"}], OTel=${usesOtel}, RateLimit=${usesRateLimit}, KMS=${usesKms}.`,
     };
     nodes.push(node);
     appNodes.push(node);
-    edges.push(buildOrthogonalEdge(proxyNode || clientNode, node, isServerless ? "Invoke/HTTP" : "HTTP/REST", ["browser"], idx, svcList.length));
+    const edgeLbl = repoKind === "cli" ? "CLI / Hook" : repoKind === "mcp-server" ? "JSON-RPC" : repoKind === "library" ? "Import" : isServerless ? "Invoke/HTTP" : "HTTP/REST";
+    edges.push(buildOrthogonalEdge(proxyNode || clientNode, node, edgeLbl, ["browser"], idx, svcList.length));
   });
+
+  if (ciNode && appNodes[0]) {
+    if (!proxyNode) {
+      edges.push(buildOrthogonalEdge(ciNode, appNodes[0], "Build / Test", ["outbound"], 0, 1));
+    } else {
+      const yBottom = vbH - 34;
+      const xCi = ciNode.x + Math.round(ciNode.w / 2);
+      const xApp = appNodes[0].x + Math.round(appNodes[0].w / 2);
+      edges.push({
+        from: ciNode.id,
+        to: appNodes[0].id,
+        label: "Build / Test",
+        flows: ["outbound"],
+        dashed: true,
+        pts: [[xCi, ciNode.y + ciNode.h], [xCi, yBottom], [xApp, yBottom], [xApp, appNodes[0].y + appNodes[0].h]],
+        lx: Math.round((xCi + xApp) / 2),
+        ly: yBottom - 12,
+      });
+    }
+  }
 
   // Zone 3: Datastores & Queues
   const dataColX = 940;
@@ -339,21 +850,77 @@ export function scanRepository(repoPath, projectName, orgName) {
     edges.push(buildOrthogonalEdge(primaryApp, dsNode, isQueue ? "Async Queue" : "Data Access", [isQueue ? "outbound" : "browser"], idx, Math.min(datastores.length, 4)));
   });
 
+  // Kind-gated, evidence-backed findings (Issues #3 & #4)
   const primaryNodeIds = [primaryApp.id];
-  if (!usesIac) {
-    addFinding("high", "cross", "IaC / CD", primaryNodeIds, "No Infrastructure-as-Code manifests detected", rel(root), "Infrastructure is not version-controlled or reproducible via PR review.", "Add Terraform, Pulumi, AWS CDK, Bicep, or Helm charts with CI/CD.");
+  const searchedGlobs = ["*.json", "*.toml", "*.yml", "*.yaml", "*.tf", "*.ts", "*.js", "*.py", "*.rs", "*.go", "*.java", "*.cs"];
+
+  if (runServiceRules && !usesIac) {
+    addFinding(
+      "high",
+      "cross",
+      "IaC / CD",
+      primaryNodeIds,
+      "No Infrastructure-as-Code manifests detected",
+      {
+        kind: "absent",
+        file: primaryAnchorFile,
+        scope: { globs: ["*.tf", "cdk.json", "*.bicep", "Pulumi.yaml", "Chart.yaml", "kustomization.yaml", "template.yaml"], fileCount: files.length, pattern: "Terraform / CDK / Bicep / Pulumi / Helm / K8s" },
+        detail: `Searched ${files.length} repository files for IaC manifests; 0 matches.`,
+      },
+      "Infrastructure is not version-controlled or reproducible via PR review.",
+      "Add Terraform, Pulumi, AWS CDK, Bicep, or Helm charts with CI/CD.",
+    );
   }
   if (dockerfiles.length > 0 && ciFiles.length > 0 && !/docker\s+build|build-push-action|kaniko|buildah/i.test(ciText)) {
-    addFinding("medium", "cross", "CI/CD", primaryNodeIds, "Dockerfile exists but CI does not build container image", rel(ciFiles[0]), "Container regressions merge undetected until deploy time.", "Add a CI stage that builds and smoke-tests the container image.");
+    const dockerFromHit = findMatchesWithLines(dockerfiles, root, /^\s*FROM\s+/im, 1);
+    const ciJobsHit = findMatchesWithLines(ciFiles, root, /^\s*(jobs|stages|steps)\s*:/im, 1);
+    const presentMatch = ciJobsHit.matched ? ciJobsHit.matches[0] : dockerFromHit.matches[0];
+    if (presentMatch) {
+      addFinding(
+        "medium",
+        "cross",
+        "CI/CD",
+        ciNode ? [ciNode.id, primaryApp.id] : primaryNodeIds,
+        "Dockerfile exists but CI does not build container image",
+        { kind: "present", file: presentMatch.file, line: presentMatch.line, detail: `Dockerfile (${rel(dockerfiles[0])}) present; CI (${presentMatch.file}:${presentMatch.line}) lacks docker build / build-push-action / kaniko.` },
+        "Container regressions merge undetected until deploy time.",
+        "Add a CI stage that builds and smoke-tests the container image.",
+      );
+    }
   }
-  if (!usesOtel) {
-    addFinding("medium", primaryApp.repo, "Observability", primaryNodeIds, "No OpenTelemetry or APM instrumentation detected", rel(manifestFiles[0] || root), "Limited distributed tracing and latency/error visibility in production.", "Add OpenTelemetry SDK + structured JSON access logging.");
+  if (runServiceRules && !usesOtel) {
+    addFinding(
+      "medium",
+      primaryApp.repo,
+      "Observability",
+      primaryNodeIds,
+      "No OpenTelemetry or APM instrumentation detected",
+      {
+        kind: "absent",
+        file: primaryAnchorFile,
+        scope: { globs: searchedGlobs, fileCount: otelScan.fileCount, pattern: otelPattern.source },
+        detail: `Searched ${otelScan.fileCount} manifest/config/source files for OpenTelemetry/APM SDKs; 0 matches.`,
+      },
+      "Limited distributed tracing and latency/error visibility in production.",
+      "Add OpenTelemetry SDK + structured JSON access logging.",
+    );
   }
-  if (!usesRateLimit) {
-    addFinding("high", "cross", "Security", primaryNodeIds, "No application or edge rate limiting detected", rel(root), "Public APIs and webhooks are exposed to burst/abuse traffic.", "Configure edge WAF/rate limiting (API Gateway throttling, Cloud Armor, AWS WAF, or Cloudflare) with 429 Retry-After.");
-  }
-  if (findings.length === 0) {
-    addFinding("low", "cross", "Audit Baseline", primaryNodeIds, "Starter auto-scan complete — verify runtime configs manually", rel(manifestFiles[0] || root), "Static manifest scan cannot confirm runtime IAM roles, backups, or load ceilings.", "Complete deep audit using infra-audit-blueprint skill across all 6 pillars.");
+  if (runServiceRules && !usesRateLimit) {
+    addFinding(
+      "high",
+      "cross",
+      "Security",
+      primaryNodeIds,
+      "No application or edge rate limiting detected",
+      {
+        kind: "absent",
+        file: primaryAnchorFile,
+        scope: { globs: searchedGlobs, fileCount: rateLimitScan.fileCount, pattern: rateLimitPattern.source },
+        detail: `Searched ${rateLimitScan.fileCount} manifest/config/source files for rate limiters/WAF rules; 0 matches.`,
+      },
+      "Public APIs and webhooks are exposed to burst/abuse traffic.",
+      "Configure edge WAF/rate limiting (API Gateway throttling, Cloud Armor, AWS WAF, or Cloudflare) with 429 Retry-After.",
+    );
   }
 
   // Choose polymorphic capacityModel + costModel by detected archetype
@@ -492,7 +1059,7 @@ export function scanRepository(repoPath, projectName, orgName) {
       ];
 
   // Build collision-free, zero-crossing C4 Level 3 internal view (`views["current-api"]`)
-  const fallbackEv = primaryApp.files.length ? primaryApp.files : [rel(root)];
+  const fallbackEv = primaryApp.files.length ? primaryApp.files : [primaryAnchorFile];
   const primaryDb = datastores.find((d) => d.id.startsWith("db-"));
   const primaryQueue = datastores.find((d) => d.id.startsWith("queue-"));
   const rowTopY = hasWorkerLayer ? 68 : 96;
@@ -821,21 +1388,22 @@ export function scanRepository(repoPath, projectName, orgName) {
   };
 
   return {
-    schemaVersion: "2.1.0",
-    specVersion: "2.1",
+    schemaVersion: "2.3.0",
+    specVersion: "2.3",
     locale: "en",
     project: {
       id: slugify(name),
       name,
       org,
+      kind: repoKind,
+      kindSignal,
+      appliedRules,
       issuePrefix: slugify(name).toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4) || "INFRA",
       primaryAdr: "Infra ADR",
-      tagline: `Auto-scanned infrastructure blueprint for ${name}`,
-      subtitle: `${files.length} files scanned · ${stackHint} · IaC: ${iacTools.join(", ") || "none"} · ${ciFiles.length} CI workflows`,
+      tagline: `Auto-scanned ${repoKind} architecture for ${name}`,
+      subtitle: `${files.length} files · kind: ${repoKind} · ${stackHint} · rules: ${appliedRules.applied.join(", ") || "none"}`,
       costSummary: "See Cost Sim",
-      repos: discoveredServices.length > 1
-        ? discoveredServices.map((s) => ({ name: s.name, head: "local", stack: stackHint }))
-        : [{ name, head: "local", stack: stackHint }],
+      repos: svcList.map((s) => ({ name: s.name, head: "local", stack: stackHint, manifest: s.manifest || primaryAnchorFile, location: s.dir })),
     },
     defaultEnv: "detected",
     defaultNode: primaryApp.id,
@@ -1008,7 +1576,7 @@ export function scanRepository(repoPath, projectName, orgName) {
       {
         id: "sec-scan",
         title: `1. Auto-Scan Summary (${name})`,
-        md: `Scanned \`${root}\` (${files.length} files).\n\n- **Stacks:** ${stackHint}\n- **IaC / Orchestration:** ${iacTools.join(", ") || "None detected"}\n- **CI Workflows:** ${ciFiles.length}\n- **Dockerfiles / Compose:** ${dockerfiles.length} / ${composeFiles.length}\n- **Datastores & Messaging:** ${datastores.map((d) => d.label).join(", ") || "None detected"}\n- **Observability (OTel/APM):** ${usesOtel} | **KMS/Vault:** ${usesKms} | **Rate Limiting:** ${usesRateLimit}`,
+        md: `Scanned \`${root}\` (${files.length} files).\n\n- **Repository Kind:** \`${repoKind}\` (${kindSignal})\n- **Applied Rules:** ${appliedRules.applied.length ? appliedRules.applied.join(", ") : "none"}\n- **Skipped Rules:** ${appliedRules.skipped.length ? appliedRules.skipped.map((s) => `${s.rule} (${s.reason})`).join("; ") : "none"}\n- **Packages:** ${svcList.map((s) => `\`${s.name}\` (${s.manifest || s.dir}${s.inferred ? ", inferred" : ""})`).join(", ")}\n- **Stacks:** ${stackHint}\n- **IaC / Orchestration:** ${iacTools.join(", ") || "None detected"}\n- **CI Workflows:** ${ciFiles.length} | **Dockerfiles / Compose:** ${dockerfiles.length} / ${composeFiles.length}\n- **Datastores & Messaging:** ${datastores.map((d) => d.label).join(", ") || "None detected"}\n- **Observability (OTel/APM):** ${usesOtel} | **KMS/Vault:** ${usesKms} | **Rate Limiting:** ${usesRateLimit}`,
       },
     ],
   };

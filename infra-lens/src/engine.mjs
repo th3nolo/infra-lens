@@ -1,5 +1,6 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import * as core from "./core.mjs";
 import { autoLayoutSpec, autoLayoutView } from "./layout.mjs";
 import { scanRepository } from "./scanner.mjs";
@@ -11,6 +12,89 @@ export function loadSpec(specPath) {
   const full = resolve(specPath);
   const raw = readFileSync(full, "utf8");
   return JSON.parse(raw);
+}
+
+export function detectGitCommitSha(repoPath) {
+  try {
+    return execFileSync("git", ["rev-parse", "HEAD"], { cwd: resolve(repoPath), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+export function resolveStatePaths(projectId, stateDir) {
+  const baseDir = stateDir ? resolve(stateDir) : resolve(process.cwd(), ".infra-lens");
+  const safeId = String(projectId || "project").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "project";
+  const projectDir = join(baseDir, safeId);
+  return {
+    baseDir,
+    projectDir,
+    graphPath: join(projectDir, "graph.json"),
+    previousPath: join(projectDir, "previous.json"),
+  };
+}
+
+export function saveScanGraph(spec, repoPath, opts = {}) {
+  const projectId = spec?.project?.id || "project";
+  const paths = resolveStatePaths(projectId, opts.stateDir);
+  mkdirSync(paths.projectDir, { recursive: true });
+
+  let previousSpec = null;
+  if (opts.sincePath) {
+    previousSpec = loadSpec(opts.sincePath);
+  } else if (existsSync(paths.graphPath)) {
+    try {
+      previousSpec = loadSpec(paths.graphPath);
+      writeFileSync(paths.previousPath, JSON.stringify(previousSpec, null, 2) + "\n", "utf8");
+    } catch {
+      previousSpec = null;
+    }
+  }
+
+  const enriched = {
+    ...spec,
+    scanMeta: {
+      scannedAt: opts.scannedAt || new Date().toISOString(),
+      commitSha: detectGitCommitSha(repoPath),
+      repoPath: resolve(repoPath),
+      kind: spec.project?.kind || null,
+    },
+  };
+
+  let changes = null;
+  if (previousSpec) {
+    changes = core.diffSpecs(previousSpec, enriched);
+    enriched.changesSincePrevious = changes;
+  }
+
+  writeFileSync(paths.graphPath, JSON.stringify(enriched, null, 2) + "\n", "utf8");
+  return {
+    spec: enriched,
+    graphPath: paths.graphPath,
+    previousPath: previousSpec ? paths.previousPath : null,
+    changes,
+  };
+}
+
+export function loadStoredChanges(opts = {}) {
+  if (opts.previousPath && opts.currentPath) {
+    return core.diffSpecs(loadSpec(opts.previousPath), loadSpec(opts.currentPath));
+  }
+  const projectId = opts.projectId || opts.spec?.project?.id;
+  const paths = resolveStatePaths(projectId, opts.stateDir);
+  const currentSpec = opts.currentPath
+    ? loadSpec(opts.currentPath)
+    : (existsSync(paths.graphPath) ? loadSpec(paths.graphPath) : opts.spec || null);
+  const prevPath = opts.previousPath || paths.previousPath;
+  if (!existsSync(prevPath)) {
+    throw new Error(
+      `No previous scan found for "${projectId || "project"}" at ${prevPath}. Run \`infra-lens scan <repo> --save\` at least twice (or pass --previous <path>).`,
+    );
+  }
+  if (!currentSpec) {
+    throw new Error(`No current scan graph found at ${paths.graphPath}. Run \`infra-lens scan <repo> --save\` first.`);
+  }
+  return core.diffSpecs(loadSpec(prevPath), currentSpec);
 }
 
 /**
@@ -196,7 +280,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: "infra_scan_repo",
-    description: "Polyglot project-agnostic auto-scanner: inspects any local repository (Node/TS, Python, Go, .NET, Java, Rust, IaC, K8s/Helm, Docker, CI) and emits a valid starter infra-spec JSON.",
+    description: "Polyglot project-agnostic auto-scanner: classifies repository kind (service, mcp-server, cli, library), parses manifests & workspaces, gathers source-file evidence, and emits a valid starter infra-spec JSON.",
     inputSchema: {
       type: "object",
       required: ["repoPath"],
@@ -204,6 +288,7 @@ export const TOOL_DEFINITIONS = [
         repoPath: { type: "string", description: "Absolute or relative path to the repository to scan" },
         projectName: { type: "string", description: "Display name for the project" },
         orgName: { type: "string", description: "Organization name (optional)" },
+        kind: { type: "string", enum: ["service", "mcp-server", "cli", "library", "unknown"], description: "Optional override for repository kind classification" },
       },
     },
   },
@@ -243,6 +328,19 @@ export const TOOL_DEFINITIONS = [
         all: { type: "boolean", description: "When true, export all environments and C4 child views as labeled fenced Mermaid blocks" },
         direction: { type: "string", enum: ["LR", "TD", "TB", "RL", "BT"], description: "Mermaid flowchart direction (default: LR)" },
         flow: { type: "string", description: "Optional flow key from spec.flowSteps to annotate edges with step numbers" },
+      },
+    },
+  },
+  {
+    name: "infra_changes",
+    description: "Diff two persisted repository scan graphs over time (added/removed/changed nodes, edges, and new/resolved findings). Uses stored .infra-lens/<project-id>/previous.json & graph.json, explicit previousPath/currentPath, or embedded spec.changesSincePrevious.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectId: { type: "string", description: "Project id inside stateDir (defaults to active spec project.id)" },
+        stateDir: { type: "string", description: "Override state directory (default: ./.infra-lens)" },
+        previousPath: { type: "string", description: "Explicit path to a previous scan graph JSON" },
+        currentPath: { type: "string", description: "Explicit path to a current scan graph JSON" },
       },
     },
   },
@@ -341,7 +439,7 @@ export function dispatchTool(spec, name, args = {}) {
     case "infra_self_hosted":
       return core.querySelfHosted(spec);
     case "infra_scan_repo":
-      return scanRepository(args.repoPath, args.projectName, args.orgName);
+      return scanRepository(args.repoPath, args.projectName, args.orgName, { kind: args.kind });
     case "infra_layout": {
       const laidOut = autoLayoutSpec(spec, {
         env: args.env,
@@ -385,6 +483,18 @@ export function dispatchTool(spec, name, args = {}) {
         flow: args.flow,
         fenced: Boolean(args.fenced),
       });
+    case "infra_changes": {
+      if (!args.previousPath && !args.currentPath && !args.stateDir && !args.projectId && spec?.changesSincePrevious) {
+        return spec.changesSincePrevious;
+      }
+      return loadStoredChanges({
+        spec,
+        projectId: args.projectId,
+        stateDir: args.stateDir,
+        previousPath: args.previousPath,
+        currentPath: args.currentPath,
+      });
+    }
     default:
       throw new Error(`Unknown MCP tool: ${name}`);
   }

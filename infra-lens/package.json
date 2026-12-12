@@ -1,6 +1,6 @@
 {
   "name": "infra-lens",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Project- and cloud-agnostic infrastructure studio: UNIX-friendly CLI (grep/jq/TSV/NDJSON), zero-dependency local stdio MCP server (openai/mcpfs compatible), polyglot repo scanner, and 100% offline standalone visual HTML Studio generator.",
   "type": "module",
   "license": "MIT",

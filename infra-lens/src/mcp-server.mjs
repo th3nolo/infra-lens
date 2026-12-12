@@ -17,7 +17,7 @@ import {
   querySelfHosted,
 } from "./engine.mjs";
 
-export const SERVER_VERSION = "2.2.0";
+export const SERVER_VERSION = "2.3.0";
 
 /**
  * Builds the virtual MCP resource catalog (compatible with openai/mcpfs VFS mounts).

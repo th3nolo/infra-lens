@@ -1923,6 +1923,18 @@ export function exportMarkdown(spec) {
   if (spec.project?.subtitle) lines.push(`> ${spec.project.subtitle}`);
   lines.push("");
 
+  if (spec.project?.kind) {
+    const ar = spec.project.appliedRules || {};
+    const applied = Array.isArray(ar.applied) && ar.applied.length ? ar.applied.join(", ") : "none";
+    const skipped = Array.isArray(ar.skipped) && ar.skipped.length
+      ? ar.skipped.map((s) => (typeof s === "string" ? s : `${s.rule} (${s.reason})`)).join("; ")
+      : "none";
+    lines.push(`- **Repository Kind:** \`${spec.project.kind}\`${spec.project.kindSignal ? ` — ${spec.project.kindSignal}` : ""}`);
+    lines.push(`- **Rules Applied:** ${applied}`);
+    if (skipped !== "none") lines.push(`- **Rules Skipped:** ${skipped}`);
+    lines.push("");
+  }
+
   for (const sec of spec.markdownSections || []) {
     lines.push(`## ${sec.title}`);
     lines.push("");
@@ -1932,12 +1944,29 @@ export function exportMarkdown(spec) {
 
   lines.push(`## ${t.findingsTitle}`);
   lines.push("");
-  lines.push(`| ${t.findingsCols.join(" | ")} |`);
-  lines.push(`| ${t.findingsCols.map(() => "---").join(" | ")} |`);
-  for (const f of spec.findings || []) {
-    lines.push(`| ${f.id} | ${String(f.sev || "").toUpperCase()} | ${f.repo} | ${f.category} | ${f.title} | \`${f.file}\` | ${f.fix} |`);
+  if (!(spec.findings || []).length) {
+    lines.push("_No findings emitted for this repository kind and rule set._");
+  } else {
+    lines.push(`| ${t.findingsCols.join(" | ")} |`);
+    lines.push(`| ${t.findingsCols.map(() => "---").join(" | ")} |`);
+    for (const f of spec.findings || []) {
+      let evCell = `\`${f.file}\``;
+      if (f.evidence && typeof f.evidence === "object") {
+        if (f.evidence.kind === "present" && f.evidence.file && f.evidence.line) {
+          evCell = `\`${f.evidence.file}:${f.evidence.line}\`${f.evidence.detail ? ` (${String(f.evidence.detail).replace(/\|/g, "\\|").slice(0, 80)})` : ""}`;
+        } else if (f.evidence.kind === "absent" && f.evidence.scope) {
+          evCell = `\`${f.evidence.file || f.file}\` (absent · searched ${f.evidence.scope.fileCount} files)`;
+        }
+      }
+      lines.push(`| ${f.id} | ${String(f.sev || "").toUpperCase()} | ${f.repo} | ${f.category} | ${f.title} | ${evCell} | ${f.fix} |`);
+    }
   }
   lines.push("");
+
+  if (spec.changesSincePrevious && typeof spec.changesSincePrevious === "object") {
+    lines.push(formatScanChangesMarkdown(spec.changesSincePrevious));
+    lines.push("");
+  }
 
   if (spec.scaling?.statelessMatrix?.length) {
     lines.push(`## ${t.scalingTitle}`);
@@ -2242,4 +2271,204 @@ export function exportMermaid(spec, opts = {}) {
   }
   const mmd = renderSingleMermaidView(spec, key, target, opts);
   return opts.fenced ? `${fence}mermaid\n${mmd}\n${fence}\n` : mmd + "\n";
+}
+
+function stableFindingKey(f) {
+  const nids = Array.isArray(f?.nodeIds) ? [...f.nodeIds].sort().join(",") : "";
+  return `${String(f?.category || "").toLowerCase()}::${String(f?.title || "").toLowerCase()}::${nids}`;
+}
+
+/**
+ * Deterministically diffs two scanned infra-spec snapshots of the same repository over time.
+ * Same inputs always produce byte-identical JSON output (stable sorting on every array).
+ */
+export function diffSpecs(previousSpec, currentSpec) {
+  if (!previousSpec || typeof previousSpec !== "object") {
+    throw new Error("Missing previousSpec for diffSpecs.");
+  }
+  if (!currentSpec || typeof currentSpec !== "object") {
+    throw new Error("Missing currentSpec for diffSpecs.");
+  }
+
+  const prevEnvs = previousSpec.environments || {};
+  const currEnvs = currentSpec.environments || {};
+  const envKeys = [...new Set([...Object.keys(prevEnvs), ...Object.keys(currEnvs)])].sort();
+
+  const addedNodes = [];
+  const removedNodes = [];
+  const changedNodes = [];
+  const addedEdges = [];
+  const removedEdges = [];
+  const changedEdges = [];
+
+  const NODE_FIELDS = ["label", "sub", "status", "badge", "manifest", "location", "role", "tech", "childViewId"];
+
+  for (const ek of envKeys) {
+    const pNodes = Array.isArray(prevEnvs[ek]?.nodes) ? prevEnvs[ek].nodes : [];
+    const cNodes = Array.isArray(currEnvs[ek]?.nodes) ? currEnvs[ek].nodes : [];
+    const pMap = new Map(pNodes.map((n) => [n.id, n]));
+    const cMap = new Map(cNodes.map((n) => [n.id, n]));
+
+    for (const id of [...cMap.keys()].sort()) {
+      const cn = cMap.get(id);
+      if (!pMap.has(id)) {
+        addedNodes.push({ env: ek, id: cn.id, label: cn.label || cn.id, status: cn.status || "ok", sub: cn.sub || "", manifest: cn.manifest || null });
+      } else {
+        const pn = pMap.get(id);
+        const changes = [];
+        for (const field of NODE_FIELDS) {
+          const fromVal = pn[field] ?? null;
+          const toVal = cn[field] ?? null;
+          if (fromVal !== toVal) changes.push({ field, from: fromVal, to: toVal });
+        }
+        if (changes.length > 0) {
+          changedNodes.push({ env: ek, id: cn.id, label: cn.label || cn.id, changes });
+        }
+      }
+    }
+    for (const id of [...pMap.keys()].sort()) {
+      if (!cMap.has(id)) {
+        const pn = pMap.get(id);
+        removedNodes.push({ env: ek, id: pn.id, label: pn.label || pn.id, status: pn.status || "ok", sub: pn.sub || "" });
+      }
+    }
+
+    const pEdges = Array.isArray(prevEnvs[ek]?.edges) ? prevEnvs[ek].edges : [];
+    const cEdges = Array.isArray(currEnvs[ek]?.edges) ? currEnvs[ek].edges : [];
+    const pEdgeMap = new Map(pEdges.map((e) => [`${e.from}->${e.to}`, e]));
+    const cEdgeMap = new Map(cEdges.map((e) => [`${e.from}->${e.to}`, e]));
+
+    for (const k of [...cEdgeMap.keys()].sort()) {
+      const ce = cEdgeMap.get(k);
+      if (!pEdgeMap.has(k)) {
+        addedEdges.push({ env: ek, from: ce.from, to: ce.to, label: ce.label || "" });
+      } else {
+        const pe = pEdgeMap.get(k);
+        if ((pe.label || "") !== (ce.label || "") || Boolean(pe.dashed) !== Boolean(ce.dashed)) {
+          changedEdges.push({ env: ek, from: ce.from, to: ce.to, labelFrom: pe.label || "", labelTo: ce.label || "" });
+        }
+      }
+    }
+    for (const k of [...pEdgeMap.keys()].sort()) {
+      if (!cEdgeMap.has(k)) {
+        const pe = pEdgeMap.get(k);
+        removedEdges.push({ env: ek, from: pe.from, to: pe.to, label: pe.label || "" });
+      }
+    }
+  }
+
+  const pFindings = Array.isArray(previousSpec.findings) ? previousSpec.findings : [];
+  const cFindings = Array.isArray(currentSpec.findings) ? currentSpec.findings : [];
+  const pFMap = new Map(pFindings.map((f) => [stableFindingKey(f), f]));
+  const cFMap = new Map(cFindings.map((f) => [stableFindingKey(f), f]));
+
+  const newFindings = [];
+  const resolvedFindings = [];
+  const changedFindings = [];
+
+  for (const fk of [...cFMap.keys()].sort()) {
+    const cf = cFMap.get(fk);
+    if (!pFMap.has(fk)) {
+      newFindings.push({ id: cf.id, sev: cf.sev, category: cf.category, title: cf.title, file: cf.file, nodeIds: [...(cf.nodeIds || [])].sort() });
+    } else {
+      const pf = pFMap.get(fk);
+      if (pf.sev !== cf.sev || pf.file !== cf.file || pf.fix !== cf.fix) {
+        changedFindings.push({
+          id: cf.id,
+          title: cf.title,
+          sevFrom: pf.sev,
+          sevTo: cf.sev,
+          fileFrom: pf.file,
+          fileTo: cf.file,
+        });
+      }
+    }
+  }
+  for (const fk of [...pFMap.keys()].sort()) {
+    if (!cFMap.has(fk)) {
+      const pf = pFMap.get(fk);
+      resolvedFindings.push({ id: pf.id, sev: pf.sev, category: pf.category, title: pf.title, file: pf.file, nodeIds: [...(pf.nodeIds || [])].sort() });
+    }
+  }
+
+  const prevKind = previousSpec.project?.kind || null;
+  const currKind = currentSpec.project?.kind || null;
+  const kindChanged = prevKind !== currKind ? { from: prevKind, to: currKind } : null;
+
+  const totalChanges =
+    addedNodes.length +
+    removedNodes.length +
+    changedNodes.length +
+    addedEdges.length +
+    removedEdges.length +
+    changedEdges.length +
+    newFindings.length +
+    resolvedFindings.length +
+    changedFindings.length +
+    (kindChanged ? 1 : 0);
+
+  return {
+    exportKind: "infra-scan-diff",
+    schemaVersion: "2.3.0",
+    project: currentSpec.project?.name || previousSpec.project?.name || "Project",
+    projectId: currentSpec.project?.id || previousSpec.project?.id || "project",
+    previousMeta: {
+      scannedAt: previousSpec.scanMeta?.scannedAt || null,
+      commitSha: previousSpec.scanMeta?.commitSha || null,
+      kind: prevKind,
+    },
+    currentMeta: {
+      scannedAt: currentSpec.scanMeta?.scannedAt || null,
+      commitSha: currentSpec.scanMeta?.commitSha || null,
+      kind: currKind,
+    },
+    kindChanged,
+    summary: {
+      hasChanges: totalChanges > 0,
+      totalChanges,
+      addedNodes: addedNodes.length,
+      removedNodes: removedNodes.length,
+      changedNodes: changedNodes.length,
+      addedEdges: addedEdges.length,
+      removedEdges: removedEdges.length,
+      changedEdges: changedEdges.length,
+      newFindings: newFindings.length,
+      resolvedFindings: resolvedFindings.length,
+      changedFindings: changedFindings.length,
+    },
+    addedNodes,
+    removedNodes,
+    changedNodes,
+    addedEdges,
+    removedEdges,
+    changedEdges,
+    newFindings,
+    resolvedFindings,
+    changedFindings,
+  };
+}
+
+export function formatScanChangesMarkdown(delta) {
+  const s = delta?.summary || {};
+  const lines = ["## Changes Since Previous Scan", ""];
+  const prevSha = delta?.previousMeta?.commitSha ? `\`${String(delta.previousMeta.commitSha).slice(0, 7)}\`` : "previous";
+  const currSha = delta?.currentMeta?.commitSha ? `\`${String(delta.currentMeta.commitSha).slice(0, 7)}\`` : "current";
+  if (!s.hasChanges) {
+    lines.push(`No graph or finding changes detected between ${prevSha} and ${currSha}.`);
+    return lines.join("\n");
+  }
+  lines.push(`Delta (${prevSha} → ${currSha}): **+${s.addedNodes || 0} / −${s.removedNodes || 0} / Δ${s.changedNodes || 0} nodes**, **+${s.addedEdges || 0} / −${s.removedEdges || 0} / Δ${s.changedEdges || 0} edges**, **+${s.newFindings || 0} new / −${s.resolvedFindings || 0} resolved findings**.`);
+  lines.push("");
+  if (delta.kindChanged) {
+    lines.push(`- **Repository Kind:** \`${delta.kindChanged.from || "unknown"}\` → \`${delta.kindChanged.to || "unknown"}\``);
+  }
+  for (const n of delta.addedNodes || []) lines.push(`- **+ Node:** \`${n.id}\` (${n.label}${n.sub ? ` — ${n.sub}` : ""})`);
+  for (const n of delta.removedNodes || []) lines.push(`- **− Node:** \`${n.id}\` (${n.label})`);
+  for (const n of delta.changedNodes || []) {
+    const ch = (n.changes || []).map((c) => `${c.field}: ${c.from ?? "—"} → ${c.to ?? "—"}`).join("; ");
+    lines.push(`- **Δ Node:** \`${n.id}\` (${n.label}) — ${ch}`);
+  }
+  for (const f of delta.newFindings || []) lines.push(`- **+ Finding [${String(f.sev || "").toUpperCase()}]:** ${f.title} (\`${f.file}\`)`);
+  for (const f of delta.resolvedFindings || []) lines.push(`- **− Resolved Finding [${String(f.sev || "").toUpperCase()}]:** ${f.title}`);
+  return lines.join("\n");
 }

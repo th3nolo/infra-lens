@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: 22
 
-      - name: Verify root package.json bin & v2.2.0 version sync
+      - name: Verify root package.json bin & v2.3.0 version sync
         run: |
           node -e "
             import { existsSync, readFileSync } from 'node:fs';
@@ -29,15 +29,18 @@ jobs:
             import { spawnSync } from 'node:child_process';
             const rootPkg = JSON.parse(readFileSync('package.json', 'utf8'));
             const subPkg = JSON.parse(readFileSync('infra-lens/package.json', 'utf8'));
-            if (rootPkg.version !== '2.2.0') throw new Error('Expected root package.json version 2.2.0, got ' + rootPkg.version);
-            if (subPkg.version !== '2.2.0') throw new Error('Expected infra-lens/package.json version 2.2.0, got ' + subPkg.version);
+            if (rootPkg.version !== '2.3.0') throw new Error('Expected root package.json version 2.3.0, got ' + rootPkg.version);
+            if (subPkg.version !== '2.3.0') throw new Error('Expected infra-lens/package.json version 2.3.0, got ' + subPkg.version);
             const binPath = resolve(rootPkg.bin['infra-lens']);
             if (!existsSync(binPath)) throw new Error('Root bin path missing: ' + binPath);
             const help = spawnSync('node', [binPath, 'help'], { encoding: 'utf8' });
             if (help.status !== 0) throw new Error('Root bin help exited with ' + help.status + ': ' + help.stderr);
-            if (!help.stdout.includes('2.2.0')) throw new Error('Expected CLI help to report 2.2.0');
-            console.log('Root package.json bin & v2.2.0 sync PASSED');
+            if (!help.stdout.includes('2.3.0')) throw new Error('Expected CLI help to report 2.3.0');
+            console.log('Root package.json bin & v2.3.0 sync PASSED');
           "
+
+      - name: Run automated scanner, evidence, kind-gating & graph history tests
+        run: node --test infra-lens/test/scanner-and-changes.test.mjs
 
       - name: Validate example spec strictly
         run: node .agents/skills/infra-lens-onboarding/scripts/validate-spec.mjs infra-lens/examples/acme-saas.json --strict
@@ -80,10 +83,10 @@ jobs:
             ].map((x) => JSON.stringify(x)).join('\n') + '\n';
             const res = spawnSync('node', ['infra-lens/bin/infra-lens.mjs', 'mcp', '--spec', 'infra-lens/examples/acme-saas.json'], { input: reqs, encoding: 'utf8' });
             const out = res.stdout.trim().split('\n').map((l) => JSON.parse(l));
-            if (out[0].result.serverInfo.version !== '2.2.0') throw new Error('Bad MCP version: ' + out[0].result.serverInfo.version);
-            if (out[1].result.tools.length !== 18) throw new Error('Expected 18 MCP tools, got ' + out[1].result.tools.length);
+            if (out[0].result.serverInfo.version !== '2.3.0') throw new Error('Bad MCP version: ' + out[0].result.serverInfo.version);
+            if (out[1].result.tools.length !== 19) throw new Error('Expected 19 MCP tools, got ' + out[1].result.tools.length);
             const toolNames = new Set(out[1].result.tools.map((t) => t.name));
-            if (!toolNames.has('infra_layout') || !toolNames.has('infra_blast_radius') || !toolNames.has('infra_export_mermaid')) throw new Error('Missing v2.2 MCP tools');
+            if (!toolNames.has('infra_layout') || !toolNames.has('infra_blast_radius') || !toolNames.has('infra_export_mermaid') || !toolNames.has('infra_changes')) throw new Error('Missing v2.3 MCP tools');
             if (out[2].result.resources.length !== 19) throw new Error('Expected 19 resources (12 base + 2 topology + 2 mermaid + 3 views), got ' + out[2].result.resources.length);
             if (!out[3].result.content[0].text.startsWith('Issue Type,Summary')) throw new Error('Expected raw CSV');
             const internals = JSON.parse(out[4].result.content[0].text);
@@ -98,7 +101,7 @@ jobs:
             if (!laidOut.view?.nodes?.length || !laidOut.spec?.environments?.recommended?.nodes?.length) throw new Error('Bad infra_layout response');
             const mmdText = out[9].result.content[0].text;
             if (!mmdText.includes('flowchart LR') || !mmdText.includes('subgraph')) throw new Error('Bad infra_export_mermaid response');
-            console.log('MCP JSON-RPC 2.0 v2.2.0 (18 tools) protocol checks PASSED');
+            console.log('MCP JSON-RPC 2.0 v2.3.0 (19 tools) protocol checks PASSED');
           "
 
       - name: Verify PR Architecture Diff GitHub Action (env-diff & two-spec modes)

@@ -1,4 +1,4 @@
-# `infra-lens` (v2.2)
+# `infra-lens` (v2.3)
 
 Project-agnostic, cloud-agnostic, zero-dependency infrastructure exploration & audit toolkit built with the **Single-Core / MCP + UNIX-CLI-First** pattern:
 - **Build once** in [`src/core.mjs`](src/core.mjs) + [`src/layout.mjs`](src/layout.mjs) + [`src/engine.mjs`](src/engine.mjs) with polymorphic capacity/cost models, failure blast-radius simulation, deterministic orthogonal auto-layout, and unrestricted dynamic MCP tool schemas.
@@ -68,7 +68,7 @@ node bin/infra-lens.mjs compliance --spec examples/acme-saas.json --area dsar
 
 ## Run with `openai/mcpfs` (Linux/macOS FUSE) or Cross-Platform `materialize`
 
-`infra-lens mcp` implements MCP `tools/list` (**18 tools**), `tools/call`, `resources/list`, `resources/read` (**12 base resources + 2 per environment (`topology-*.json` & `diagram-*.mmd`) + 1 per L3 view**), and `prompts/list` / `prompts/get` over stdio JSON-RPC 2.0:
+`infra-lens mcp` implements MCP `tools/list` (**19 tools**), `tools/call`, `resources/list`, `resources/read` (**12 base resources + 2 per environment (`topology-*.json` & `diagram-*.mmd`) + 1 per L3 view**), and `prompts/list` / `prompts/get` over stdio JSON-RPC 2.0:
 
 ```bash
 # Mount live MCP resources/ + executable tools/ via openai/mcpfs (FUSE)
@@ -107,4 +107,4 @@ Select-String -Path .mcpfs/resources/* -Pattern "KMS|GDPR|WAF"
 
 `src/mcp-server.mjs` runs a single `readline` loop over stdio and dispatches each JSON-RPC line synchronously to `dispatchTool`, reloading the spec from disk via `readFileSync` on every call. There are no worker threads, cluster pools, or child-process pools in `src/`: requests are handled strictly **one at a time per process**, and throughput scales horizontally by running **more independent server processes** against the same read-only spec file.
 
-All **18 exposed MCP tools**: `infra_nodes`, `infra_findings`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff`, `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `get_service_internals`, `get_flow_walkthrough`, `infra_layout`, `infra_blast_radius`, `infra_export_mermaid`.
+All **19 exposed MCP tools**: `infra_nodes`, `infra_findings`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff`, `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `get_service_internals`, `get_flow_walkthrough`, `infra_layout`, `infra_blast_radius`, `infra_export_mermaid`, `infra_changes`.

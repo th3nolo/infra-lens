@@ -1981,6 +1981,8 @@ export function renderStudioHtml(spec) {
             '</div>' +
             '<div>' +
               '<div class="row" style="gap:8px;"><span class="lg" style="letter-spacing:-0.02em;">' + esc(SPEC.project?.name || "Project") + '</span><span class="badge badge-neutral">' + T.studioTag + '</span>' +
+              (SPEC.project?.kind ? '<span class="badge badge-neutral mono" title="' + esc(SPEC.project.kindSignal || "") + '">kind: ' + esc(SPEC.project.kind) + '</span>' : '') +
+              (SPEC.project?.appliedRules ? '<span class="xs mono muted" title="' + esc((SPEC.project.appliedRules.skipped || []).map((s) => (s.rule || s) + ": " + (s.reason || "")).join(" | ")) + '">rules: ' + esc((SPEC.project.appliedRules.applied || []).join(", ") || "none") + '</span>' : '') +
               (SPEC.project?.org ? '<span class="xs muted">' + esc(SPEC.project.org) + '</span>' : '') + '</div>' +
               '<div class="xs muted">' + esc(SPEC.project?.subtitle || SPEC.project?.tagline || "") + '</div>' +
             '</div>' +
@@ -2729,7 +2731,14 @@ export function renderStudioHtml(spec) {
                 '</div>' +
                 '<div class="col" style="gap:6px;"><div class="xs semibold muted">' + T.inspectorFindings + ' (' + linkedFindings.length + ')</div>' +
                   (linkedFindings.length
-                    ? linkedFindings.map((f) => '<div class="subcard col" style="gap:4px;"><div class="row-between"><span class="badge badge-' + esc(f.sev) + '">' + esc(f.id) + ' · ' + esc(f.sev) + '</span><span class="xs muted">' + esc(f.category) + '</span></div><div class="xs bold">' + esc(f.title) + '</div><div class="xs muted">' + esc(f.fix) + '</div></div>').join("")
+                    ? linkedFindings.map((f) => {
+                        const evLine = f.evidence && f.evidence.kind === "present"
+                          ? '<code class="xs" style="display:block;color:var(--code-foreground);">' + esc(f.evidence.file + ":" + f.evidence.line) + '</code>' + (f.evidence.detail ? '<div class="xs muted">' + esc(f.evidence.detail) + '</div>' : '')
+                          : f.evidence && f.evidence.kind === "absent"
+                            ? '<div class="xs mono muted">' + esc(f.evidence.file) + ' · absent (' + esc(String(f.evidence.scope?.fileCount ?? 0)) + ' files)</div>'
+                            : '<code class="xs muted">' + esc(f.file) + '</code>';
+                        return '<div class="subcard col" style="gap:4px;"><div class="row-between"><span class="badge badge-' + esc(f.sev) + '">' + esc(f.id) + ' · ' + esc(f.sev) + '</span><span class="xs muted">' + esc(f.category) + '</span></div><div class="xs bold">' + esc(f.title) + '</div>' + evLine + '<div class="xs muted">' + esc(f.fix) + '</div></div>';
+                      }).join("")
                     : '<div class="xs muted">' + T.noFindings + '</div>') +
                 '</div>') +
           '</aside>'
@@ -2744,6 +2753,40 @@ export function renderStudioHtml(spec) {
       const footerRight = isDrilledIn && internalsInfo && internalsInfo.found
         ? (internalsInfo.internalNodes.length + (LOCALE === "es" ? ' internos · ' : ' internal · ') + internalsInfo.boundaryNodes.length + (LOCALE === "es" ? ' externos · ' : ' boundary · ') + internalsInfo.edges.length + (LOCALE === "es" ? ' enlaces' : ' edges'))
         : ((activeView.nodes || []).length + (LOCALE === "es" ? ' nodos · ' : ' nodes · ') + (activeView.edges || []).length + (LOCALE === "es" ? ' enlaces' : ' edges'));
+
+      let scanChangesHtml = "";
+      if (SPEC.changesSincePrevious && typeof SPEC.changesSincePrevious === "object") {
+        const sc = SPEC.changesSincePrevious;
+        const sm = sc.summary || {};
+        const prevSha = sc.previousMeta?.commitSha ? String(sc.previousMeta.commitSha).slice(0, 7) : "prev";
+        const currSha = sc.currentMeta?.commitSha ? String(sc.currentMeta.commitSha).slice(0, 7) : "curr";
+        scanChangesHtml = '<div class="card col" style="gap:8px;">' +
+          '<div class="row-between">' +
+            '<div class="row" style="gap:8px;"><span class="bold">' + (LOCALE === "es" ? "Cambios Desde el Escaneo Anterior" : "Changes Since Previous Scan") + '</span><span class="xs mono muted">' + esc(prevSha) + ' → ' + esc(currSha) + '</span></div>' +
+            '<div class="row xs mono" style="gap:10px;">' +
+              '<span style="color:var(--diff-add);">+' + (sm.addedNodes || 0) + ' nodes</span>' +
+              '<span style="color:var(--diff-del);">−' + (sm.removedNodes || 0) + ' nodes</span>' +
+              '<span style="color:var(--diff-mod);">Δ' + (sm.changedNodes || 0) + ' nodes</span>' +
+              '<span style="color:var(--warning-fg);">+' + (sm.newFindings || 0) + ' / −' + (sm.resolvedFindings || 0) + ' findings</span>' +
+            '</div>' +
+          '</div>' +
+          (!sm.hasChanges
+            ? '<div class="xs muted">' + (LOCALE === "es" ? "Sin cambios en nodos, enlaces o hallazgos respecto al escaneo previo." : "No node, edge, or finding changes compared to the previous scan.") + '</div>'
+            : '<div class="grid-3">' +
+                '<div class="subcard col" style="gap:4px;"><div class="semibold xs">' + (LOCALE === "es" ? "Nodos (+/−/Δ)" : "Nodes (+/−/Δ)") + '</div>' +
+                  (sc.addedNodes || []).map((n) => '<div class="xs"><span style="color:var(--diff-add);">+</span> ' + esc(n.label) + ' <span class="mono muted">' + esc(n.id) + '</span></div>').join("") +
+                  (sc.removedNodes || []).map((n) => '<div class="xs"><span style="color:var(--diff-del);">−</span> ' + esc(n.label) + ' <span class="mono muted">' + esc(n.id) + '</span></div>').join("") +
+                  (sc.changedNodes || []).map((n) => '<div class="xs"><span style="color:var(--diff-mod);">Δ</span> ' + esc(n.label) + '</div>').join("") +
+                '</div>' +
+                '<div class="subcard col" style="gap:4px;"><div class="semibold xs">' + (LOCALE === "es" ? "Hallazgos Nuevos" : "New Findings") + '</div>' +
+                  ((sc.newFindings || []).length ? sc.newFindings.map((f) => '<div class="xs"><span class="badge badge-' + esc(f.sev) + '">' + esc(f.sev) + '</span> ' + esc(f.title) + '</div>').join("") : '<div class="xs muted">—</div>') +
+                '</div>' +
+                '<div class="subcard col" style="gap:4px;"><div class="semibold xs">' + (LOCALE === "es" ? "Hallazgos Resueltos" : "Resolved Findings") + '</div>' +
+                  ((sc.resolvedFindings || []).length ? sc.resolvedFindings.map((f) => '<div class="xs"><span class="badge badge-ok">fixed</span> ' + esc(f.title) + '</div>').join("") : '<div class="xs muted">—</div>') +
+                '</div>' +
+              '</div>') +
+        '</div>';
+      }
 
       return topBar +
         '<div class="grid-topo">' +
@@ -2764,7 +2807,7 @@ export function renderStudioHtml(spec) {
             '<span class="mono">' + esc(footerRight) + '</span></div>' +
           '</div>' +
           inspectorHtml +
-        '</div>';
+        '</div>' + scanChangesHtml;
     }
 
     function fmtUsd(v) {
@@ -3060,7 +3103,17 @@ export function renderStudioHtml(spec) {
           '</div>' +
         '</div>' +
         '<div class="table-wrap"><table><thead><tr>' + CORE_I18N[LOCALE].findingsCols.map((c) => '<th>' + esc(c) + '</th>').join("") + '</tr></thead><tbody>' +
-          filteredFindings.map((f) => '<tr><td class="mono semibold nowrap">' + esc(f.id) + '</td><td><span class="badge badge-' + esc(f.sev) + '">' + esc(f.sev) + '</span></td><td class="mono xs nowrap">' + esc(f.repo) + '</td><td class="xs nowrap">' + esc(f.category) + '</td><td class="semibold">' + esc(f.title) + '</td><td class="mono xs muted">' + esc(f.file) + '</td><td class="xs">' + esc(f.fix) + '</td></tr>').join("") +
+          filteredFindings.map((f) => {
+            let evHtml = '<span class="mono xs muted">' + esc(f.file) + '</span>';
+            if (f.evidence && typeof f.evidence === "object") {
+              if (f.evidence.kind === "present" && f.evidence.file && f.evidence.line) {
+                evHtml = '<div class="col" style="gap:2px;"><span class="mono xs" style="color:var(--code-foreground);">' + esc(f.evidence.file + ":" + f.evidence.line) + '</span>' + (f.evidence.detail ? '<span class="xs muted">' + esc(f.evidence.detail) + '</span>' : '') + '</div>';
+              } else if (f.evidence.kind === "absent") {
+                evHtml = '<div class="col" style="gap:2px;"><span class="mono xs muted">' + esc(f.evidence.file || f.file) + '</span><span class="xs muted">absent · ' + esc(String(f.evidence.scope?.fileCount ?? 0)) + ' files searched</span></div>';
+              }
+            }
+            return '<tr><td class="mono semibold nowrap">' + esc(f.id) + '</td><td><span class="badge badge-' + esc(f.sev) + '">' + esc(f.sev) + '</span></td><td class="mono xs nowrap">' + esc(f.repo) + '</td><td class="xs nowrap">' + esc(f.category) + '</td><td class="semibold">' + esc(f.title) + '</td><td>' + evHtml + '</td><td class="xs">' + esc(f.fix) + '</td></tr>';
+          }).join("") +
         '</tbody></table></div>' +
       '</div>' +
       '<div class="card col"><div class="bold">' + T.checklistTitle + '</div><div class="grid-2">' +
@@ -3121,9 +3174,10 @@ export function renderStudioHtml(spec) {
         "node infra-lens/bin/infra-lens.mjs blast-radius --spec infra-spec.json --env " + ENV_KEYS[0] + " --node " + (SPEC.environments[ENV_KEYS[0]]?.nodes?.[0]?.id || "api"),
         "node infra-lens/bin/infra-lens.mjs layout --spec infra-spec.json --out infra-spec.json",
         "node infra-lens/bin/infra-lens.mjs export-mermaid --spec infra-spec.json --env " + ENV_KEYS[0],
+        "node infra-lens/bin/infra-lens.mjs scan . --save && node infra-lens/bin/infra-lens.mjs changes",
         "node infra-lens/bin/infra-lens.mjs tickets --spec infra-spec.json --format jira-csv --out tickets.csv",
         "",
-        "# Local stdio MCP Server (18 tools, " + resourceCount + " resources, 2 prompts)",
+        "# Local stdio MCP Server (19 tools, " + resourceCount + " resources, 2 prompts)",
         "node infra-lens/bin/infra-lens.mjs mcp --spec infra-spec.json",
         "",
         "# Mount as UNIX VFS via openai/mcpfs (Linux/macOS FUSE)",
