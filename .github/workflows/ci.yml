@@ -61,6 +61,8 @@ jobs:
           node .agents/skills/infra-lens-onboarding/scripts/validate-spec.mjs /tmp/acme-layout.json --strict
           node infra-lens/bin/infra-lens.mjs blast-radius --spec infra-lens/examples/acme-saas.json --env recommended --node db --json
           node infra-lens/bin/infra-lens.mjs blast-radius --spec infra-lens/examples/acme-saas.json --env recommended --node alb --tsv
+          node infra-lens/bin/infra-lens.mjs export-mermaid --spec infra-lens/examples/acme-saas.json --env recommended --out /tmp/acme.mmd
+          node -e 'const t = require("node:fs").readFileSync("/tmp/acme.mmd", "utf8"); if (!t.startsWith("%%") || !t.includes("flowchart LR") || !t.includes("classDef")) throw new Error("Bad Mermaid export"); console.log("Mermaid export PASSED");'
           node -e "
             import { spawnSync } from 'node:child_process';
             const reqs = [
