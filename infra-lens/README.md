@@ -59,6 +59,9 @@ node bin/infra-lens.mjs diff --spec examples/acme-saas.json --fromEnv staging --
 node bin/infra-lens.mjs diff --spec examples/acme-saas.json --fromView staging-api --toView recommended-api
 node bin/infra-lens.mjs tickets --spec examples/acme-saas.json --format jira-csv --out tickets.csv
 
+# Export the topology as Mermaid (agent-readable, no HTML parsing needed)
+node bin/infra-lens.mjs export-mermaid --spec examples/acme-saas.json --env recommended --out dist/acme-saas.mmd
+
 # Inspect IAM, Multi-Cloud, Compliance, Scaling, or Self-Hosted Playbook
 node bin/infra-lens.mjs iam --spec examples/acme-saas.json --json
 node bin/infra-lens.mjs compliance --spec examples/acme-saas.json --area dsar
