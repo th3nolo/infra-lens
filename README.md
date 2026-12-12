@@ -35,6 +35,30 @@
 
 ---
 
+## 🧭 What It Does, In Plain Language
+
+`infra-lens` reads a repository (or a JSON spec you write by hand) and describes the infrastructure behind it: which pieces exist, how they talk to each other, what happens when one of them fails, what capacity and cost look like, and where the risky spots are. You can read that description in a browser, as Markdown, as a Mermaid diagram, as JSON from a shell, or from an AI agent over MCP.
+
+**What it does**
+
+- Scans a repo for infrastructure signals (frameworks, datastores, queues, Docker, CI, Terraform / CDK / Bicep / Helm and similar files) and writes them to one portable `infra-spec.json`.
+- Draws that spec as a 100% offline HTML studio, a Markdown report, or a Mermaid diagram.
+- Simulates failure: pick a node, see what breaks directly and what breaks one or two hops later (`blast-radius`).
+- Does capacity and cost arithmetic on the spec's own numbers (connection pools, serverless concurrency, replicas, monthly cost).
+- Lists findings with `file:line` evidence and exports them as Jira or Linear CSV tickets.
+- Serves the same data over a local stdio MCP server, so an agent can query the topology without parsing the HTML.
+
+**What it does not do**
+
+- **It does not talk to your cloud.** No provider credentials, no cloud API calls, no live billing, no telemetry. Everything comes from files in the repo and from numbers in the spec.
+- **It is not a runtime monitor.** There is no drift detection and no "current state". A spec is a snapshot you regenerate.
+- **It is not a security scanner.** It does not look for CVEs, exposed secrets, or dependency vulnerabilities.
+- **It does not change infrastructure.** It never deploys, never runs `terraform apply`, never opens a port.
+- **Its automatic findings are heuristics.** They come from templates, so on a library or CLI many of them will not apply, and a package with no manifest of its own can be missing from the scanned topology. Treat a scan as a first draft that a person or an agent has to review.
+- **The MCP server answers one request at a time.** That is fine for a local agent session. See [Execution model and concurrency](#execution-model-and-concurrency) to scale it.
+
+---
+
 ## Why `infra-lens`?
 
 Most infrastructure docs rot in stale diagrams, spreadsheets, and scattered ADRs. `infra-lens` uses a **Single-Core, Zero-Dependency** architecture (`src/core.mjs`) so your visual topology, blast-radius failure simulator, mathematical capacity/cost models, Markdown reports, PR diff comments, UNIX CLI (`grep`/`jq`), and AI coding agents (via **MCP** & **`openai/mcpfs`**) all read the **exact same truth** — with zero cloud lock-in and zero external CDN dependencies.
@@ -47,6 +71,7 @@ Most infrastructure docs rot in stale diagrams, spreadsheets, and scattered ADRs
 - **IcePanel-Style C4 Drill-Down & Numbered Flow Playback** — Double-click any service with a `⊞ N` badge (or click **Open Internals** in the Inspector) to drill from L2 Containers into **C4 Level 3/4 Service Internals** with breadcrumb trails (`Esc` to step back), dashed **External Boundary** context nodes (`EXT`), and **step-by-step numbered flow playback** (`◀` / `▶`) that seamlessly flies across L2 and L3 views.
 - **Recursive Environment Compare A ⇄ B & PR Architecture Diff Action** — Compare any two topologies (`Current VPS → Recommended Cloud`, `Staging → Prod`) via **Flip A ⇄ B**, **Stacked**, or **Side-by-Side** mode, drill recursively into **L3 Internal Diffs**, export structured ADR Diff JSON & **Jira / Linear CSV** tickets, or drop the reusable **`.github/actions/infra-diff`** GitHub Action into any repo to post sticky PR comments with Topology Delta, Rolling-Deploy Capacity Check, Cost Delta, and Critical Findings Gates.
 - **Polymorphic Capacity & Cost Simulators** — Supports `connection-pool` (SQL rolling-deploy math with multi-segment stacked capacity breakdown), `serverless-concurrency` (Lambda/DynamoDB/SQS), `k8s-replicas` (pods/vCPU/maxSurge), and declarative `formula` FinOps cost models with `%` share bars — mathematically identical across Studio UI, CLI, PR Action, and MCP.
+- **Agent-Readable Mermaid Export (`infra-lens export-mermaid`)** — Render any environment or C4 L3 view as a Mermaid `flowchart`: zones become subgraphs, node status becomes a `classDef`, dashed spec edges stay dashed. A model can read the topology as text instead of inferring it from the Studio HTML, and the output renders in GitHub Markdown, the Mermaid CLI, and `mermaid.parse`.
 - **Build Like MCP, Consume Like UNIX** — Run zero-clone via **`npx github:th3nolo/infra-lens`**, run as a local stdio JSON-RPC 2.0 MCP server (**17 tools**, **`12 + N + V` virtual resources**, 2 dynamic prompts), mount as a filesystem with [`openai/mcpfs`](https://github.com/openai/mcpfs), or materialize portable `.sh`/`.ps1` wrappers on Windows/macOS/Linux.
 
 ---
@@ -113,6 +138,43 @@ flowchart LR
     Core --> Mcp
 ```
 
+### Execution Model and Concurrency
+
+`infra-lens` runs no server, no daemon and no background workers. Every entry point is a short-lived Node.js process that reads a spec, answers, and exits. The MCP server is the only long-lived mode, and it handles **one request at a time**: a single `readline` loop over stdin hands each line to `dispatchTool`, which runs synchronously and reloads the spec from disk on every call. There are no worker threads, no thread pool and no async I/O anywhere in `src/`, so more concurrent requests means **more server processes**, not more threads.
+
+```mermaid
+flowchart LR
+    subgraph Clients["MCP client / agent"]
+        R1["request A"]
+        R2["request B"]
+    end
+
+    subgraph P1["infra-lens mcp, process 1"]
+        L1["readline loop<br/>over stdin"] --> D1["dispatchTool()<br/>synchronous, no await"]
+        D1 --> S1[("readFileSync<br/>+ JSON.parse<br/>per call")]
+    end
+
+    subgraph P2["infra-lens mcp, process 2"]
+        L2["readline loop<br/>over stdin"] --> D2["dispatchTool()<br/>synchronous, no await"]
+        D2 --> S2[("readFileSync<br/>+ JSON.parse<br/>per call")]
+    end
+
+    Spec[("infra-spec.json")]
+    Cli["CLI command<br/>one process per invocation"]
+
+    R1 --> L1
+    R2 --> L2
+    S1 --> Spec
+    S2 --> Spec
+    Cli --> Spec
+```
+
+- **One request at a time per process.** Requests on one stdio connection are serialized: the next request waits until the previous response is written.
+- **Scale out with processes.** Run N server processes (one MCP entry per agent session, or one per `openai/mcpfs` mount) to serve N concurrent requests. Each process holds its own view of the spec.
+- **Spec reload per call.** `dispatchTool` re-reads and re-parses the spec file on every call, so a spec edit is picked up without a restart. At high call rates that re-parse is the first thing to feel slow; caching the parsed spec in the process would remove it.
+- **The CLI and the Studio are stateless.** `infra-lens <command>` is a single process that exits, and the generated Studio HTML is a static file with no backend at all.
+
+
 ---
 
 ## ⚡ 30-Second Quickstart
@@ -135,6 +197,9 @@ npx github:th3nolo/infra-lens build-ui --spec infra-spec.json --out infra-studio
 
 # 4. Run a Blast-Radius failure simulation directly from the terminal
 npx github:th3nolo/infra-lens blast-radius --spec infra-spec.json --node db
+
+# 5. Export the same topology as Mermaid for docs, PRs, or an AI agent
+npx github:th3nolo/infra-lens export-mermaid --spec infra-spec.json --env recommended --out infra.mmd
 ```
 
 ### Or Clone & Explore the Included Demo
@@ -247,6 +312,11 @@ node infra-lens/bin/infra-lens.mjs flow --spec infra-lens/examples/acme-saas.jso
 node infra-lens/bin/infra-lens.mjs diff --spec infra-lens/examples/acme-saas.json --fromEnv staging --toEnv recommended --out diff.json
 node infra-lens/bin/infra-lens.mjs diff --spec infra-lens/examples/acme-saas.json --fromView staging-api --toView recommended-api
 node infra-lens/bin/infra-lens.mjs tickets --spec infra-lens/examples/acme-saas.json --format jira-csv --out tickets.csv
+
+# Export the topology as Mermaid (agent-readable, no HTML parsing needed)
+node infra-lens/bin/infra-lens.mjs export-mermaid --spec infra-lens/examples/acme-saas.json --env recommended --out infra.mmd
+node infra-lens/bin/infra-lens.mjs export-mermaid --spec infra-lens/examples/acme-saas.json --view recommended-api --direction TD
+node infra-lens/bin/infra-lens.mjs export-mermaid --spec infra-lens/examples/acme-saas.json --all --out all-envs.mmd
 ```
 
 ### Local Stdio MCP Server & `openai/mcpfs`
@@ -301,6 +371,7 @@ Copy `.agents/skills/` into any workspace using Antigravity, Claude Code, Codex,
     ├── src/layout.mjs               # Deterministic auto-layout & Liang-Barsky orthogonal edge router
     ├── src/engine.mjs               # Node loader + dynamic MCP TOOL_DEFINITIONS (17 tools)
     ├── src/mcp-server.mjs           # Local stdio JSON-RPC 2.0 MCP server
+    ├── src/mermaid.mjs              # Mermaid flowchart exporter (agent-readable topology)
     ├── src/scanner.mjs              # Polyglot repo auto-scanner
     ├── src/ui-template.mjs          # 100% offline visual Studio HTML generator (SVG/PNG + Blast Radius)
     └── examples/acme-saas.json      # Synthetic 2-env example spec (passes --strict)
