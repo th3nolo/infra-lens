@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import * as core from "./core.mjs";
 import { autoLayoutSpec, autoLayoutView } from "./layout.mjs";
@@ -76,11 +76,47 @@ export function saveScanGraph(spec, repoPath, opts = {}) {
   };
 }
 
+export function listStoredProjects(stateDir) {
+  const baseDir = stateDir ? resolve(stateDir) : resolve(process.cwd(), ".infra-lens");
+  if (!existsSync(baseDir)) return [];
+  const projects = [];
+  for (const entry of readdirSync(baseDir).sort()) {
+    const full = join(baseDir, entry);
+    try {
+      if (statSync(full).isDirectory() && existsSync(join(full, "graph.json"))) {
+        projects.push(entry);
+      }
+    } catch {
+      // ignore unreadable entries
+    }
+  }
+  return projects;
+}
+
+export function discoverStoredProjectId(stateDir) {
+  const baseDir = stateDir ? resolve(stateDir) : resolve(process.cwd(), ".infra-lens");
+  const projects = listStoredProjects(baseDir);
+  if (projects.length === 1) return projects[0];
+  if (projects.length > 1) {
+    throw new Error(
+      `Multiple projects found in ${baseDir}: ${projects.join(", ")}. Pass --project <id> to choose one.`,
+    );
+  }
+  return null;
+}
+
 export function loadStoredChanges(opts = {}) {
   if (opts.previousPath && opts.currentPath) {
     return core.diffSpecs(loadSpec(opts.previousPath), loadSpec(opts.currentPath));
   }
-  const projectId = opts.projectId || opts.spec?.project?.id;
+  let projectId = opts.projectId;
+  if (!projectId) {
+    if (opts.stateDir) {
+      projectId = discoverStoredProjectId(opts.stateDir) || opts.spec?.project?.id;
+    } else {
+      projectId = opts.spec?.project?.id || discoverStoredProjectId(opts.stateDir);
+    }
+  }
   const paths = resolveStatePaths(projectId, opts.stateDir);
   const currentSpec = opts.currentPath
     ? loadSpec(opts.currentPath)

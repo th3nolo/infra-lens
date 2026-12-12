@@ -12,6 +12,7 @@ const TOOLING_DIRS = new Set([
   "tools", "scripts", "docs", "infra-lens", ".agents", "examples", "fixtures", "test", "tests", "__tests__",
 ]);
 const SOURCE_EXT_RE = /\.(ts|tsx|js|mjs|cjs|py|rs|go|java|kt|cs|rb|php)$/i;
+const NON_PRODUCT_PATH_RE = /(^|\/)(tests?|__tests__|fixtures?|evals?|examples?|benchmarks?|mocks?|stubs?|docs)(\/|$)|(^|\/)test_[^/]+\.[^/]+$|_test\.[^/]+$|\.(test|spec)\.[^/]+$/i;
 
 function walk(dir, maxDepth = 8, depth = 0, out = []) {
   if (depth > maxDepth || !existsSync(dir)) return out;
@@ -107,7 +108,7 @@ function parseTomlKeys(sectionText) {
   return keys;
 }
 
-function parseManifest(fullPath, relPath, text) {
+function parseManifest(fullPath, relPath, text, repoName = "app") {
   const base = basename(relPath);
   const dir = dirname(relPath).replace(/\\/g, "/");
   const normDir = dir === "" ? "." : dir;
@@ -258,6 +259,47 @@ function parseManifest(fullPath, relPath, text) {
     };
   }
 
+  if (/^requirements.*\.txt$/i.test(base)) {
+    const deps = [];
+    for (const rawLine of String(text || "").split(/\r?\n/)) {
+      const clean = rawLine.replace(/#.*$/, "").trim();
+      if (!clean || clean.startsWith("-")) continue;
+      const pkg = clean.split(/[=<>!~;[\s]/)[0].trim();
+      if (pkg) deps.push(pkg);
+    }
+    return {
+      ecosystem: "python",
+      manifestFile: relPath,
+      dir: normDir,
+      name: normDir === "." ? repoName : basename(normDir),
+      bin: [],
+      main: null,
+      workspaces: [],
+      isRoot: normDir === ".",
+      isPrivate: false,
+      deps,
+      requirementsOnly: true,
+    };
+  }
+
+  if (base.toLowerCase() === "pipfile") {
+    const pkgSec = parseTomlSection(text, "packages");
+    const deps = parseTomlKeys(pkgSec);
+    return {
+      ecosystem: "python",
+      manifestFile: relPath,
+      dir: normDir,
+      name: normDir === "." ? repoName : basename(normDir),
+      bin: [],
+      main: null,
+      workspaces: [],
+      isRoot: normDir === ".",
+      isPrivate: false,
+      deps,
+      requirementsOnly: true,
+    };
+  }
+
   return null;
 }
 
@@ -380,12 +422,14 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   const k8sYamlText = yamlFiles.map((f) => safeRead(f)).filter((t) => /kind:\s*(Deployment|StatefulSet|Ingress|Service|VirtualService|HorizontalPodAutoscaler)/i.test(t)).join("\n");
   const allInfraText = [allManifestText, composeText, proxyText, iacText, k8sYamlText].join("\n");
 
-  // Parse manifests cleanly instead of treating them as flat text (Issue #5)
+  // Parse manifests cleanly instead of treating them as flat text (Issues #5 & #7)
   const rawManifestList = [...pkgFiles, ...pyFiles, ...goFiles, ...dotnetFiles, ...javaFiles, ...rustFiles];
+  const productManifestList = rawManifestList.filter((f) => !NON_PRODUCT_PATH_RE.test(rel(f)));
+  const productSourceFiles = sourceCodeFiles.filter((f) => !NON_PRODUCT_PATH_RE.test(rel(f)));
   const parsedManifests = [];
-  for (const mf of rawManifestList) {
+  for (const mf of productManifestList) {
     const r = rel(mf);
-    const parsed = parseManifest(mf, r, safeRead(mf));
+    const parsed = parseManifest(mf, r, safeRead(mf), name);
     if (parsed && parsed.name) parsedManifests.push(parsed);
   }
   const rootManifests = parsedManifests.filter((m) => m.isRoot);
@@ -396,12 +440,12 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
 
   // Detect languages / stacks
   const stacks = [];
-  if (pkgFiles.length) stacks.push("Node/TS");
-  if (pyFiles.length) stacks.push(/fastapi/i.test(pyText) ? "Python/FastAPI" : /django/i.test(pyText) ? "Python/Django" : "Python");
-  if (goFiles.length) stacks.push("Go");
-  if (dotnetFiles.length) stacks.push(".NET");
-  if (javaFiles.length) stacks.push(/spring/i.test(javaText) ? "Java/Spring" : "Java/JVM");
-  if (rustFiles.length) stacks.push("Rust");
+  if (pkgFiles.length || productSourceFiles.some((f) => /\.(ts|tsx|js|mjs|cjs)$/i.test(rel(f)))) stacks.push("Node/TS");
+  if (pyFiles.length || productSourceFiles.some((f) => /\.py$/i.test(rel(f)))) stacks.push(/fastapi/i.test(pyText) ? "Python/FastAPI" : /django/i.test(pyText) ? "Python/Django" : "Python");
+  if (goFiles.length || productSourceFiles.some((f) => /\.go$/i.test(rel(f)))) stacks.push("Go");
+  if (dotnetFiles.length || productSourceFiles.some((f) => /\.cs$/i.test(rel(f)))) stacks.push(".NET");
+  if (javaFiles.length || productSourceFiles.some((f) => /\.(java|kt)$/i.test(rel(f)))) stacks.push(/spring/i.test(javaText) ? "Java/Spring" : "Java/JVM");
+  if (rustFiles.length || productSourceFiles.some((f) => /\.rs$/i.test(rel(f)))) stacks.push("Rust");
   const stackHint = stacks.slice(0, 3).join(" + ") || "Container App";
 
   // Detect IaC & Orchestration archetype
@@ -457,21 +501,22 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   const usesOtel = otelScan.matched;
   const usesRateLimit = rateLimitScan.matched;
 
-  // Classify repository kind before emitting findings (Issue #3)
-  const mcpPattern = /@modelcontextprotocol\/sdk|\bFastMCP\b|mcp\.server|ModelContextProtocol|StdioServerTransport|tools\/list["'][\s\S]{0,200}resources\/list|mcpServers/i;
-  const mcpScan = findMatchesWithLines([...rawManifestList, ...sourceCodeFiles], root, mcpPattern, 2);
+  // Classify repository kind before emitting findings (Issues #3, #7 & #8)
+  // Run kind-detection scans strictly on product manifests & product sources (never tests/evals/fixtures/examples).
+  const mcpPattern = /@modelcontextprotocol\/sdk|\bFastMCP\s*\(|(?:from|import)\s+mcp\.server|\bStdioServerTransport\b|method\s*===?\s*["']tools\/list["']/i;
+  const mcpScan = findMatchesWithLines([...productManifestList, ...productSourceFiles], root, mcpPattern, 2);
   const httpServerPattern = /\b(express|fastify|hono|koa|@nestjs\/core|fastapi|uvicorn|gunicorn|flask|django|axum|actix_web|warp|tonic|gin\.Default|echo\.New|fiber\.New|http\.ListenAndServe|http\.createServer|Deno\.serve|Bun\.serve|TcpListener::bind|SpringBootApplication|WebApplication\.CreateBuilder)\b/i;
-  const httpServerScan = findMatchesWithLines([...rawManifestList, ...sourceCodeFiles], root, httpServerPattern, 2);
+  const httpServerScan = findMatchesWithLines([...productManifestList, ...productSourceFiles], root, httpServerPattern, 2);
   const nonLoopbackBindPattern = /(?:bind|listen|host)\s*[:=(]\s*["']?(?:0\.0\.0\.0|::)["']?|--host\s+0\.0\.0\.0/i;
   const loopbackBindPattern = /(?:127\.0\.0\.1|localhost|::1)/i;
-  const nonLoopbackScan = findMatchesWithLines(sourceCodeFiles, root, nonLoopbackBindPattern, 2);
-  const loopbackScan = findMatchesWithLines(sourceCodeFiles, root, loopbackBindPattern, 2);
+  const nonLoopbackScan = findMatchesWithLines(productSourceFiles, root, nonLoopbackBindPattern, 2);
+  const loopbackScan = findMatchesWithLines(productSourceFiles, root, loopbackBindPattern, 2);
 
   const rootHasCliBin = rootManifests.some((m) => m.bin && m.bin.length > 0);
   const hasCliArtifact = rootHasCliBin || actionFiles.length > 0 || preCommitHookFiles.length > 0;
   const rootNamesHaveMcp = rootManifests.some((m) => /\bmcp\b/i.test(m.name || "") || (m.bin || []).some((b) => /\bmcp\b/i.test(b)));
-  const isMcpRepo = mcpScan.matched || (rootNamesHaveMcp && findMatchesWithLines(sourceCodeFiles, root, /jsonrpc|stdio|tools\/list/i, 1).matched);
-  const bindsNonLoopback = nonLoopbackScan.matched && !(!nonLoopbackScan.matched && loopbackScan.matched);
+  const isMcpRepo = mcpScan.matched || (rootNamesHaveMcp && findMatchesWithLines(productSourceFiles, root, /jsonrpc|stdio|tools\/list/i, 1).matched);
+  const bindsNonLoopback = nonLoopbackScan.matched;
 
   let repoKind = "unknown";
   let kindSignal = "No manifest, server, or CLI signals detected";
@@ -511,7 +556,12 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   } else if (parsedManifests.length > 0) {
     repoKind = "library";
     const m = rootManifests[0] || parsedManifests[0];
-    kindSignal = `Package manifest "${m.name}" (${m.manifestFile}) with no listening server or deploy manifest`;
+    kindSignal = m.requirementsOnly
+      ? `${stackHint} sources with ${m.manifestFile} only (no listening server or deploy manifest)`
+      : `Package manifest "${m.name}" (${m.manifestFile}) with no listening server or deploy manifest`;
+  } else if (productSourceFiles.length > 0) {
+    repoKind = "library";
+    kindSignal = `${stackHint} source files (${productSourceFiles.length} file(s), e.g. ${rel(productSourceFiles[0])}) with no manifest`;
   }
 
   const runServiceRules = repoKind === "service" || (repoKind === "mcp-server" && bindsNonLoopback);

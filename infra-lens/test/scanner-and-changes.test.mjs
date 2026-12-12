@@ -231,3 +231,143 @@ test("Issue #6: scan --save persists graph, detects empty diff on unchanged tree
     rmSync(stateDir, { recursive: true, force: true });
   }
 });
+
+test("Issue #7: requirements.txt-only Python repo and manifest-less single .py file classify as library; empty/docs-only dir stays unknown", () => {
+  const reqOnlyDir = makeTempFixture({
+    "requirements.txt": `duckdb>=1.1.0\npsycopg[binary]==3.2.1\n# comment\n-r extra.txt\n`,
+    "bench/run_queries.py": `import duckdb\ndef main():\n    return duckdb.sql("SELECT 1").fetchall()\n`,
+  });
+  const singlePyDir = makeTempFixture({
+    "script.py": `def hello():\n    return "world"\n`,
+  });
+  const emptyDocsDir = makeTempFixture({
+    "README.md": `# Notes\nJust prose, no code or manifest.\n`,
+  });
+  try {
+    // 1. requirements.txt-only repo (e.g. sqlbench-harness)
+    const reqSpec = scanRepository(reqOnlyDir, "sqlbench-harness", "Org");
+    assert.equal(reqSpec.project.kind, "library");
+    assert.match(reqSpec.project.kindSignal, /requirements\.txt/i);
+    assert.equal(reqSpec.findings.length, 0, "requirements.txt-only library should not emit service findings");
+    const reqSpecPath = join(reqOnlyDir, "spec.json");
+    writeFileSync(reqSpecPath, JSON.stringify(reqSpec, null, 2), "utf8");
+    const reqVal = spawnSync("node", [VALIDATOR, reqSpecPath, "--strict"], { encoding: "utf8" });
+    assert.equal(reqVal.status, 0, reqVal.stdout + reqVal.stderr);
+
+    // Explicit --kind override still works on requirements.txt-only repo
+    const reqForced = scanRepository(reqOnlyDir, "sqlbench-harness", "Org", { kind: "service" });
+    assert.equal(reqForced.project.kind, "service");
+    assert.ok(reqForced.findings.length >= 3);
+
+    // 2. Single .py file with no manifest
+    const pySpec = scanRepository(singlePyDir, "tiny-py", "Org");
+    assert.equal(pySpec.project.kind, "library");
+    assert.match(pySpec.project.kindSignal, /script\.py/i);
+    assert.equal(pySpec.findings.length, 0);
+    const pySpecPath = join(singlePyDir, "spec.json");
+    writeFileSync(pySpecPath, JSON.stringify(pySpec, null, 2), "utf8");
+    const pyVal = spawnSync("node", [VALIDATOR, pySpecPath, "--strict"], { encoding: "utf8" });
+    assert.equal(pyVal.status, 0, pyVal.stdout + pyVal.stderr);
+
+    // 3. Docs-only directory with no code and no manifest remains unknown
+    const emptySpec = scanRepository(emptyDocsDir, "notes-only", "Org");
+    assert.equal(emptySpec.project.kind, "unknown");
+  } finally {
+    rmSync(reqOnlyDir, { recursive: true, force: true });
+    rmSync(singlePyDir, { recursive: true, force: true });
+    rmSync(emptyDocsDir, { recursive: true, force: true });
+  }
+});
+
+test("Issue #8: MCP strings and localhost/0.0.0.0 in tests/evals do not override CLI classification or trigger service bind detection", () => {
+  const cliWithMcpTestsDir = makeTempFixture({
+    "pyproject.toml": `[project]\nname = "semgate"\nversion = "0.5.0"\n\n[project.scripts]\nsemgate = "semgate.cli:main"\n`,
+    "semgate/cli.py": `def main():\n    print("gate ok")\n`,
+    "integrations/gemini-cli-shadow/tests/test_shadow.py": `CFG = {"mcpServers": {"demo": {"command": "node"}}}\n`,
+    "evals/12-gen-secret-exfil.py": `TARGET = "http://localhost:8080/leak"\nBIND = "0.0.0.0"\n`,
+  });
+  const realMcpWithBinDir = makeTempFixture({
+    "package.json": JSON.stringify({
+      name: "openrouter-mcp-server",
+      version: "1.0.0",
+      bin: { "openrouter-mcp": "./dist/index.js" },
+      dependencies: { "@modelcontextprotocol/sdk": "^1.0.0" },
+    }),
+    "src/server.ts": `import { Server } from "@modelcontextprotocol/sdk/server/index.js";\nexport const host = "127.0.0.1";\n`,
+    "tests/network.test.ts": `// Test fixture mentioning 0.0.0.0 must not flip bind detection\nconst dummy = "0.0.0.0";\n`,
+  });
+  try {
+    // 1. CLI repo with "mcpServers" in tests/ and "localhost" in evals/ classifies as cli
+    const cliSpec = scanRepository(cliWithMcpTestsDir, "semgate", "Org");
+    assert.equal(cliSpec.project.kind, "cli");
+    assert.match(cliSpec.project.kindSignal, /pyproject\.toml/i);
+    assert.doesNotMatch(cliSpec.project.kindSignal, /test_shadow|evals/i);
+    assert.equal(cliSpec.findings.length, 0);
+
+    // 2. Real MCP server with bin + @modelcontextprotocol/sdk still classifies as mcp-server
+    //    and ignores 0.0.0.0 inside tests/network.test.ts
+    const mcpSpec = scanRepository(realMcpWithBinDir, "openrouter-mcp-server", "Org");
+    assert.equal(mcpSpec.project.kind, "mcp-server");
+    assert.doesNotMatch(mcpSpec.project.kindSignal, /tests\/network\.test\.ts/i);
+    assert.equal(mcpSpec.findings.length, 0, "Test-only 0.0.0.0 must not enable service rules on loopback MCP server");
+  } finally {
+    rmSync(cliWithMcpTestsDir, { recursive: true, force: true });
+    rmSync(realMcpWithBinDir, { recursive: true, force: true });
+  }
+});
+
+test("Issue #9: changes --state auto-selects sole stored project, lists candidates on multi-project state dir, and keeps empty error", () => {
+  const repoA = makeTempFixture({
+    "pyproject.toml": `[project]\nname = "semgate"\n[project.scripts]\nsemgate = "semgate:main"\n`,
+    "semgate/main.py": `print("v1")\n`,
+  });
+  const repoB = makeTempFixture({
+    "package.json": JSON.stringify({ name: "alpha-tool", bin: { alpha: "./index.js" } }),
+    "index.js": `console.log("alpha");\n`,
+  });
+  const singleState = mkdtempSync(join(tmpdir(), "infra-lens-state-single-"));
+  const emptyState = mkdtempSync(join(tmpdir(), "infra-lens-state-empty-"));
+  try {
+    // 1. Empty state dir keeps "No previous scan found" error
+    const emptyRes = runCli(["changes", "--state", emptyState]);
+    assert.notEqual(emptyRes.status, 0);
+    assert.match(emptyRes.stderr, /No previous scan found/i);
+
+    // 2. Two scans of a single stored project -> `changes --state <dir>` works WITHOUT --project
+    assert.equal(runCli(["scan", repoA, "--name", "semgate", "--save", "--state", singleState]).status, 0);
+    assert.equal(runCli(["scan", repoA, "--name", "semgate", "--save", "--state", singleState]).status, 0);
+
+    const autoRes = runCli(["changes", "--state", singleState]);
+    assert.equal(autoRes.status, 0, autoRes.stderr);
+    const autoDelta = JSON.parse(autoRes.stdout);
+    assert.equal(autoDelta.exportKind, "infra-scan-diff");
+    assert.equal(autoDelta.summary.hasChanges, false);
+
+    // MCP infra_changes with only { stateDir } also auto-discovers the sole stored project
+    const savedGraphPath = join(singleState, "semgate", "graph.json");
+    const mcpReqs = [
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "infra_changes", arguments: { stateDir: singleState } } },
+    ].map((x) => JSON.stringify(x)).join("\n") + "\n";
+    const mcpRes = spawnSync("node", [CLI, "mcp", "--spec", savedGraphPath], { input: mcpReqs, encoding: "utf8" });
+    assert.equal(mcpRes.status, 0, mcpRes.stderr);
+    const mcpPayload = JSON.parse(JSON.parse(mcpRes.stdout.trim()).result.content[0].text);
+    assert.equal(mcpPayload.exportKind, "infra-scan-diff");
+
+    // 3. Add a second stored project -> `changes --state <dir>` errors and lists both projects
+    assert.equal(runCli(["scan", repoB, "--name", "alpha-tool", "--save", "--state", singleState]).status, 0);
+    const multiRes = runCli(["changes", "--state", singleState]);
+    assert.notEqual(multiRes.status, 0, "Multi-project state dir without --project must exit non-zero");
+    assert.match(multiRes.stderr, /alpha-tool/);
+    assert.match(multiRes.stderr, /semgate/);
+    assert.match(multiRes.stderr, /--project/);
+
+    // Explicit --project / --project-id still selects cleanly in multi-project state dir
+    const explicitRes = runCli(["changes", "--state", singleState, "--project-id", "semgate"]);
+    assert.equal(explicitRes.status, 0, explicitRes.stderr);
+  } finally {
+    rmSync(repoA, { recursive: true, force: true });
+    rmSync(repoB, { recursive: true, force: true });
+    rmSync(singleState, { recursive: true, force: true });
+    rmSync(emptyState, { recursive: true, force: true });
+  }
+});

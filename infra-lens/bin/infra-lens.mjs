@@ -615,7 +615,12 @@ try {
     case "changes": {
       const specPathArg = merged.spec || (rest[0] && existsSync(resolve(rest[0])) ? rest[0] : undefined);
       const specObj = specPathArg ? loadSpec(specPathArg) : null;
-      const projectId = merged.project || merged.projectId || specObj?.project?.id || (!specPathArg && rest[0] ? rest[0] : undefined);
+      const projectId =
+        merged.project ||
+        merged.projectId ||
+        merged["project-id"] ||
+        specObj?.project?.id ||
+        (!specPathArg && rest[0] ? rest[0] : undefined);
       const delta = loadStoredChanges({
         spec: specObj,
         projectId,
