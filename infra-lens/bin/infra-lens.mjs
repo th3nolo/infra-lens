@@ -36,6 +36,7 @@ import {
 } from "../src/engine.mjs";
 import { buildResources, runMcpServer } from "../src/mcp-server.mjs";
 import { scanRepository } from "../src/scanner.mjs";
+import { describeCoverage } from "../src/scan-inputs.mjs";
 import { renderStudioHtml } from "../src/ui-template.mjs";
 
 const CLI_VERSION = "2.3.0";
@@ -575,6 +576,10 @@ try {
       let scanned = scanRepository(target, merged.projectName || merged.name, merged.orgName || merged.org, {
         kind: merged.kind,
       });
+      const { coverage } = scanned.project;
+      if (coverage.skipped.length) {
+        process.stderr.write(`infra-lens: skipped ${coverage.skipped.length} of ${coverage.total} files (see project.coverage in the spec)\n`);
+      }
       let savedInfo = null;
       if (parseBoolFlag(merged.save, false)) {
         savedInfo = saveScanGraph(scanned, target, {
@@ -596,7 +601,7 @@ try {
           : "";
         const saveNote = savedInfo ? `, saved: ${savedInfo.graphPath}` : "";
         process.stdout.write(
-          `Wrote scanned infra spec to ${outPath} (kind=${scanned.project.kind}, rules=[${rulesApplied}], ${scanned.findings.length} findings, ${scanned.environments.detected.nodes.length} nodes${deltaNote}${saveNote})\n`,
+          `Wrote scanned infra spec to ${outPath} (kind=${scanned.project.kind}, rules=[${rulesApplied}], ${scanned.findings.length} findings, ${scanned.environments.detected.nodes.length} nodes${deltaNote}${saveNote}). ${describeCoverage(coverage)}\n`,
         );
       } else if (savedInfo && !merged.json) {
         const rulesApplied = (scanned.project?.appliedRules?.applied || []).join(", ") || "none";
@@ -604,7 +609,7 @@ try {
           ? `, delta: ${savedInfo.changes.summary.totalChanges} change(s) vs previous`
           : ", initial baseline saved";
         process.stdout.write(
-          `Saved scanned graph to ${savedInfo.graphPath} (kind=${scanned.project.kind}, rules=[${rulesApplied}], ${scanned.findings.length} findings, ${scanned.environments.detected.nodes.length} nodes${deltaNote})\n`,
+          `Saved scanned graph to ${savedInfo.graphPath} (kind=${scanned.project.kind}, rules=[${rulesApplied}], ${scanned.findings.length} findings, ${scanned.environments.detected.nodes.length} nodes${deltaNote}). ${describeCoverage(coverage)}\n`,
         );
       } else {
         process.stdout.write(JSON.stringify(scanned, null, 2) + "\n");
