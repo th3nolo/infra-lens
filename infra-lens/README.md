@@ -18,7 +18,7 @@ npx github:th3nolo/infra-lens layout --spec infra-spec.json --force --out infra-
 npx github:th3nolo/infra-lens build-ui --spec infra-spec.json --out infra-studio.html
 
 # Or from a local clone inside infra-lens/:
-# 1. Auto-scan any repository (Node/TS, Python, Go, .NET, Java, Rust, Terraform, CDK, SAM, Bicep, Pulumi, Helm/K8s, Docker, CI)
+# 1. Scan a repository and save its coverage and evidence
 node bin/infra-lens.mjs scan /path/to/repo --name "MyProject" --org "MyOrg" --out specs/my-project.json
 
 # 2. Auto-layout coordinate-less specs with zero edge crossings
@@ -31,6 +31,18 @@ node ../.agents/skills/infra-lens-onboarding/scripts/validate-spec.mjs specs/my-
 node bin/infra-lens.mjs build-ui --spec specs/my-project.json --out dist/my-project-studio.html
 node bin/infra-lens.mjs export-md --spec specs/my-project.json --out dist/my-project-infra.md
 ```
+
+## Reading a scan
+
+`project.coverage.total` counts the paths found under the scan root. Each appears once in `analyzed` or in `skipped` with a reason. The scanner has no depth, source-count or YAML-count limit. `capsApplied` is empty. It lists files inside ignored directories such as `vendor`, `build` and `node_modules` without reading their contents. It skips links, binary files, special files and unsupported formats. If a directory cannot be listed, its entry records the failure and the total covers only known paths. Review path names before sharing a spec.
+
+`project.languageStats` counts product sources by language. The stack shows languages with at least 1% of those files. Tooling, documentation, tests and CI metadata stay out of those counts. A root manifest can classify the repository. A nested manifest must cover at least 10% of the product sources. Smaller packages can still appear in the diagram. If there is no qualifying signal or leading language, the kind is `unknown`.
+
+For native builds, each source directory is a module. A build-only directory needs a declaration or reference. Edges record the rule, target and `file:line`. A loop means an object belongs to the same directory as its build rule. Check `evidence.unresolvedBuildReferences` for literal targets the scanner could not link. It does not evaluate conditions, expand arbitrary variables or execute recipes. Native call findings are local review prompts. The scanner cannot prove reachability, allocation safety or buffer sizes across functions.
+
+`evidence.files` lists the paths behind deployment, infrastructure, datastore, server and CI signals. Service internals require a server signal in source code and show only detected source groups. A directory name suggests a role and cannot establish a runtime call sequence. Missing capacity and cost models return `NOT_ASSESSED` for scans. The example spec still provides explicit models.
+
+Run `node scripts/verify-coverage.mjs` from the repository root to check the native fixture and the 600-source, 61-YAML fixture. Run `node --test infra-lens/test/scan-coverage.test.mjs` for parser, graph, validation and export regressions.
 
 ## UNIX CLI Queries (Grep / jq / Select-String Ready)
 

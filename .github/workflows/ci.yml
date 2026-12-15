@@ -45,6 +45,9 @@ jobs:
       - name: Verify scan coverage (no silent file or node drops)
         run: node scripts/verify-coverage.mjs
 
+      - name: Test native builds, evidence and report consumers
+        run: node --test infra-lens/test/scan-coverage.test.mjs
+
       - name: Validate example spec strictly
         run: node .agents/skills/infra-lens-onboarding/scripts/validate-spec.mjs infra-lens/examples/acme-saas.json --strict
 
