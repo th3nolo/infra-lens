@@ -1962,7 +1962,9 @@ export function renderStudioHtml(spec) {
       const fSummary = queryFindings(SPEC).summary;
       const activeViewObj = getView(SPEC, state.activeViewId || state.env) || {};
       const costPreview = estimateCost(SPEC, state.cost);
-      const costDisplay = SPEC.project?.costSummary || ("~$" + costPreview.totalMonthlyUsd + "/mo");
+      const costDisplay = SPEC.project?.costSummary || (costPreview.status === "NOT_ASSESSED"
+        ? (LOCALE === "es" ? "Sin evaluar" : "Not assessed")
+        : "~$" + costPreview.totalMonthlyUsd + "/mo");
       const cmpAObj = state.compareViewA || state.compareViewB
         ? (state.compareViewA ? getView(SPEC, state.compareViewA) : { nodes: [] })
         : (SPEC.environments[state.compareA] || {});
@@ -2190,6 +2192,9 @@ export function renderStudioHtml(spec) {
     function renderTopologyTab() {
       const currentViewKey = state.activeViewId || state.env;
       const activeView = getView(SPEC, currentViewKey) || SPEC.environments[state.env] || {};
+      if (SPEC.project?.coverage && !activeView.nodes?.length) {
+        return '<div class="card">' + (LOCALE === "es" ? "No se detectaron componentes." : "No components detected.") + '</div>';
+      }
       const isDrilledIn = Boolean(state.activeViewId && SPEC.views && SPEC.views[state.activeViewId]);
       const internalsInfo = isDrilledIn ? getNodeInternals(SPEC, state.env, null, state.activeViewId) : null;
       const baseFlowKeys = Object.keys(SPEC.flowLabels || SPEC.flowDescriptions || { all: "All" });
@@ -2990,6 +2995,13 @@ export function renderStudioHtml(spec) {
       '</div>';
     }
 
+    function renderUnassessed() {
+      const message = LOCALE === "es"
+        ? "Sin evaluar. El escaneo no aporta evidencia suficiente para esta sección."
+        : "Not assessed. This scan does not provide enough evidence for this section.";
+      return '<div class="card muted">' + message + '</div>';
+    }
+
     function renderCapacityTab() {
       const sc = SPEC.scaling || {};
       const matrixHtml = '<div class="card col"><div class="bold">' + T.statelessTitle + '</div>' +
@@ -3018,7 +3030,12 @@ export function renderStudioHtml(spec) {
         '</div>' +
       '</div>';
 
-      return '<div class="grid-2">' + renderCapacitySimulatorCard() + renderCostEstimatorCard() + '</div>' + matrixHtml + stagesHtml;
+      const scan = SPEC.project?.coverage;
+      const capacity = !scan || SPEC.capacityModel || SPEC.pgSimulatorDefaults ? renderCapacitySimulatorCard() : "";
+      const costs = !scan || SPEC.costModel ? renderCostEstimatorCard() : "";
+      const scaling = !scan || SPEC.scaling ? matrixHtml + stagesHtml : "";
+      if (!capacity && !costs && !scaling) return renderUnassessed();
+      return '<div class="grid-2">' + capacity + costs + '</div>' + scaling;
     }
 
     function renderMultiCloudTab() {
@@ -3058,7 +3075,8 @@ export function renderStudioHtml(spec) {
             '</div>' +
           '</div>';
 
-      return mcCard + shCard;
+      if (!SPEC.project?.coverage) return mcCard + shCard;
+      return ((SPEC.multicloud ? mcCard : "") + (SPEC.selfHosted ? shCard : "")) || renderUnassessed();
     }
 
     function renderIamTab() {
@@ -3077,7 +3095,7 @@ export function renderStudioHtml(spec) {
         return true;
       });
 
-      return '<div class="grid-2">' +
+      const iamCards = SPEC.project?.coverage && !SPEC.iamAndNetwork ? renderUnassessed() : '<div class="grid-2">' +
         '<div class="card col">' +
           '<div class="row-between"><span class="bold">' + T.ilbTitle + '</span><span class="badge ' + (ilb.neededNow ? "badge-warn" : "badge-ok") + '">' + (ilb.neededNow ? T.ilbNeeded : T.ilbNotNeeded) + '</span></div>' +
           '<div class="sm">' + esc(ilb.summary || "") + '</div>' +
@@ -3089,8 +3107,8 @@ export function renderStudioHtml(spec) {
         CORE_I18N[LOCALE].iamCols.map((c) => '<th>' + esc(c) + '</th>').join("") +
       '</tr></thead><tbody>' +
         (iam.serviceAccounts || []).map((sa) => '<tr><td class="mono semibold">' + esc(sa.name) + '</td><td>' + esc(sa.workload) + '</td><td class="xs">' + esc((sa.roles || []).join("; ")) + '</td><td class="xs">' + esc((sa.secrets || []).join(", ")) + '</td><td class="xs muted">' + esc(sa.mustNotHave) + '</td></tr>').join("") +
-      '</tbody></table></div></div>' +
-      '<div class="card col">' +
+      '</tbody></table></div></div>';
+      return iamCards + '<div class="card col">' +
         '<div class="row-between">' +
           '<span class="bold">' + T.findingsTitle + ' (' + filteredFindings.length + ')</span>' +
           '<div class="row" style="gap:6px;">' +
@@ -3129,6 +3147,7 @@ export function renderStudioHtml(spec) {
     }
 
     function renderComplianceTab() {
+      if (SPEC.project?.coverage && !SPEC.compliance) return renderUnassessed();
       const c = SPEC.compliance || {};
       if (c.notApplicable) {
         return '<div class="card col"><div class="row-between"><span class="bold">' + T.gdprTitle + '</span><span class="badge badge-low">' + T.notApplicableLabel + '</span></div><div class="sm muted">' + esc(c.notApplicable) + '</div></div>';
