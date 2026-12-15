@@ -394,7 +394,19 @@ function collectEvidence(root, name) {
   const nativeFindings = [];
   const builds = [];
   const manifests = [];
+  const utilities = new Map();
   const workspaces = [];
+  const nativeInputs = new Set();
+  function explicitlyIncluded(path, native, untracked) {
+    if (native && nativeInputs.has(path)) return true;
+    if (/\.(c|cc|cpp|cxx|s|asm|m)$/i.test(path) && nativeInputs.has(path.replace(/\.[^.]+$/, ".o"))) return true;
+    if (untracked) return false;
+    for (let dir = dirname(path); dir !== "."; dir = dirname(dir)) {
+      if (native && nativeInputs.has(dir + "/")) return true;
+      if (workspaces.some(pattern => globMatchesDir(pattern, dir))) return true;
+    }
+    return false;
+  }
   const signals = {};
   const signalFiles = { kms: [], otel: [], rateLimit: [] };
   const languageStats = {};
@@ -404,7 +416,7 @@ function collectEvidence(root, name) {
   let searched = 0;
   let checkedNativeSources = false;
 
-  const coverage = scanInputs(root, ({ path, language, types, product, tooling, text }) => {
+  const coverage = scanInputs(root, ({ path, language, types, product, tooling, utility, text }) => {
     const record = (key) => (byType[key] ??= []).push(path);
     const hit = (key, pattern) => signals[key] ??= firstMatch(path, text, pattern);
     if (NATIVE_LANGUAGES.has(language) && language !== "Assembly") {
@@ -415,6 +427,14 @@ function collectEvidence(root, name) {
       record("ci");
       hit("ciJobs", /^[ \t]*(jobs|stages|steps)\s*:/im);
       hit("ciBuild", /docker\s+build|build-push-action|kaniko|buildah/i);
+    }
+    // An auxiliary package is inventory only. Its clients and deployment
+    // files cannot describe the application that ships beside it.
+    if (utility && types.has("manifest")) {
+      const m = parseManifest(path, text, name);
+      if (m && !utilities.has(m.dir)) {
+        utilities.set(m.dir, { name: m.name || basename(m.dir), location: m.dir, manifest: path, tooling: true });
+      }
     }
     // Check every supported input. A hit in a fixture cannot prove that a
     // production service uses the same control.
@@ -437,21 +457,30 @@ function collectEvidence(root, name) {
         if (dir === ".") break;
       }
       if (NATIVE_LANGUAGES.has(language)) nativeSources.push(path);
-      if (!UTILITY_DIR.test(path)) {
-        const server = findServer(path, text);
-        if (server) servers.push(server);
-        if (language === "Rust") hit("tcp", /\bTcpListener::bind\s*\(/);
-        hit("mcp", mcpPattern);
-        hit("nonLoopback", nonLoopbackBindPattern);
-        hit("loopback", loopbackBindPattern);
-        hit("stdio", /jsonrpc|stdio|tools\/list/i);
-      }
+      const server = findServer(path, text);
+      if (server) servers.push(server);
+      if (language === "Rust") hit("tcp", /\bTcpListener::bind\s*\(/);
+      hit("mcp", mcpPattern);
+      hit("nonLoopback", nonLoopbackBindPattern);
+      hit("loopback", loopbackBindPattern);
+      hit("stdio", /jsonrpc|stdio|tools\/list/i);
     }
     if (types.has("manifest")) {
       const manifest = parseManifest(path, text, name);
       if (manifest) manifests.push({ ...manifest, mcp: firstMatch(path, text, mcpPattern) });
+      if (manifest?.isRoot) workspaces.push(...(manifest.workspaces || []));
     }
-    if (types.has("build")) builds.push(parseBuildFile(path, text));
+    if (types.has("build")) {
+      const build = parseBuildFile(path, text);
+      builds.push(build);
+      for (const { rooted, kind, target } of build.refs) {
+        const base = rooted || kind === "source" ? "." : build.dir;
+        const input = posix.join(base, target);
+        if (/(^|\/)(utils?|build|target|vendor)(\/|$)/i.test(input)) {
+          nativeInputs.add(kind.startsWith("subdir-") && !input.endsWith("/") ? input + "/" : input);
+        }
+      }
+    }
     if (types.has("workspace")) workspaces.push(...parsePnpmWorkspaces(text));
     if (types.has("docker")) {
       hit("dockerFrom", /^[ \t]*FROM\s+/im);
@@ -479,10 +508,10 @@ function collectEvidence(root, name) {
         if (pattern.test(text)) (dataFiles[key] ??= []).push(path);
       }
     }
-  });
+  }, explicitlyIncluded);
   return {
     coverage, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles,
-    languageStats, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers,
+    languageStats, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities,
   };
 }
 
@@ -557,18 +586,15 @@ function serviceInternals(app, owner, paths, server, ingress) {
   return { view, flow, missing };
 }
 
-const UTILITY_DIR = /^utils?(\/|$)/i;
 const NATIVE_LANGUAGES = new Set(["C", "C++", "Objective-C", "Assembly"]);
-const byOwnership = (a, b) => Number(UTILITY_DIR.test(a.dir)) - Number(UTILITY_DIR.test(b.dir))
-  || (b.owned || 0) - (a.owned || 0) || a.dir.localeCompare(b.dir);
+const byOwnership = (a, b) => (b.owned || 0) - (a.owned || 0) || a.dir.localeCompare(b.dir);
 
 // A native build directory owns its object files. It must not claim the
 // application routes or middleware that happen to sit under the same path.
 function discoverPackages({ manifests, workspaces, byType, sourceFiles }, name) {
   const packages = new Map();
-  const workspaceGlobs = [...manifests.filter((m) => m.isRoot).flatMap((m) => m.workspaces || []), ...workspaces];
   const named = manifests.filter((m) => m.name);
-  const hasWorkspaces = named.some((m) => !m.isRoot && workspaceGlobs.some((g) => globMatchesDir(g, m.dir)));
+  const hasWorkspaces = named.some((m) => !m.isRoot && workspaces.some((g) => globMatchesDir(g, m.dir)));
   for (const m of named) {
     if (hasWorkspaces && m.isRoot && m.isPrivate && !m.bin.length) continue;
     const previous = packages.get(m.dir);
@@ -598,7 +624,7 @@ function discoverPackages({ manifests, workspaces, byType, sourceFiles }, name) 
     if (!owner) {
       // In a manifestless app the entry point, routes and data sources may
       // be siblings. Only split common monorepo boundaries here.
-      const group = path.match(/^((?:services|apps|packages|cmd|microservices)\/[^/]+|utils?)\//i)?.[1] || ".";
+      const group = path.match(/^((?:services|apps|packages|cmd|microservices)\/[^/]+)\//i)?.[1] || ".";
       if (!inferred.has(group)) {
         inferred.set(group, { dir: group, name: group === "." ? name : basename(group), files: [], inferred: true });
       }
@@ -635,7 +661,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   const org = orgName || "Organization";
   const {
     coverage, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles,
-    languageStats, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers,
+    languageStats, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities,
   } = collectEvidence(root, name);
   const coverageText = describeCoverage(coverage);
   const {
@@ -649,7 +675,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   const dominantFile = dominant && sourceFiles.find((file) => sourceLanguage(file) === dominant);
   const rootManifests = manifests.filter((m) => m.isRoot);
   // Small packages remain visible in the graph but cannot classify the whole tree.
-  const eligible = manifests.filter((m) => m.isRoot || (!UTILITY_DIR.test(m.dir) && sourceFiles.length && count(m.dir) >= sourceFiles.length * 0.1))
+  const eligible = manifests.filter((m) => m.isRoot || (sourceFiles.length && count(m.dir) >= sourceFiles.length * 0.1))
     .sort((a, b) => Number(b.isRoot) - Number(a.isRoot) || count(b.dir) - count(a.dir));
   const { packages, ownerBySource } = discoverPackages({ manifests, workspaces, byType, sourceFiles }, name);
   const native = nativeModules(nativeSources, builds, name);
@@ -960,7 +986,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   // Keep the literal target and citation even for a local object file whose
   // source and build rule live in the same module.
   const routed = new Map();
-  for (const { fromDir, toDir, kind, target, file, source } of native.edges) {
+  for (const { fromDir, toDir, kind, target, file, source, variable, object, definitions } of native.edges) {
     const from = nodesByDir.get(fromDir);
     const to = nodesByDir.get(toDir);
     const lane = routed.get(fromDir) || 0;
@@ -970,8 +996,8 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     const bend = x + 214 + (lane % 8) * 8;
     const end = to.y + (from === to ? 84 : 46);
     edges.push({
-      from: from.id, to: to.id, label: trunc(`${kind} ${target}`, 26), flows: ["build"],
-      kind, target, file, source,
+      from: from.id, to: to.id, label: trunc(`${variable || kind} ${target}`, 26), flows: ["build"],
+      kind, target, file, source, variable, object, definitions,
       pts: [[x, Math.min(y, from.y + 80)], [x + 8, Math.min(y, from.y + 80)], [x + 8, y], [bend, y], [bend, end], [x, end]],
       lx: x + 110, ly: y,
     });
@@ -1153,7 +1179,10 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
       primaryAdr: "Infra ADR",
       tagline: `Auto-scanned ${repoKind} architecture for ${name}`,
       subtitle: `${coverageText} · kind: ${repoKind} · ${stackHint}`,
-      repos: svcList.map((s) => ({ name: s.name, head: "local", stack: stackHint, manifest: s.manifest, location: s.dir })),
+      repos: [
+        ...svcList.map((s) => ({ name: s.name, head: "local", stack: stackHint, manifest: s.manifest, location: s.dir })),
+        ...utilities.values(),
+      ],
     },
     evidence,
     defaultEnv: "detected",

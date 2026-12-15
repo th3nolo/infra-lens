@@ -183,7 +183,7 @@ npx github:th3nolo/infra-lens blast-radius --spec infra-spec.json --node db
 
 The scan reports how many files it analyzed and why it skipped the rest. Inspect `project.coverage` in the JSON spec or read the `coverage.json` resource over MCP. When writing JSON to stdout, the CLI sends the skip notice to stderr so the JSON stays parseable.
 
-The scanner reads C, C++, Objective-C and assembly alongside the other supported languages. It follows literal Makefile, Kbuild and Kconfig references without executing the build. Each build edge cites the file and line that declared it. [Coverage and classification details](infra-lens/README.md#reading-a-scan) explain which files can influence the result.
+The scanner reads C, C++, Objective-C and assembly alongside the other supported languages. It follows literal Makefile, Kbuild and Kconfig references without executing the build. Each build edge cites the line where the target appears, including targets in multiline assignments. For large native graphs, use the directory cards or search for a module path in Studio. Open a module to browse its incoming, outgoing and internal references. [Coverage and classification details](infra-lens/README.md#reading-a-scan) explain which files can influence the result.
 
 An automatic scan leaves costs, capacity, access policies and compliance unassessed. Supply those sections in an authored spec to use the corresponding reports and simulations. The [Acme example](infra-lens/examples/acme-saas.json) includes them.
 

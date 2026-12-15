@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import { diffSpecs, estimateCost, exportMarkdown, simulateCapacity } from "../src/core.mjs";
 import { buildResources } from "../src/mcp-server.mjs";
 import { scanRepository } from "../src/scanner.mjs";
+import { createBuildOverview } from "../src/build-overview.mjs";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
 const cli = "infra-lens/bin/infra-lens.mjs";
@@ -169,10 +170,304 @@ test("tooling is covered but cannot supply a product, a server, or a deploy mani
   assert.equal(spec.project.stack, "C");
   assert.equal(spec.project.kind, "library");
   assert.match(spec.project.kindSignal, /src\/part\d+\.c/);
-  assert.equal(spec.project.languageStats.Python, 1);
+  assert.equal(spec.project.languageStats.Python, undefined);
+  assert.ok(spec.project.coverage.analyzed.includes("utils/validator/helper.py"));
   assert.ok(spec.project.repos.some((r) => r.location === "utils/validator"));
   assert.equal(spec.project.repos[0].location, "src");
   assert.equal(spec.evidence.httpServer, false);
+});
+
+test("tracked files override ambiguous directory names, without reading untracked build outputs", (t) => {
+  const tree = {
+    "build/src/generated.c": "", "target/out.h": "", "vendor/extra.h": "",
+    "build/src/checked.c": "", "target/checked.h": "", "vendor/checked.h": "",
+    "node_modules/helper/src/bundled.js": "",
+  };
+  const root = fixture(t, tree);
+  const git = (...args) => {
+    const result = spawnSync("git", ["-C", root, ...args], { encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+  };
+  git("init", "--quiet");
+  git("add", "-f", "--", "build/src/checked.c", "target/checked.h", "vendor/checked.h", "node_modules/helper/src/bundled.js");
+  const { project } = scanRepository(root);
+  assert.deepEqual(project.coverage.analyzed, ["build/src/checked.c", "target/checked.h", "vendor/checked.h"]);
+  assert.equal(project.languageStats.C, 3);
+  assert.ok(project.coverage.skipped.filter(x => x.path in tree).every(x => x.reason === "ignored"));
+
+  writeFileSync(join(root, "target/Kbuild"), "obj-y += added.o\n");
+  git("add", "-f", "--", "target/Kbuild");
+  writeFileSync(join(root, "target/added.c"), "");
+  writeFileSync(join(root, "target/added.h"), "");
+  const next = scanRepository(root);
+  assert.equal(next.environments.detected.edges[0].source, "target/added.c");
+  assert.ok(next.project.coverage.skipped.some(x => x.path === "target/added.h" && x.reason === "ignored"));
+});
+
+test("source archives recover Kbuild subtrees, including headers and tooling, without promoting outputs", (t) => {
+  const archive = {
+    "Kbuild": "obj-y += drivers/\n",
+    "drivers/Makefile": "obj-$(CONFIG_PLUGIN) += target/\n",
+    "drivers/Kconfig": 'source "drivers/target/Kconfig"\n',
+    "drivers/target/Kconfig": "config PLUGIN\n",
+    "drivers/target/Makefile": "obj-y += core.o\n",
+    "drivers/target/core.c": "", "drivers/nvme/target/host.c": "",
+    "include/target/device.h": "", "arch/abi/vendor/header.h": "", "tools/build/tool.c": "",
+    "build/generated.c": "", "target/release/cache.o": "", "node_modules/build/shim.c": "",
+  };
+  const spec = scanRepository(fixture(t, archive));
+  const cov = spec.project.coverage;
+  const ignored = ["build/generated.c", "node_modules/build/shim.c", "target/release/cache.o"];
+  assert.deepEqual(cov.skipped.map(x => x.path), ignored);
+  assert.deepEqual(cov.analyzed, Object.keys(archive).filter(p => !ignored.includes(p)).sort());
+  assert.equal(spec.project.languageStats.C, 4);
+  assert.deepEqual(spec.evidence.unresolvedBuildReferences, []);
+  const { nodes, edges } = spec.environments.detected;
+  const module = nodes.find(n => n.location === "drivers/target");
+  assert.ok(module);
+  assert.deepEqual(edges.filter(e => e.to === module.id).map(e => e.file).sort(),
+    ["drivers/Kconfig:1", "drivers/Makefile:1", "drivers/target/Makefile:1"]);
+});
+
+test("literal inputs override ambiguous root names without admitting unrelated build trees", (t) => {
+  const project = {
+    Kbuild: "obj-y += target/ build/ vendor/ utils/\n",
+    "target/main.c": "", "build/main.c": "", "vendor/main.c": "",
+    "utils/Kbuild": "obj-y += x.o\n", "utils/x.c": "",
+    "utils/check/requirements.txt": "redis\n",
+  };
+  const spec = scanRepository(fixture(t, project));
+  assert.deepEqual(spec.project.languageStats, { C: 4 });
+  assert.equal(spec.evidence.datastore, false);
+  assert.equal(spec.environments.detected.edges.length, 5);
+  assert.deepEqual(spec.evidence.unresolvedBuildReferences, []);
+  const generated = {
+    "build/Makefile": "# CMAKE generated file: DO NOT EDIT!\n",
+    "build/CMakeFiles/3.0/CompilerIdC/CMakeCCompilerId.c": "",
+    "pkg/target/debug/build/sys/out/generated.h": "", "module/build/generated.c": "",
+    "vendor/unrelated.c": "",
+  };
+  const ordinary = scanRepository(fixture(t, {
+    Makefile: "app:\n\t$(CC) -o app vendor/lib.c\n", "vendor/lib.c": "", ...generated,
+  }));
+  assert.deepEqual(ordinary.project.coverage.analyzed, ["Makefile", "vendor/lib.c"]);
+  assert.deepEqual(ordinary.project.coverage.skipped.map(s => s.path), Object.keys(generated).sort());
+  assert.equal(ordinary.environments.detected.edges[0].source, "vendor/lib.c");
+});
+
+test("workspace declarations preserve named utility packages without promoting nested helper manifests", (t) => {
+  const spec = scanRepository(fixture(t, {
+    "package.json": JSON.stringify({ name: "root", private: true, workspaces: ["utils/*"] }),
+    "utils/client/package.json": JSON.stringify({ name: "client" }),
+    "utils/client/src/main.ts": "export const x = 1;",
+    "apps/cache/util/check/compose.yaml": "services:\n  redis:\n    image: redis\n",
+  }));
+  assert.equal(spec.project.languageStats["Node/TS"], 1);
+  assert.ok(spec.project.repos.some(r => r.location === "utils/client" && !r.tooling));
+  assert.equal(spec.evidence.datastore, false);
+  assert.equal(spec.evidence.deployManifest, false);
+});
+
+test("utility packages retain inventory but cannot invent deployment, service or queue signals", (t) => {
+  const helpers = {
+    "utils/check/requirements.txt": "redis==4.5.1\nfastapi\n",
+    "utils/check/validator.py": "import fastapi\n",
+    "utils/format.rb": "", "utils/tool.c": "", "util/helper.js": "http.createServer();",
+    "utils/compose.yaml": "services:\n  redis:\n    image: redis\n",
+    "utils/worker.tf": "postgres", "utils/nginx.conf": "server {}",
+    "utils/Kbuild": "obj-y += tool.o\n",
+    "utils/.github/workflows/check.yml": "jobs: {}",
+  };
+  const src = { "src/server.c": "", "src/server.h": "", "Makefile": "all: src/server.c\n" };
+  const spec = scanRepository(fixture(t, { ...src, ...helpers }), "cache");
+  assert.deepEqual(spec.project.languageStats, { C: 2 });
+  assert.equal(spec.project.stack, "C");
+  assert.match(spec.project.kindSignal, /src\/server\.[ch]/);
+  assert.deepEqual(spec.project.coverage.analyzed, Object.keys({ ...src, ...helpers }).sort());
+  assert.ok(spec.project.repos.some(r => r.location === "utils/check" && r.tooling));
+  assert.deepEqual(spec.environments.detected.nodes.map(n => n.location).sort(), [".", "src"]);
+  for (const key of ["httpServer", "ci", "iac", "deployManifest", "datastore"]) assert.equal(spec.evidence[key], false);
+  assert.doesNotMatch(exportMarkdown(spec), /Redis \/ Valkey|Async Queue/);
+  const real = scanRepository(fixture(t, { ...helpers, "src/utils/handler.py": "import fastapi", "requirements.txt": "redis\n" }));
+  assert.equal(real.evidence.httpServer, true);
+  assert.deepEqual(real.environments.detected.nodes.find(n => n.id === "queue-redis").files, ["requirements.txt"]);
+  const only = scanRepository(fixture(t, helpers));
+  assert.equal(only.project.kind, "unknown");
+  assert.deepEqual(only.environments.detected.nodes, []);
+});
+
+test("logical make lines keep assignment provenance, composite links and physical citations", (t) => {
+  const makefile = [
+    "obj-$(CONFIG_A) += group.o \\",
+    "\t entry.o",
+    "group-y := a.o \\",
+    "\tb.o",
+    "group-$(CONFIG_SUB) += sub/c.o",
+    "group-objs += extra.o",
+    "TRE_OBJ = lib/x.o \\",
+    "\tlib/y.o",
+    "CFLAGS += -include \\",
+    "\t$(srctree)/include/config.h",
+    "all: entry.o \\",
+    "\tsub/c.o",
+    "\t$(CC) entry.o \\",
+    "\t  a.o -o app",
+    "obj-y += missing.o",
+  ].join("\r\n");
+  const sources = ["entry", "a", "b", "extra", "sub/c", "lib/x", "lib/y"];
+  const files = Object.fromEntries(sources.map(n => [n + ".c", ""]));
+  const spec = scanRepository(fixture(t, { ...files, Makefile: makefile, "include/config.h": "" }));
+  const { edges } = spec.environments.detected;
+  const at = (n) => edges.find(e => e.file === "Makefile:" + n);
+  assert.deepEqual(spec.evidence.unresolvedBuildReferences.map(e => e.target), ["missing.o"]);
+  assert.equal(at(1).target, "group.o");
+  assert.deepEqual(at(1).definitions, ["Makefile:3", "Makefile:5", "Makefile:6"]);
+  assert.equal(at(2).kind, "obj-$(CONFIG_A)");
+  for (const n of [3, 4, 5, 6]) {
+    assert.equal(at(n).kind, "component");
+    assert.equal(at(n).object, "group.o");
+  }
+  assert.equal(at(4).source, "b.c");
+  assert.equal(at(5).source, "sub/c.c");
+  assert.equal(at(5).variable, "group-$(CONFIG_SUB)");
+  for (const n of [7, 8]) {
+    assert.equal(at(n).kind, "assignment");
+    assert.equal(at(n).variable, "TRE_OBJ");
+  }
+  assert.equal(at(10), undefined);
+  assert.equal(at(12).kind, "prerequisite");
+  assert.deepEqual(edges.filter(e => e.kind === "recipe").map(e => e.file), ["Makefile:13", "Makefile:14"]);
+  assert.equal(edges.length, 12);
+  const dir = fixture(t, { "build.json": JSON.stringify(spec) });
+  run([validator, join(dir, "build.json"), "--strict"]);
+});
+
+test("conditional recipes retain their context and opaque Make expansions stay opaque", (t) => {
+  const make = [
+    "CFLAGS += -Wall \\   ",
+    "obj-y += net/core.o xflags.o",
+    "net/core-y := net/a.o $(if $(CONFIG_B), \\",
+    "\tb.o c.o) net/d.o",
+    "xflags-y := flag.o",
+    "app: CFLAGS += -include \\",
+    "\tsrc/config.h",
+    "app: flag.o",
+    "ifeq ($(BUILD),enabled)",
+    "\tCC=gcc $(MAKE) net/a.o",
+    "\t$(CC) net/d.o",
+    "else",
+    "\t$(CC) b.c",
+    "endif",
+  ].join("\n");
+  const spec = scanRepository(fixture(t, {
+    Makefile: make, "net/a.c": "", "net/d.c": "", "flag.c": "", "src/config.h": "", "b.c": "", "c.c": "",
+    Kconfig: 'source \\\n  "net/Kconfig"\n', "net/Kconfig": "config ENABLED\n",
+  }));
+  const { edges } = spec.environments.detected;
+  assert.deepEqual(edges.filter(e => e.kind === "component").map(e => e.target), ["net/a.o", "net/d.o", "flag.o"]);
+  assert.deepEqual(edges.filter(e => e.kind === "recipe").map(e => e.file), ["Makefile:10", "Makefile:11", "Makefile:13"]);
+  assert.deepEqual(edges.filter(e => e.kind === "prerequisite").map(e => e.target), ["flag.o"]);
+  assert.deepEqual(edges.find(e => e.target === "net/core.o").definitions, ["Makefile:3"]);
+  assert.equal(edges.find(e => e.kind === "source").file, "Kconfig:2");
+  assert.deepEqual(spec.evidence.unresolvedBuildReferences, []);
+});
+
+test("paged subsystem view preserves the full graph and exposes every module and reference", (t) => {
+  const files = { Kbuild: "obj-y += drivers/ lib/\n", "lib/k.c": "",
+    "drivers/Kbuild": "obj-y += net/ \\\n\ttarget/\n", "drivers/target/queue.c": "",
+    "drivers/net/Kbuild": "obj-y += rx.o tx.o\n", "drivers/net/rx.c": "", "drivers/net/tx.c": "",
+    ".github/workflows/ci.yml": "jobs: {}\n",
+  };
+  for (let i = 0; i < 22; i++) {
+    files["toolshed/sub" + i + "/x.c"] = "";
+    files["pkg" + i + "/task.c"] = "";
+    files.Kbuild += "obj-y += pkg" + i + "/\n";
+  }
+  const spec = scanRepository(fixture(t, files), "fixture");
+  const env = spec.environments.detected;
+  const before = JSON.stringify(env);
+  const index = createBuildOverview(env, spec.project.name);
+  const top = index.page();
+  assert.equal(top.focus.node.location, ".");
+  assert.equal(index.byNode.get(spec.defaultNode).path, "drivers/net");
+  assert.equal(top.focus.count, env.nodes.length);
+  assert.equal(top.diagram.nodes.length, 9);
+  assert.ok(top.children.pages > 1);
+  assert.equal(top.sections.outgoing.length, 24);
+  assert.equal(top.sections.incoming.length, 0);
+  assert.equal(top.references.pages, 3);
+  assert.equal(index.page({ referencePage: 2 }).references.items.length, 8);
+  const visited = new Set(), refs = new Set(), pending = [index.root];
+  while (pending.length) {
+    const folder = pending.pop();
+    const page = index.page({ focus: folder.key });
+    if (folder.node) {
+      visited.add(folder.node.id);
+      for (const { edge } of [...page.sections.local, ...page.sections.outgoing]) refs.add(edge);
+    }
+    if (!folder.children.length) continue;
+    for (let n = 0; n < page.children.pages; n++) {
+      const next = index.page({ focus: folder.key, page: n });
+      assert.ok(next.diagram.nodes.length <= 9);
+      assert.ok(Number(next.diagram.viewBox.split(" ")[3]) <= 440);
+      assert.ok(next.diagram.edges.every(e => e.from !== e.to));
+      pending.push(...next.children.items);
+    }
+  }
+  assert.equal(visited.size, env.nodes.length);
+  assert.ok(env.edges.every(e => refs.has(e)));
+  const exact = index.page({ query: "DRIVERS/NET" });
+  assert.equal(exact.children.total, 1);
+  const leaf = index.page({ focus: exact.children.items[0].key, section: "local" });
+  assert.deepEqual(leaf.trail.map(p => p.path), [".", "drivers", "drivers/net"]);
+  assert.deepEqual(leaf.references.items.map(x => x.edge.target), ["rx.o", "tx.o"]);
+  assert.equal(leaf.sections.incoming.length, 2); // parent Kbuild and CI
+  assert.equal(leaf.diagram.edges[0].count, 1);
+  const plain = index.page({ query: "toolshed" }).children.items.find(x => x.path === "toolshed");
+  assert.equal(plain.node, undefined);
+  assert.equal(index.page({ focus: plain.key }).children.total, 22);
+  assert.equal(JSON.stringify(env), before);
+  assert.equal(createBuildOverview({ nodes: [], edges: [] }, "empty"), null);
+});
+
+test("a directory without a root module stays navigable without inventing deployment edges", (t) => {
+  const files = { "src/Makefile": "" };
+  for (let i = 0; i < 41; i++) {
+    files["src/Makefile"] += "obj-y += f" + i + ".o\n";
+    files["src/f" + i + ".c"] = "";
+  }
+  const spec = scanRepository(fixture(t, files));
+  const env = spec.environments.detected;
+  const index = createBuildOverview(env, "standalone", "es");
+  assert.equal(index.root.node, undefined);
+  assert.equal(index.page().diagram.nodes.length, 2);
+  assert.deepEqual(index.page().diagram.edges, []);
+  const child = index.page({ focus: env.nodes[0].id, referencePage: 5 });
+  assert.equal(child.references.items.length, 1);
+  assert.equal(child.references.items[0].edge.file, "src/Makefile:41");
+  assert.equal(child.references.items[0].edge.source, "src/f40.c");
+  assert.equal(child.sections.local.length, 41);
+  assert.equal(child.children.total, 0);
+});
+
+test("impact uses actual endpoints, while the overview groups paths and lists Kconfig citations", (t) => {
+  const files = {
+    Kbuild: "obj-y += drivers/net/\n", "drivers/main.c": "", "drivers/net/a.c": "",
+    "drivers/Kconfig": "config CORE\nconfig TRACE\nconfig MODE\n",
+    "drivers/net/Kbuild": Array(10).fill("obj-y += a.o").join("\n"),
+  };
+  const env = scanRepository(fixture(t, files)).environments.detected;
+  const parent = env.nodes.find(n => n.location === "drivers");
+  const net = env.nodes.find(n => n.location === "drivers/net");
+  const index = createBuildOverview(env, "demo");
+  assert.equal(index.page().diagram.edges[0].to, parent.id);
+  const blast = index.page({ connected: true });
+  assert.equal(blast.diagram.edges[0].to, net.id);
+  assert.equal(blast.children.items[0].node.id, net.id);
+  const entries = index.page({ focus: parent.id, section: "declarations" });
+  assert.deepEqual(entries.references.items.map(d => d.file),
+    ["drivers/Kconfig:1", "drivers/Kconfig:2", "drivers/Kconfig:3"]);
+  assert.equal(index.page({ focus: net.id, section: "local" }).references.pages, 2);
 });
 
 test("ties stay unknown, the largest package leads and every workspace survives", (t) => {
@@ -363,6 +658,8 @@ test("strict validation rejects broken coverage, citations and partially supplie
     [(s) => { s.findings[0].file = "README.md:99"; }, /citation must match/],
     [(s) => { s.findings[0].evidence.file = "unread.c"; }, /citation must match/],
     [(s) => { s.environments.detected.edges[0].file = "missing/Makefile:3"; }, /invalid build edge evidence/],
+    [(s) => { s.environments.detected.edges[0].definitions = ["Kbuild:1", "README.md:1"]; }, /invalid build edge evidence/],
+    [(s) => { s.environments.detected.edges[0].definitions = []; }, /invalid build edge evidence/],
     [(s) => { s.environments.detected.nodes.find((n) => n.declarations.length).declarations[0].file = "Makefile:0"; }, /invalid build declaration/],
     [(s) => { s.multicloud = {}; }, /multicloud.providers/],
   ]) {

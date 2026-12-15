@@ -232,7 +232,8 @@ function validateGraphView(scopeLabel, viewKey, viewObj, { isChildView = false }
   // Edges, label collisions, and Liang-Barsky segment-vs-node intersection checks
   const labelBoxes = [];
   for (const e of edges) {
-    if (isScan && e.flows?.includes("build") && (!hasLine(e.file) || (e.source && !analyzed.has(e.source)))) {
+    if (isScan && e.flows?.includes("build") && (!hasLine(e.file) || (e.source && !analyzed.has(e.source)) ||
+        (e.definitions && (!Array.isArray(e.definitions) || !e.definitions.length || !e.definitions.every(hasLine))))) {
       err(`${scopeLabel}: invalid build edge evidence for ${e.from}->${e.to}.`);
     }
     if (!nodeMap.has(e.from)) err(`${scopeLabel}: edge.from "${e.from}" not found in nodes.`);

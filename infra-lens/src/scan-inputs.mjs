@@ -1,14 +1,16 @@
-import { readFileSync, readdirSync, realpathSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { extname, join } from "node:path";
 
 const IGNORE_DIRS = new Set([
-  ".git", "node_modules", ".next", "dist", "build", ".venv", "venv",
-  "__pycache__", "coverage", ".turbo", "target", "vendor", ".terraform",
+  ".git", "node_modules", ".next", "dist", ".venv", "venv",
+  "__pycache__", "coverage", ".turbo", ".terraform",
   "bin", "obj", ".idea", ".vscode", ".gradle", ".infra-lens",
 ]);
 const TOOLING_DIRS = new Set([
   "tools", "scripts", "docs", "documentation", "infra-lens", ".agents", "examples", "fixtures", "test", "tests", "__tests__",
 ]);
+const UTILITY = /^(?:(?:services|apps|packages|cmd|microservices)\/[^/]+\/)?utils?\//i;
 const CI_META_DIRS = new Set([
   ".github", ".gitlab", ".circleci", ".buildkite", ".devcontainer", ".vscode", ".husky",
 ]);
@@ -54,13 +56,36 @@ const CONFIG_TYPES = {
 };
 const configTypes = Object.entries(CONFIG_TYPES);
 
+// These names also occur in source trees. Only consult the local index for
+// ambiguous paths, never follow symlinks or run a repository's fsmonitor hook.
+const AMBIGUOUS = new Set(["build", "target", "vendor"]);
+function trackedPaths(root) {
+  if (!existsSync(join(root, ".git"))) return null;
+  try {
+    const output = execFileSync("git", [
+      "--no-optional-locks", "-c", "core.fsmonitor=false", "ls-files", "-z", "--cached", "--",
+      ...Array.from(AMBIGUOUS, name => `:(glob)**/${name}/**`),
+    ], {
+      cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], windowsHide: true,
+      env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key))),
+      maxBuffer: Infinity,
+    });
+    return new Set(output.split("\0"));
+  } catch {
+    // Source archives and installations without Git use build evidence below.
+    return null;
+  }
+}
+
 // Iterate without a call-stack depth limit. Inventory ignored subtrees by name
 // only, so each file has a disposition without reading dependencies or VCS data.
 function* walk(root, skipped) {
   const pending = [{ path: "", ignored: false }];
   const visited = new Set();
+  const deferred = [];
+  let tracked;
   while (pending.length) {
-    const { path, ignored } = pending.pop();
+    const { path, ignored, ambiguous, kbuild, parentBuild, generated } = pending.pop();
     const full = join(root, path);
     let entries;
     try {
@@ -76,31 +101,57 @@ function* walk(root, skipped) {
       skipped.push({ path, reason: "unreadable-directory" });
       continue;
     }
+    const kernel = kbuild || entries.some(e => e.isFile() && /^(Kbuild|Kconfig)$/.test(e.name));
+    const output = generated || (ambiguous && entries.some(e => e.name === "CMakeFiles" || e.name === "CMakeCache.txt"));
+    const nativeTree = parentBuild || (ambiguous && entries.some(e => e.isFile() && CONFIG_TYPES.build.test(e.name)));
     entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
     for (const entry of entries) {
       const child = path ? `${path}/${entry.name}` : entry.name;
       if (entry.isSymbolicLink()) {
         skipped.push({ path: child, reason: "symlink" });
       } else if (entry.isDirectory()) {
-        pending.push({ path: child, ignored: ignored || IGNORE_DIRS.has(entry.name) });
+        pending.push({
+          path: child, ignored: ignored || IGNORE_DIRS.has(entry.name),
+          ambiguous: ambiguous || AMBIGUOUS.has(entry.name),
+          kbuild: kernel && (path !== "" || !AMBIGUOUS.has(entry.name)),
+          parentBuild: nativeTree,
+          generated: output || /(^|\/)target\/(debug|release)$/.test(child),
+        });
       } else if (ignored || !entry.isFile()) {
         skipped.push({ path: child, reason: ignored ? "ignored" : "special-file" });
+      } else if (ambiguous || UTILITY.test(child)) {
+        if (ambiguous && tracked === undefined) tracked = trackedPaths(root);
+        deferred.push({
+          path: child, ambiguous, tracked: ambiguous ? tracked?.has(child) : undefined,
+          fallback: !output && (nativeTree || kernel),
+        });
       } else {
-        yield child;
+        yield { path: child };
       }
     }
   }
+  // Read ordinary product files first. Literal references in their build
+  // files and explicit workspace membership can disambiguate these paths.
+  for (const entry of deferred) if (CONFIG_TYPES.build.test(entry.path)) yield entry;
+  for (const entry of deferred) if (!CONFIG_TYPES.build.test(entry.path)) yield entry;
 }
 
 // Each supported file is read once. Callers retain matches and metadata, never
 // the combined source tree. Read failures must not count as negative evidence.
-export function scanInputs(root, analyze) {
+export function scanInputs(root, analyze, included = () => false) {
   const analyzed = [];
   const skipped = [];
-  for (const path of walk(root, skipped)) {
+  for (const { path, ambiguous, tracked, fallback } of walk(root, skipped)) {
     const language = sourceLanguage(path);
     const types = new Set();
     for (const [type, pattern] of configTypes) if (pattern.test(path)) types.add(type);
+    const native = types.has("build") || /\.(c|h|cc|cpp|cxx|hpp|hxx|hh|inl|s|asm|m)$/i.test(path);
+    const helper = UTILITY.test(path);
+    const explicit = (ambiguous || helper) && included(path, native, tracked === false);
+    if (ambiguous && !(tracked || explicit || (tracked == null && fallback && native))) {
+      skipped.push({ path, reason: "ignored" });
+      continue;
+    }
     if (!language && !types.size) {
       skipped.push({ path, reason: "unsupported" });
       continue;
@@ -117,9 +168,10 @@ export function scanInputs(root, analyze) {
       continue;
     }
     const top = path.split("/", 1)[0].toLowerCase();
-    const tooling = TOOLING_DIRS.has(top) || NON_PRODUCT_PATH_RE.test(path);
+    const utility = helper && !explicit && !NON_PRODUCT_PATH_RE.test(path);
+    const tooling = utility || TOOLING_DIRS.has(top) || NON_PRODUCT_PATH_RE.test(path) || (ambiguous && !native && !explicit);
     const product = !tooling && !CI_META_DIRS.has(top) && !types.has("ci");
-    analyze({ path, language, types, product, tooling, text: data.toString("utf8") });
+    analyze({ path, language, types, product, tooling, utility, text: data.toString("utf8") });
     analyzed.push(path);
   }
   analyzed.sort();

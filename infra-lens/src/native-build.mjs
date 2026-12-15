@@ -3,44 +3,142 @@ import { posix } from "node:path";
 const { dirname, basename, join, extname } = posix;
 const NATIVE_SOURCE = /\.(?:c|h|cc|cpp|cxx|hpp|hxx|hh|inl|s|asm|m)$/i;
 
-// Read literal structure only. Never expand make variables or execute a recipe.
+// Collapse escaped newlines before classifying a rule. The start offsets
+// let us cite each literal where it actually occurred in the physical file.
+function* logicalLines(text) {
+  let line = "";
+  let starts = [];
+  const lines = text.split(/\r?\n/);
+  for (const [index, raw] of lines.entries()) {
+    starts.push({ offset: line.length, number: index + 1 });
+    let end = raw.length;
+    while (end && raw[end - 1] === "\\") end--;
+    const continued = (raw.length - end) % 2 === 1;
+    line += continued ? raw.slice(0, -1) + " " : raw;
+    if (continued && index + 1 < lines.length) continue;
+    const clean = line.replace(/#.*$/, "").trimEnd();
+    if (clean) yield { line: clean, starts };
+    line = "";
+    starts = [];
+  }
+}
+
+const ASSIGNMENT = /^\s*(?:(?:override|export|private)\s+)*([\w./$(){}+-]+?)\s*(?:::=|[:+?!]?=)\s*/;
+const GROUP = /^([\w./-]+)-(?:objs|[ym]|\$\(CONFIG_\w+\))$/;
+const FLAGS = /^(?:(?:subdir-|host)?(?:cc|c|cxx|cpp|as|ld|rust)?flags)$/i;
+const KBUILD = /^(?:obj|lib|subdir)-(?:[ym]|\$\(CONFIG_\w+\))$/;
+
+// A Make expansion can span words. Keep it together so an argument to
+// $(if ...) cannot become an unconditional literal object.
+function* words(line, offset) {
+  const ends = [];
+  let start = offset;
+  for (let i = offset; i <= line.length; i++) {
+    const c = line[i];
+    if (i === line.length || (!ends.length && /\s/.test(c))) {
+      if (i > start) yield { value: line.slice(start, i), index: start };
+      start = i + 1;
+    } else if ((c === "(" || c === "{") && (line[i - 1] === "$" || ends.length)) {
+      ends.push(c === "(" ? ")" : "}");
+    } else if (ends.length && ends[ends.length - 1] === c) {
+      ends.pop();
+    }
+  }
+}
+
+function literalReference(kind, item, file) {
+  const unquoted = item.replace(/^["']|["']$/g, "");
+  const literal = unquoted.replace(/^\$(?:\(srctree\)|\{srctree\})\//, "");
+  if (!literal || /[$%*?]/.test(literal) || literal.startsWith("-") || posix.isAbsolute(literal)) return null;
+  return { kind, target: literal, file, rooted: literal !== unquoted };
+}
+
+// Parse literal structure only. Never evaluate expressions or run recipes.
 export function parseBuildFile(path, text) {
   const kconfig = basename(path) === "Kconfig";
   const declarations = [];
   const refs = [];
-  const lines = text.split(/\r?\n/);
-  let continued;
-  for (const [index, raw] of lines.entries()) {
-    const file = `${path}:${index + 1}`;
-    const clean = raw.replace(/#.*$/, "").trimEnd();
-    const line = clean.replace(/\\$/, "").trim();
-    const add = (kind, target) => {
-      const unquoted = target.replace(/^["']|["']$/g, "");
-      const literal = unquoted.replace(/^\$(?:\(srctree\)|\{srctree\})\//, "");
-      if (!literal || /[$%*?]/.test(literal) || posix.isAbsolute(literal)) return;
-      refs.push({ kind, target: literal, file, rooted: literal !== unquoted });
+  let inRule = false;
+  for (const { line, starts } of logicalLines(text)) {
+    const file = `${path}:${starts[0].number}`;
+    let physical = 0;
+    const citation = (offset) => {
+      while (starts[physical + 1]?.offset <= offset) physical++;
+      return `${path}:${starts[physical].number}`;
     };
     if (kconfig) {
-      const config = line.match(/^(?:menuconfig|config)\s+(\w+)/);
+      const config = line.match(/^\s*(?:menuconfig|config)\s+(\w+)/);
       if (config) declarations.push({ kind: "config", name: config[1], file });
-      const source = line.match(/^(r?source)\s+["']?([^"'\s]+)/);
-      if (source) add(source[1], source[2]);
+      const source = line.match(/^\s*(r?source)\s+["']?([^"'\s]+)/);
+      if (source) {
+        const ref = literalReference(source[1], source[2], citation(source[0].length - source[2].length));
+        if (ref) refs.push(ref);
+      }
       continue;
     }
-    const assignment = !raw.startsWith("\t") && line.match(/^((?:obj|lib|subdir)-(?:[ym]|\$\(CONFIG_\w+\)))\s*[:+?]?=\s*(.*)$/);
-    const include = !raw.startsWith("\t") && line.match(/^-?include\s+(.+)/);
-    const target = !raw.startsWith("\t") && line.match(/^([\w./-]+)\s*:(?!=)(.*)$/);
-    if (target) declarations.push({ kind: "target", name: target[1], file });
-    const kind = continued || assignment?.[1] || (include && "include") || (target && "prerequisite") || (raw.startsWith("\t") && "recipe");
-    const body = continued ? line : assignment?.[2] ?? include?.[1] ?? target?.[2] ?? line;
-    if (kind) {
-      for (const item of body.split(/\s+/)) {
-        if (kind === "include" || item.endsWith("/") || item.endsWith(".o") || NATIVE_SOURCE.test(item) || kind.startsWith("subdir-")) {
-          add(kind, item);
-        }
+
+    let kind, variable, object;
+    let offset = 0;
+    const assignment = line.match(ASSIGNMENT);
+    const include = line.match(/^\s*(?:-?include|sinclude)\s+/);
+    const target = line.match(/^\s*([\w./-]+)\s*:(?!=)\s*/);
+    if (inRule && line.startsWith("\t")) {
+      kind = "recipe";
+    } else if (assignment) {
+      inRule = false;
+      const key = assignment[1];
+      offset = assignment[0].length;
+      if (KBUILD.test(key)) {
+        kind = key;
+      } else {
+        // Restrict ordinary object lists to recognizable variable names.
+        // Flags and include paths are not dependency declarations.
+        const group = key.match(GROUP);
+        if (group && !FLAGS.test(group[1])) {
+          kind = "component";
+          object = group[1] + ".o";
+        } else if (/(?:objs?|objects?|srcs?|sources?)$/i.test(key)) {
+          kind = "assignment";
+        } else continue;
+        variable = key;
       }
+    } else if (include) {
+      inRule = false;
+      kind = "include";
+      offset = include[0].length;
+    } else if (target) {
+      offset = target[0].length;
+      if (ASSIGNMENT.test(line.slice(offset))) {
+        inRule = false;
+        continue;
+      }
+      inRule = true;
+      kind = "prerequisite";
+      declarations.push({ kind: "target", name: target[1], file });
+    } else if (/^\s*(?:ifeq|ifneq|ifdef|ifndef|else|endif)\b/.test(line)) {
+      continue;
+    } else {
+      // A dynamic target can introduce a recipe but is not a literal node.
+      inRule = /^[^\t#][^=]*:(?!=)/.test(line);
+      continue;
     }
-    continued = clean.endsWith("\\") && kind;
+
+    let declared = false;
+    for (const token of words(line, offset)) {
+      const ref = literalReference(kind, token.value, citation(token.index));
+      if (!ref) continue;
+      const { target } = ref;
+      if (kind !== "include" && !kind.startsWith("subdir-") &&
+          !target.endsWith(".o") && !target.endsWith("/") && !NATIVE_SOURCE.test(target)) continue;
+      if (variable) ref.variable = variable;
+      if (object) {
+        if (!target.endsWith(".o")) continue;
+        if (!declared) declarations.push({ kind: "object", name: object, variable, file });
+        declared = true;
+        ref.object = object;
+      }
+      refs.push(ref);
+    }
   }
   return { path, dir: dirname(path), declarations, refs };
 }
@@ -51,6 +149,7 @@ export function nativeModules(sources, builds, projectName) {
   const modules = new Map();
   const sourcePaths = new Set(sources);
   const objects = new Map();
+  const composites = new Map();
   const buildPaths = new Set(builds.map((b) => b.path));
   const edges = [];
   const unresolved = [];
@@ -73,17 +172,24 @@ export function nativeModules(sources, builds, projectName) {
     const mod = get(build.dir);
     mod.manifest ??= build.path;
     mod.buildFiles.push(build.path);
-    for (const declaration of build.declarations) mod.declarations.push(declaration);
+    for (const declaration of build.declarations) {
+      mod.declarations.push(declaration);
+      if (declaration.kind !== "object") continue;
+      const key = join(build.dir, declaration.name);
+      if (!composites.has(key)) composites.set(key, { dir: build.dir, files: [] });
+      composites.get(key).files.push(declaration.file);
+    }
     const file = build.declarations[0]?.file ?? build.refs[0]?.file;
     if (file) mod.files.add(file);
   }
   for (const build of builds) {
     for (const ref of build.refs) {
-      const { kind, target, rooted, file } = ref;
+      const { kind, target, rooted, file, variable, object } = ref;
       const root = posix.normalize(target);
       const local = rooted ? root : join(build.dir, target);
       let dest;
       let source;
+      let definitions;
       if (kind === "source" || kind === "rsource" || kind === "include") {
         const path = kind === "source" || (kind === "include" && buildPaths.has(root)) ? root : local;
         if (buildPaths.has(path)) {
@@ -92,17 +198,21 @@ export function nativeModules(sources, builds, projectName) {
         }
       } else if (target.endsWith("/") || kind.startsWith("subdir-")) {
         dest = local.replace(/\/$/, "");
+      } else if (composites.has(local)) {
+        const group = composites.get(local);
+        definitions = group.files;
+        dest = modules.has(dirname(local)) ? dirname(local) : group.dir;
       } else {
         source = objects.get(local) || (sourcePaths.has(local) ? local : null);
         if (source) dest = dirname(source);
       }
       const mod = modules.get(dest);
       if (!mod) {
-        unresolved.push({ file, kind, target });
+        unresolved.push({ file, kind, target, variable, object });
         continue;
       }
       mod.files.add(file);
-      edges.push({ fromDir: build.dir, toDir: dest, kind, target, file, source });
+      edges.push({ fromDir: build.dir, toDir: dest, kind, target, file, source, variable, object, definitions });
     }
   }
   // An otherwise opaque include or empty Kconfig is only a node if a real

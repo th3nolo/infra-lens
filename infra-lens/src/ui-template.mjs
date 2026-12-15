@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createBuildOverview } from "./build-overview.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CORE_SOURCE = readFileSync(resolve(__dirname, "core.mjs"), "utf8")
@@ -358,6 +359,16 @@ export function renderStudioHtml(spec) {
     .canvas-viewport { width: 100%; overflow: auto; cursor: grab; }
     .canvas-viewport:active { cursor: grabbing; }
     .canvas-svg { display: block; width: 100%; height: auto; transform-origin: 0 0; transition: transform .12s ease-out; }
+    .build-nav { display:flex; align-items:center; flex-wrap:wrap; gap:6px; min-width:0; }
+    .build-nav .input { width:min(215px,100%); }
+    .build-refs { border-top:1px solid var(--border); padding-top:10px; }
+    .build-ref { display:grid; grid-template-columns: minmax(0,1.1fr) minmax(0,1fr) minmax(0,1fr); gap:8px; padding:6px 0; align-items:center; border-bottom:1px solid var(--border); overflow-wrap:anywhere; }
+    .build-ref button, .build-nav button { white-space:normal; overflow-wrap:anywhere; text-align:left; }
+    .build-ref button { justify-content:start; }
+    .build-overview .canvas-svg { min-width:680px; }
+    .build-overview .node-group:focus-visible .node-rect { stroke:var(--primary); stroke-width:3; }
+    .build-inspector { max-height:720px; overflow:auto; overflow-wrap:anywhere; }
+    @media (max-width:680px) { .build-ref { grid-template-columns:1fr; } }
     .node-group { cursor: pointer; transition: opacity 0.16s ease; }
     .node-group:hover .node-rect { stroke-width: 1.9px; }
     .node-group.is-dimmed { opacity: 0.35; }
@@ -508,6 +519,7 @@ export function renderStudioHtml(spec) {
 
     // ===== Embedded Pure Core Engine (Single Source of Truth with CLI & MCP) =====
     ${CORE_SOURCE}
+    ${createBuildOverview.toString()}
 
     // ===== Loaded Project Spec (Mutable for runtime Import JSON) =====
     let SPEC = ${safeJson};
@@ -877,6 +889,7 @@ export function renderStudioHtml(spec) {
       sevFilter: "all",
       repoFilter: "all",
       searchQuery: "",
+      buildOptions: _initBlastNodeId ? { focus: _initBlastNodeId } : {},
       checklistState: loadChecklistState(),
       cap: { ...(CM.current || {}), tier: CM.current?.tier || CM.tiers[0]?.id },
       cost: initCostState(),
@@ -907,6 +920,7 @@ export function renderStudioHtml(spec) {
       state.sevFilter = "all";
       state.repoFilter = "all";
       state.searchQuery = "";
+      state.buildOptions = {};
       state.checklistState = loadChecklistState();
       state.cap = { ...(CM.current || {}), tier: CM.current?.tier || CM.tiers[0]?.id };
       state.cost = initCostState();
@@ -1079,6 +1093,7 @@ export function renderStudioHtml(spec) {
       const activeView = getView(SPEC, state.activeViewId || state.env);
       const nodes = activeView?.nodes || [];
       if (targetNodeId && nodes.some((n) => n.id === targetNodeId)) {
+        if (!state.activeViewId) state.buildOptions = { focus: targetNodeId };
         state.blastMode = true;
         state.blastNodeId = targetNodeId;
         state.selectedNode = targetNodeId;
@@ -1091,10 +1106,13 @@ export function renderStudioHtml(spec) {
         render();
         return;
       }
-      const pick = (state.selectedNode && nodes.some((n) => n.id === state.selectedNode))
+      const overview = buildPage();
+      const pick = overview ? overview.focus.node?.id
+        : (state.selectedNode && nodes.some((n) => n.id === state.selectedNode))
         ? state.selectedNode
         : (nodes[0]?.id || null);
       if (!pick) return;
+      if (overview) state.buildOptions.focus = pick;
       state.blastMode = true;
       state.blastNodeId = pick;
       state.selectedNode = pick;
@@ -1528,7 +1546,7 @@ export function renderStudioHtml(spec) {
     }
 
     function renderTopologySvg(envKey, opts = {}) {
-      const env = getView(SPEC, envKey);
+      const env = opts.diagram || getView(SPEC, envKey);
       if (!env) return "";
       const vb = opts.tightViewBox ? computeTightViewBox(env, 12) : (env.viewBox || "0 0 1200 600");
       const nodes = env.nodes || [];
@@ -1712,6 +1730,7 @@ export function renderStudioHtml(spec) {
         }
 
         return '<g class="edge-group' + (isDimmed ? ' is-dimmed' : '') + (isStepDimmed ? ' is-step-dimmed' : '') + (isBlastDimmed ? ' is-blast-dimmed' : '') + '" data-from="' + esc(e.from) + '" data-to="' + esc(e.to) + '" opacity="' + baseOpacity + '">' +
+          (e.file ? '<title>' + esc([e.variable || e.kind, e.target, e.file, e.source, ...(e.definitions || [])].filter(Boolean).join(" · ")) + '</title>' : '') +
           '<path d="' + pathD + '" fill="none" stroke="' + stroke + '" stroke-width="' + strokeW + '" ' +
           dashAttr + ' marker-end="url(#' + marker + '-' + uid + ')" stroke-linejoin="round" stroke-linecap="round"/>' +
           labelSvg + '</g>';
@@ -1929,7 +1948,9 @@ export function renderStudioHtml(spec) {
         const filterAttr = isExternal ? "" : (' filter="url(#node-shadow-' + uid + ')"');
         const titleOpacityAttr = isExternal ? ' opacity="0.88"' : "";
 
-        return '<g class="node-group' + (isDimmed ? ' is-dimmed' : '') + (isStepDimmed ? ' is-step-dimmed' : '') + (isBlastDimmed ? ' is-blast-dimmed' : '') + '" data-node="' + esc(n.id) + '" data-env="' + esc(envKey) + '"' + drillViewAttr + compareDrillAttrs + filterAttr + cardOpacity + '>' +
+        const navAttr = opts.diagram ? ' role="button" tabindex="0" aria-label="' + esc(n.fullPath + ' · ' + n.sub) + '"' : '';
+        return '<g class="node-group' + (isDimmed ? ' is-dimmed' : '') + (isStepDimmed ? ' is-step-dimmed' : '') + (isBlastDimmed ? ' is-blast-dimmed' : '') + '" data-node="' + esc(n.id) + '" data-env="' + esc(envKey) + '"' + navAttr + drillViewAttr + compareDrillAttrs + filterAttr + cardOpacity + '>' +
+          (opts.diagram ? '<title>' + esc(n.fullPath) + '</title>' : '') +
           selRingSvg +
           '<rect class="node-rect" x="' + n.x + '" y="' + n.y + '" width="' + n.w + '" height="' + n.h + '" rx="10" fill="' + rectFill + '" stroke="' + rectStroke + '" stroke-width="' + rectStrokeW + '"' + rectDash + '/>' +
           topTintSvg +
@@ -2189,6 +2210,105 @@ export function renderStudioHtml(spec) {
       return false;
     }
 
+    const buildIndexes = new WeakMap();
+    function buildPage() {
+      if (!SPEC.project?.coverage || state.compareMode || state.activeViewId) return null;
+      // getView returns a fresh wrapper. Key navigation by the stable source environment.
+      const env = SPEC.environments[state.env];
+      if (!buildIndexes.has(env)) buildIndexes.set(env, createBuildOverview(env, SPEC.project.name, LOCALE));
+      const index = buildIndexes.get(env);
+      if (!index) return null;
+      const focus = state.buildOptions.focus || (state.selectedNode !== SPEC.defaultNode ? state.selectedNode : null);
+      return index.page({ ...state.buildOptions, focus, connected: state.blastMode });
+    }
+
+    function buildButton(action, value, caption, active = false) {
+      return '<button class="btn btn-sm' + (active ? ' active' : '') + '" data-action="build-' + action +
+        '" data-val="' + esc(value) + '">' + esc(caption) + '</button>';
+    }
+
+    function buildPager(action, list) {
+      if (list.pages <= 1) return '';
+      return '<div class="build-nav mono xs">' +
+        (list.page > 0 ? buildButton(action, list.page - 1, LOCALE === "es" ? "‹ Anterior" : "‹ Prev") : '') +
+        '<span>' + (list.page + 1) + ' / ' + list.pages + '</span>' +
+        (list.page + 1 < list.pages ? buildButton(action, list.page + 1, LOCALE === "es" ? "Siguiente ›" : "Next ›") : '') +
+      '</div>';
+    }
+
+    function renderBuildNavigation(page) {
+      const es = LOCALE === "es";
+      const { trail, focus, query, children } = page;
+      const heading = query ? (es ? "Resultados" : "Matches") : !page.connected ?
+        (es ? "Subdirectorios y componentes" : "Subdirectories and components") :
+        (es ? "Módulos conectados" : "Connected modules");
+      const hint = es ? "Buscar una ruta" : "Find a module path";
+      return '<div class="row-between">' +
+        '<nav class="build-nav" aria-label="' + (es ? 'Directorio' : 'Directory') + '">' +
+          trail.map(t => t === focus ? '<strong class="sm" style="overflow-wrap:anywhere;">' + esc(t.name) + '</strong>' :
+            buildButton("go", t.key, t.name)).join('<span class="muted">/</span>') +
+        '</nav>' +
+        '<form class="build-nav" id="build-search">' +
+          '<input type="search" class="input" aria-label="' + hint + '" placeholder="' + hint + '" value="' + esc(query) + '">' +
+          '<button class="btn btn-sm" type="submit">' + (es ? "Buscar" : "Search") + '</button>' +
+          (query ? buildButton("clear", "", es ? "Limpiar" : "Clear") : "") +
+        '</form></div>' +
+        '<div class="row-between xs muted"><span aria-live="polite">' + heading + ' · ' + children.total +
+          ' &nbsp; · &nbsp; ' + (es ? "× indica referencias agrupadas" : "× counts grouped references") +
+        '</span>' + buildPager("page", children) + '</div>';
+    }
+
+    function renderBuildReferences(page) {
+      const { references, section, sections } = page;
+      const es = LOCALE === "es";
+      const names = es ? { outgoing: "Salientes", local: "Internas", incoming: "Entrantes", declarations: "Declaraciones" }
+        : { outgoing: "Outgoing", local: "Internal", incoming: "Incoming", declarations: "Declarations" };
+      const options = Object.keys(names).filter(k => sections[k].length);
+      if (!options.length) return '';
+      const rows = references.items.map(item => {
+        if (section === "declarations") {
+          return '<div class="build-ref xs"><code>' + esc(item.name) + '</code>' +
+            '<span class="mono muted">' + esc(item.file) + '</span>' +
+            '<span>' + esc(item.variable || item.kind) + '</span></div>';
+        }
+        const { edge, from, to } = item;
+        const peer = section === "incoming" ? from : to;
+        const label = peer.path || peer.name;
+        const citation = [edge.file, ...(edge.definitions || []), (from !== to || !page.focus.node) && edge.source]
+          .filter(Boolean).map(esc).join(" · ");
+        const endpoints = !page.focus.node && section === "local"
+          ? '<div class="build-nav">' + buildButton("go", from.key, from.path || from.name) +
+            (from === to ? '' : buildButton("go", to.key, "→ " + label)) + '</div>'
+          : from === to ? '<span class="mono">' + esc(edge.source || label) + '</span>'
+            : buildButton("go", peer.key, (section === "incoming" ? "← " : "→ ") + label);
+        return '<div class="build-ref xs">' +
+          '<div><span class="semibold">' + esc(edge.variable || edge.kind || edge.label) + '</span>' +
+            (edge.target ? ' <code>' + esc(edge.target) + '</code>' : '') + '</div>' +
+          '<span class="mono muted">' + citation + '</span>' +
+          endpoints +
+        '</div>';
+      }).join("");
+      return '<div class="build-refs"><div class="row-between">' +
+        '<div class="build-nav"><strong class="sm">' + (es ? 'Referencias' : 'References') + '</strong>' +
+        options.map(k => buildButton("section", k, names[k] + " · " + sections[k].length, section === k)).join("") +
+        '</div>' + buildPager("ref-page", references) + '</div>' + rows + '</div>';
+    }
+
+    function openBuildEntry(key) {
+      const index = buildIndexes.get(SPEC.environments[state.env]);
+      const entry = index?.byKey.get(key);
+      if (!entry) return;
+      state.buildOptions = { focus: key };
+      state.selectedNode = entry.node?.id || null;
+      if (!state.selectedNode) {
+        state.blastMode = false;
+        state.blastNodeId = null;
+      }
+      if (state.blastMode) state.blastNodeId = state.selectedNode;
+      state.zoom = 1;
+      render();
+    }
+
     function renderTopologyTab() {
       const currentViewKey = state.activeViewId || state.env;
       const activeView = getView(SPEC, currentViewKey) || SPEC.environments[state.env] || {};
@@ -2204,7 +2324,9 @@ export function renderStudioHtml(spec) {
       const activeStepObj = activeWalkthrough.found && state.activeFlowStep > 0
         ? (activeWalkthrough.steps.find((s) => s.step === state.activeFlowStep) || null)
         : null;
-      const node = (activeView.nodes || []).find((n) => n.id === state.selectedNode) || (activeView.nodes || [])[0];
+      const overview = buildPage();
+      const node = overview ? overview.focus.node :
+        (activeView.nodes || []).find((n) => n.id === state.selectedNode) || (activeView.nodes || [])[0];
       const linkedFindings = node ? (SPEC.findings || []).filter((f) => (f.nodeIds || []).includes(node.id)) : [];
       const activeBlastNodeId = state.blastMode && !state.compareMode
         ? ((activeView.nodes || []).some((n) => n.id === state.blastNodeId) ? state.blastNodeId : (node ? node.id : null))
@@ -2574,7 +2696,7 @@ export function renderStudioHtml(spec) {
         '</div>' +
         '<div class="row xs muted" style="gap:8px;">' +
           '<button class="btn btn-sm" data-action="toggle-labels">' + T.labelsLabel + ': ' + (state.labelMode === "all" ? T.labelsAll : T.labelsCompact) + '</button>' +
-          '<button class="btn btn-sm' + (isBlastActive ? ' btn-danger' : '') + '" data-action="toggle-blast" title="' + esc(T.blastToggleHint) + '">' +
+          '<button class="btn btn-sm' + (isBlastActive ? ' btn-danger' : '') + '" data-action="toggle-blast"' + (!node ? ' disabled' : '') + ' title="' + esc(T.blastToggleHint) + '">' +
             '<span class="dot" style="background:' + (isBlastActive ? 'var(--error)' : 'var(--muted-foreground)') + ';"></span>' +
             esc(T.blastRadius) +
           '</button>' +
@@ -2713,7 +2835,7 @@ export function renderStudioHtml(spec) {
       }
 
       const inspectorHtml = node
-        ? '<aside class="card col" style="gap:10px;">' +
+        ? '<aside class="card col' + (overview ? ' build-inspector' : '') + '" style="gap:10px;">' +
             '<div class="row-between"><div><div class="bold" style="font-size:15px;">' + esc(node.label) + '</div><div class="xs muted">' + esc(node.sub || "") + '</div></div>' +
               '<div class="row" style="gap:5px;">' +
                 (node.external ? '<span class="badge badge-neutral mono">EXT</span>' : '') +
@@ -2747,7 +2869,10 @@ export function renderStudioHtml(spec) {
                     : '<div class="xs muted">' + T.noFindings + '</div>') +
                 '</div>') +
           '</aside>'
-        : '<aside class="card xs muted">' + T.inspectorHint + '</aside>';
+        : overview ? '<aside class="card col build-inspector"><strong>' + esc(overview.focus.path) + '</strong>' +
+            '<span class="sm muted">' + overview.focus.count + (LOCALE === "es" ? ' módulos · ' : ' modules · ') +
+            overview.focus.sources + (LOCALE === "es" ? ' fuentes' : ' sources') + '</span></aside>'
+          : '<aside class="card xs muted">' + T.inspectorHint + '</aside>';
 
       const hasDrillables = (activeView.nodes || []).some((n) => n.childViewId && SPEC.views && SPEC.views[n.childViewId]);
       const footerLeft = isBlastActive
@@ -2796,18 +2921,21 @@ export function renderStudioHtml(spec) {
       return topBar +
         '<div class="grid-topo">' +
           '<div class="card col" style="gap:10px;">' + breadcrumbHtml + statusStrip + flowBar + playbackBar +
-            '<div class="canvas-wrap"><div class="canvas-viewport">' +
+            (overview ? renderBuildNavigation(overview) : '') +
+            '<div class="canvas-wrap' + (overview ? ' build-overview' : '') + '"><div class="canvas-viewport">' +
               renderTopologySvg(currentViewKey, {
+                diagram: overview?.diagram,
                 flow: state.flow,
                 flowWalkthrough: activeWalkthrough,
                 activeFlowStep: state.activeFlowStep,
-                selectedNode: state.selectedNode,
+                selectedNode: overview?.focus.key || state.selectedNode,
                 blastResult: isBlastActive ? blastResult : null,
                 labelMode: state.labelMode,
                 zoom: state.zoom,
                 uid: "main",
               }) +
             '</div></div>' +
+            (overview ? renderBuildReferences(overview) : '') +
             '<div class="row-between xs muted"><span>' + esc(footerLeft) + '</span>' +
             '<span class="mono">' + esc(footerRight) + '</span></div>' +
           '</div>' +
@@ -3234,6 +3362,15 @@ export function renderStudioHtml(spec) {
     }
 
     function bindEvents() {
+      const search = document.getElementById("build-search");
+      if (search) {
+        search.addEventListener("submit", e => {
+          e.preventDefault();
+          state.buildOptions.query = search.querySelector("input").value.trim();
+          state.buildOptions.page = 0;
+          render();
+        });
+      }
       document.querySelectorAll("[data-tab]").forEach((el) => {
         el.addEventListener("click", () => { state.tab = el.dataset.tab; render(); });
       });
@@ -3303,8 +3440,16 @@ export function renderStudioHtml(spec) {
       });
 
       document.querySelectorAll(".node-group").forEach((el) => {
+        if (el.closest(".build-overview")) {
+          el.addEventListener("keydown", e => {
+            if (e.key !== "Enter" && e.key !== " ") return;
+            e.preventDefault();
+            openBuildEntry(el.dataset.node);
+          });
+        }
         el.addEventListener("click", () => {
           if (!state.compareMode) {
+            if (el.closest(".build-overview")) return openBuildEntry(el.dataset.node);
             state.selectedNode = el.dataset.node;
             if (state.blastMode) {
               state.blastNodeId = el.dataset.node;
@@ -3347,7 +3492,21 @@ export function renderStudioHtml(spec) {
         el.addEventListener("click", (e) => {
           const act = el.dataset.action;
           const val = el.dataset.val;
-          if (act === "set-env") {
+          if (act === "build-go") {
+            openBuildEntry(val);
+          } else if (act === "build-page" || act === "build-ref-page") {
+            state.buildOptions[act === "build-page" ? "page" : "referencePage"] = Number(val);
+            render();
+          } else if (act === "build-section") {
+            state.buildOptions.section = val;
+            state.buildOptions.referencePage = 0;
+            render();
+          } else if (act === "build-clear") {
+            state.buildOptions.query = "";
+            state.buildOptions.page = 0;
+            render();
+          } else if (act === "set-env") {
+            state.buildOptions = {};
             state.env = val;
             state.activeViewId = null;
             const envNodes = SPEC.environments[val]?.nodes || [];

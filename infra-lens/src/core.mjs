@@ -2281,7 +2281,7 @@ export function exportMermaid(spec, opts = {}) {
 // Multiple object files or conditions can connect the same build directories.
 export function graphEdgeKey(edge) {
   if (edge.target && edge.kind && edge.file) {
-    return JSON.stringify([edge.from, edge.to, edge.kind, edge.target, edge.file.replace(/:\d+$/, "")]);
+    return JSON.stringify([edge.from, edge.to, edge.kind, edge.variable, edge.target, edge.file.replace(/:\d+$/, "")]);
   }
   return `${edge.from}->${edge.to}`;
 }
