@@ -98,29 +98,37 @@ export function checkNativeCalls(path, text) {
     if (/(?:\.|->)$/.test(prefix)) continue;
     if (!depth && /^[\w\s*]+$/.test(prefix)) continue;
     if (declarationPrefix(prefix)) continue;
-    let title, impact, fix;
+    let title, impact, fix, threshold;
     const open = match.index + match[0].length - 1;
     if (api === "malloc" || api === "calloc") {
       if (!uncheckedAssignment(prefix, code.slice(open + 1))) continue;
+      threshold = "A simple allocation assignment is used in the next statement without a recognized guard.";
       title = `Review unchecked ${api} result`;
       impact = "The next statement uses the allocation without a visible failure check.";
       fix = "Check for a null result before using the allocated memory.";
     } else if (api === "memcpy") {
       if (!isVariableSize(copySize(code, open))) continue;
+      threshold = "The copy length contains a variable after removing recognized constants and sizeof expressions.";
       title = "Review variable-length memcpy";
       impact = "The copy length depends on a runtime value.";
       fix = "Verify the length against both the source and destination bounds.";
     } else if (api === "system" || api === "popen") {
+      threshold = "A direct shell invocation was found in a statement.";
       title = `Review shell invocation via ${api}`;
       impact = "The call passes a command to a shell.";
       fix = "Prefer an API with an explicit argument list and validate inputs.";
     } else {
+      threshold = "A direct call without a destination capacity parameter was found in a statement.";
       title = `Review unbounded ${api} call`;
       impact = "The call does not take a destination capacity.";
       fix = "Use a size-aware operation and check the result.";
     }
     const column = match.index - code.lastIndexOf("\n", match.index - 1);
-    findings.push({ title, impact, fix, evidence: { kind: "present", file: path, line, column, detail: `${api}()` } });
+    const rule = {
+      id: `native-calls:${api}`, version: 1, severity: "medium", threshold,
+      limitation: "Review prompt only. Reachability and exploitability are not established.",
+    };
+    findings.push({ rule, title, impact, fix, evidence: { kind: "present", file: path, line, column, detail: `${api}()` } });
   }
   return findings;
 }

@@ -1,4 +1,6 @@
+import { statSync } from "node:fs";
 import { createInterface } from "node:readline";
+import { TOOL_VERSION } from "./scan-provenance.mjs";
 import {
   dispatchTool as dispatchEngineTool,
   exportMarkdown,
@@ -17,7 +19,7 @@ import {
   querySelfHosted,
 } from "./engine.mjs";
 
-export const SERVER_VERSION = "2.3.0";
+export const SERVER_VERSION = TOOL_VERSION;
 
 /**
  * Builds the virtual MCP resource catalog (compatible with openai/mcpfs VFS mounts).
@@ -187,22 +189,31 @@ const PROMPTS = [
  * Full compatibility with MCP clients and openai/mcpfs (tools + resources + prompts).
  */
 export function runMcpServer(specPath) {
-  let spec = loadSpec(specPath);
+  let spec, loadedStamp;
 
-  const refreshSpec = () => {
+  // Repeated questions about a large snapshot should not parse it per ID.
+  // Include the file identity so atomic replacement invalidates the cache.
+  const refreshSpec = (requireCurrent = false) => {
     try {
+      const { dev, ino, size, mtimeNs, ctimeNs } = statSync(specPath, { bigint: true });
+      const stamp = [dev, ino, size, mtimeNs, ctimeNs].join(":");
+      if (stamp === loadedStamp) return;
       spec = loadSpec(specPath);
-    } catch {
-      // keep last valid spec
+      loadedStamp = stamp;
+    } catch (err) {
+      if (!spec) throw err;
+      if (requireCurrent) throw new Error("Cannot read the current snapshot. Check the spec and retry.");
+      // Other tools retain their existing last-valid-snapshot behavior.
     }
   };
+  refreshSpec();
 
   const send = (msg) => {
     process.stdout.write(JSON.stringify(msg) + "\n");
   };
 
   const dispatchTool = (name, args = {}) => {
-    refreshSpec();
+    refreshSpec(name === "infra_why_finding");
     return dispatchEngineTool(spec, name, args);
   };
 

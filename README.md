@@ -18,7 +18,7 @@
     <a href="https://github.com/th3nolo/infra-lens/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/th3nolo/infra-lens/ci.yml?branch=main&style=flat-square&logo=github&label=CI" alt="CI Status" /></a>
     <img src="https://img.shields.io/badge/node-%3E%3D20-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node >=20" />
     <img src="https://img.shields.io/badge/dependencies-0-06b6d4?style=flat-square" alt="Zero Dependencies" />
-    <img src="https://img.shields.io/badge/MCP_%2B_mcpfs-19_tools-8b5cf6?style=flat-square" alt="MCP + mcpfs 19 tools" />
+    <img src="https://img.shields.io/badge/MCP_%2B_mcpfs-20_tools-8b5cf6?style=flat-square" alt="MCP + mcpfs 20 tools" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3b82f6?style=flat-square" alt="MIT License" /></a>
   </p>
 </div>
@@ -59,7 +59,7 @@ Most infrastructure docs rot in stale diagrams, spreadsheets, and scattered ADRs
 - **IcePanel-Style C4 Drill-Down & Numbered Flow Playback** — Double-click any service with a `⊞ N` badge (or click **Open Internals** in the Inspector) to drill from L2 Containers into **C4 Level 3/4 Service Internals** with breadcrumb trails (`Esc` to step back), dashed **External Boundary** context nodes (`EXT`), and **step-by-step numbered flow playback** (`◀` / `▶`) that seamlessly flies across L2 and L3 views.
 - **Recursive Environment Compare A ⇄ B & PR Architecture Diff Action** — Compare any two topologies (`Current VPS → Recommended Cloud`, `Staging → Prod`) via **Flip A ⇄ B**, **Stacked**, or **Side-by-Side** mode, drill recursively into **L3 Internal Diffs**, export structured ADR Diff JSON & **Jira / Linear CSV** tickets, or drop the reusable **`.github/actions/infra-diff`** GitHub Action into any repo to post sticky PR comments with Topology Delta, Rolling-Deploy Capacity Check, Cost Delta, and Critical Findings Gates.
 - **Polymorphic Capacity & Cost Simulators** — Supports `connection-pool` (SQL rolling-deploy math with multi-segment stacked capacity breakdown), `serverless-concurrency` (Lambda/DynamoDB/SQS), `k8s-replicas` (pods/vCPU/maxSurge), and declarative `formula` FinOps cost models with `%` share bars — mathematically identical across Studio UI, CLI, PR Action, and MCP.
-- **Build Like MCP, Consume Like UNIX** — Run zero-clone via **`npx github:th3nolo/infra-lens`**, persist scan history with **`scan --save` + `changes`**, run as a local stdio JSON-RPC 2.0 MCP server (**19 tools**, **`12 + 2N + V` virtual resources** including `.mmd` Mermaid diagrams, 2 dynamic prompts), mount as a filesystem with [`openai/mcpfs`](https://github.com/openai/mcpfs), or materialize portable `.sh`/`.ps1` wrappers on Windows/macOS/Linux.
+- **Build Like MCP, Consume Like UNIX** — Run zero-clone via **`npx github:th3nolo/infra-lens`**, persist scan history with **`scan --save` + `changes`**, run as a local stdio JSON-RPC 2.0 MCP server (**20 tools**, **`12 + 2N + V` virtual resources** including `.mmd` Mermaid diagrams, 2 dynamic prompts), mount as a filesystem with [`openai/mcpfs`](https://github.com/openai/mcpfs), or materialize portable `.sh`/`.ps1` wrappers on Windows/macOS/Linux.
 
 ---
 
@@ -118,7 +118,7 @@ flowchart LR
     Studio["1. Offline Visual Studio (.html)\nC4 L2→L3 · Blast Radius · SVG/PNG/Mermaid"]
     Action["2. PR Diff GitHub Action + Reports\nSticky PR Comments · Markdown · Mermaid (.mmd)"]
     Cli["3. UNIX CLI (--ndjson / --tsv)\nlayout · blast-radius · export-mermaid · CSV"]
-    Mcp["4. Stdio MCP Server\n19 Tools · 12+2N+V Resources · openai/mcpfs"]
+    Mcp["4. Stdio MCP Server\n20 Tools · 12+2N+V Resources · openai/mcpfs"]
 
     Repo --> Scan --> Spec --> Core
     Core --> Studio
@@ -129,7 +129,7 @@ flowchart LR
 
 ### Concurrency & Process Execution Model
 
-`infra-lens` uses **zero worker threads, zero cluster workers, and zero shared mutable memory**. Each CLI invocation or `infra-lens mcp` server runs in a single Node.js process (`infra-lens/src/mcp-server.mjs`): it reads JSON-RPC lines sequentially from `stdin` via one `readline` loop, reloads `infra-spec.json` synchronously via `readFileSync` on every call, and dispatches **strictly one request at a time**. To handle concurrent agents or higher throughput, run **more independent processes** against the same read-only spec file.
+`infra-lens mcp` handles requests sequentially over stdio. Each process keeps its own parsed snapshot, checks file metadata before a query and reloads the file when it changes. Multiple processes can read the same spec independently.
 
 ```mermaid
 flowchart TB
@@ -186,6 +186,8 @@ The scan reports how many files it analyzed and why it skipped the rest. Inspect
 The scanner reads C, C++, Objective-C and assembly alongside the other supported languages. It follows literal Makefile, Kbuild and Kconfig references without executing the build. Each build edge cites the line where the target appears, including targets in multiline assignments. For large native graphs, use the directory cards or search for a module path in Studio. Open a module to browse its incoming, outgoing and internal references. [Coverage and classification details](infra-lens/README.md#reading-a-scan) explain which files can influence the result.
 
 The scan separates all analyzed sources from the files used to identify the stack. Studio groups repeated native findings by file and API. Expand a row to review individual locations. Ticket exports keep every match across all pages. For a complete Markdown table, use `export-md --full-findings`. See [Reading a large report](infra-lens/README.md#reading-a-large-report).
+
+Use [`infra-lens why S1 --spec infra-spec.json`](infra-lens/README.md#explain-a-finding) or the MCP tool `infra_why_finding` to inspect a finding’s recorded rule, severity, scope and revision. Add `--include-excerpts` when scanning only if the report may contain source code.
 
 An automatic scan leaves costs, capacity, access policies and compliance unassessed. Supply those sections in an authored spec to use the corresponding reports and simulations. The [Acme example](infra-lens/examples/acme-saas.json) includes them.
 
@@ -265,7 +267,7 @@ jobs:
 | **Rolling-Deploy Capacity + Cost Simulators** | ✅ **SQL / FaaS / K8s + FinOps** | ❌ No | ❌ No | 💰 Cloudcraft live AWS/Azure cost; no pool math | ❌ No | 💰 Deep vendor SKU pricing; no capacity math |
 | **Code-Evidenced SRE Audit (`file:line` → Tickets)** | ✅ **IAM, ILB, GDPR, Jira/Linear CSV** | ❌ No | ❌ No | ❌ No | ❌ No | ❌ No |
 | **Layout & Geometry Approach** | **Deterministic zero-dep auto-layout (`layout`) + recursive Liang-Barsky validator** | Automatic Graphviz / WASM C4 auto-layout | Drag-and-drop canvas / auto-perspective layout | Isometric 3D/2D manual & imported canvas | Auto-layout (D2/Mermaid) or hybrid canvas | N/A (CLI / PR table) |
-| **UNIX CLI + Local MCP / `openai/mcpfs`** | ✅ **19 MCP tools + Mermaid export + `changes` + `mcpfs` + NDJSON/TSV** | ✅ LikeC4 includes MCP server + CLI | ❌ SaaS integrations | ❌ SaaS APIs | ❌ No native `mcpfs` | ✅ CLI + CI integrations |
+| **UNIX CLI + Local MCP / `openai/mcpfs`** | ✅ **20 MCP tools + Mermaid export + `changes` + `mcpfs` + NDJSON/TSV** | ✅ LikeC4 includes MCP server + CLI | ❌ SaaS integrations | ❌ SaaS APIs | ❌ No native `mcpfs` | ✅ CLI + CI integrations |
 | **License / Hosting** | **MIT · 100% Local** | MIT (LikeC4) / Open-Core (Structurizr) | Commercial SaaS (Free tiers) | Commercial SaaS | OSS (D2/Mermaid) / Commercial (Eraser) | Apache 2.0 CLI + Cloud |
 
 > **When to pair `infra-lens` with other tools:** Use **LikeC4** or **Ilograph** when authoring sprawling multi-team L1–L4 C4 catalogs; use **Infracost** in CI when pricing 500+ exact Terraform SKUs; use **`infra-lens`** when you want one zero-dependency spec that turns a codebase audit into an offline interactive topology & blast-radius studio (with SVG/PNG export), PR architecture diff gate, rolling-deploy capacity simulator, executive Markdown report, Jira/Linear backlog, and `openai/mcpfs`-mountable AI context.
@@ -314,9 +316,9 @@ node infra-lens/bin/infra-lens.mjs tickets --spec infra-lens/examples/acme-saas.
 
 The [MCP scope decision](docs/mcp-scope.md) explains which evidence a future architecture query should return and which actions stay with the client.
 
-Exposes **19 MCP tools** (including `infra_changes`, `infra_export_mermaid`, `infra_layout`, and `infra_blast_radius`) and **`12 + 2N + V` live resources** (`summary.md`, `findings.ndjson`, `tickets-jira.csv`, `topology-<env>.json`, `diagram-<env>.mmd`, `internals-<viewId>.json`, etc.) over stdio JSON-RPC 2.0.
+Exposes **20 MCP tools** (including `infra_why_finding`, `infra_changes`, `infra_export_mermaid`, `infra_layout`, and `infra_blast_radius`) and **`12 + 2N + V` live resources** (`summary.md`, `findings.ndjson`, `tickets-jira.csv`, `topology-<env>.json`, `diagram-<env>.mmd`, `internals-<viewId>.json`, etc.) over stdio JSON-RPC 2.0.
 
-> **MCP Server Execution Model:** `infra-lens/src/mcp-server.mjs` runs a single `readline` loop over stdio and dispatches each request synchronously to `dispatchTool`, reloading the spec from disk with `readFileSync` on every call (so spec edits are picked up immediately without restarting). There are no worker threads, cluster pools, or child-process pools — requests execute strictly **one at a time per process**, and you scale horizontally by spawning **additional MCP server processes** (e.g., one process per agent/client) with zero shared mutable state.
+> **MCP execution model** · The server handles one request at a time per process. It checks the spec’s file identity, size and timestamps and reloads the JSON when any of them change. If the current file is unreadable, `infra_why_finding` returns a tool error to avoid citing a stale snapshot.
 
 Mount live resources as a local UNIX filesystem via [`openai/mcpfs`](https://github.com/openai/mcpfs):
 
@@ -366,7 +368,7 @@ Copy `.agents/skills/` into any workspace using Antigravity, Claude Code, Codex,
     ├── bin/infra-lens.mjs           # UNIX CLI + stdio MCP entrypoint
     ├── src/core.mjs                 # Pure browser + Node engine (Single Source of Truth + blast radius)
     ├── src/layout.mjs               # Deterministic auto-layout & Liang-Barsky orthogonal edge router
-    ├── src/engine.mjs               # Node loader + dynamic MCP TOOL_DEFINITIONS (19 tools)
+    ├── src/engine.mjs               # Node loader + dynamic MCP TOOL_DEFINITIONS (20 tools)
     ├── src/mcp-server.mjs           # Local stdio JSON-RPC 2.0 MCP server
     ├── src/scanner.mjs              # Polyglot repo auto-scanner
     ├── src/ui-template.mjs          # 100% offline visual Studio HTML generator (SVG/PNG + Blast Radius)

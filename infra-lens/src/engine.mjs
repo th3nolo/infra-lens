@@ -1,9 +1,12 @@
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import * as core from "./core.mjs";
 import { autoLayoutSpec, autoLayoutView } from "./layout.mjs";
 import { scanRepository, VALID_REPO_KINDS } from "./scanner.mjs";
+import { whyFinding } from "./why-finding.mjs";
+
+export { whyFinding };
+export { detectGitCommitSha } from "./scan-provenance.mjs";
 
 export * from "./core.mjs";
 export { autoLayoutSpec, autoLayoutView } from "./layout.mjs";
@@ -12,14 +15,6 @@ export function loadSpec(specPath) {
   const full = resolve(specPath);
   const raw = readFileSync(full, "utf8");
   return JSON.parse(raw);
-}
-
-export function detectGitCommitSha(repoPath) {
-  try {
-    return execFileSync("git", ["rev-parse", "HEAD"], { cwd: resolve(repoPath), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
-  } catch {
-    return null;
-  }
 }
 
 export function resolveStatePaths(projectId, stateDir) {
@@ -54,10 +49,11 @@ export function saveScanGraph(spec, repoPath, opts = {}) {
   const enriched = {
     ...spec,
     scanMeta: {
-      scannedAt: opts.scannedAt || new Date().toISOString(),
-      commitSha: detectGitCommitSha(repoPath),
+      ...spec.scanMeta,
+      scannedAt: spec.scanMeta?.scannedAt ?? opts.scannedAt ?? null,
+      commitSha: spec.scanMeta?.commitSha ?? null,
       repoPath: resolve(repoPath),
-      kind: spec.project?.kind || null,
+      kind: spec.scanMeta?.kind ?? spec.project?.kind ?? null,
     },
   };
 
@@ -164,6 +160,19 @@ export const TOOL_DEFINITIONS = [
         node: { type: "string", description: "Filter findings linked to a specific node ID" },
       },
     },
+  },
+  {
+    name: "infra_why_finding",
+    description: "Explain one finding from this snapshot. Returns its recorded citation or search scope, any verbatim excerpt, rule, severity rationale, scan provenance and limits. Never opens the repository.",
+    inputSchema: {
+      type: "object",
+      required: ["findingId"],
+      additionalProperties: false,
+      properties: {
+        findingId: { type: "string", minLength: 1, description: "Exact ID returned by infra_findings, e.g. S1" },
+      },
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
     name: "infra_capacity",
@@ -325,6 +334,7 @@ export const TOOL_DEFINITIONS = [
         projectName: { type: "string", description: "Display name for the project" },
         orgName: { type: "string", description: "Organization name (optional)" },
         kind: { type: "string", enum: VALID_REPO_KINDS, description: "Optional override for repository kind classification" },
+        includeExcerpts: { type: "boolean", default: false, description: "Embed source lines and adjacent context. Enable only for snapshots allowed to contain source code." },
       },
     },
   },
@@ -423,6 +433,11 @@ export function dispatchTool(spec, name, args = {}) {
       return core.queryNodes(spec, args);
     case "infra_findings":
       return core.queryFindings(spec, args);
+    case "infra_why_finding":
+      if (!args || typeof args !== "object" || Object.keys(args).some(key => key !== "findingId")) {
+        throw new Error("infra_why_finding accepts only findingId.");
+      }
+      return whyFinding(spec, args.findingId);
     case "infra_capacity":
       return core.simulateCapacity(spec, args);
     case "infra_cost":
@@ -475,7 +490,7 @@ export function dispatchTool(spec, name, args = {}) {
     case "infra_self_hosted":
       return core.querySelfHosted(spec);
     case "infra_scan_repo":
-      return scanRepository(args.repoPath, args.projectName, args.orgName, { kind: args.kind });
+      return scanRepository(args.repoPath, args.projectName, args.orgName, { kind: args.kind, includeExcerpts: args.includeExcerpts === true });
     case "infra_layout": {
       const laidOut = autoLayoutSpec(spec, {
         env: args.env,
