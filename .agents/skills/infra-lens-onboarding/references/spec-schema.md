@@ -60,8 +60,8 @@ See the [library review](../../../../infra-lens/examples/library-review.json), [
 Replaces legacy `pgSimulatorDefaults` (legacy specs remain 100% supported via automatic adapter):
 
 - **`kind: "connection-pool"`** (PostgreSQL, MySQL, SQL Server, Oracle):
-  - `title`, `subtitle`, `unit` (`"connections"`), `rollingMultiplier` (`2`), `adminReserve` (`5`), `apiLabel`, `workerLabel`, `jobLabel`, `listenLabel` (optional)
-  - `tiers[]`: `{ id, label, maxCapacity, computeUsd, sla, slaTier: "none"|"zonal"|"regional", ha: boolean }`
+  - `title`, `subtitle`, `unit` (`"connections"`), `rollingMultiplier` (example 2), `adminReserve` (example 5), `apiLabel`, `workerLabel`, `jobLabel`, `listenLabel` (optional)
+  - `tiers[]`: `{ id, label, maxCapacity, computeUsd, sla, slaTier?: "unknown"|"none"|"zonal"|"regional", ha?: boolean }`
   - `current` / `recommended`: `{ tier, maxInstances, workerInstances, apiPool, workerPool, jobPool, listenConnectionsPerApi }`
 - **`kind: "serverless-concurrency"`** (AWS Lambda, Azure Functions, Cloud Functions + DynamoDB/SQS):
   - `tiers[]`: `{ id, label, maxCapacity, sla, slaTier, ha }`
@@ -155,7 +155,7 @@ Defines ordered step-by-step interactive flow playback across both L2 environmen
 
 ### `multicloud`
 - `scaleToZeroVerdict`: `{ headline, canScaleToZero[], cannotScaleToZero[], tip }`.
-- `providers[]`: `{ id, name, compute, scaleToZero, database (or datastore / postgres), queue (or messaging), monthlyEst, verdict }`. Any provider ID is valid (`aws`, `gcp`, `azure`, `hetzner`, `oci`, `fly`, `cloudflare`, `selfhosted`, etc.).
+- `providers[]` needs distinct `id` values, `name`, and `compute` or `verdict`. Other fields include `scaleToZero`, `database` (or `datastore` / `postgres`), `queue` (or `messaging`) and `monthlyEst`. Any provider ID is valid (`aws`, `gcp`, `azure`, `hetzner`, `oci`, `fly`, `cloudflare`, `selfhosted`, etc.).
 
 ### `iamAndNetwork`
 - `ilbVerdict`: `{ neededNow: boolean, summary, reasons[], whenNeeded[] }`.
