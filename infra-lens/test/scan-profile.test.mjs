@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { scanRepository, VALID_REPO_KINDS } from "../src/scanner.mjs";
@@ -166,4 +167,68 @@ test("directives, prototypes and header declarations produce no native review pr
     "include/demo.h": macros + "\r\nstatic inline void f(char *a, char *b) { strcpy(a, b); }\r\n",
   });
   assert.deepEqual(spec.findings.map(f => f.file), ["include/demo.h:6"]);
+});
+
+// The 26-A labels predate this fix. UNIT stands for a body, DECL for a type,
+// and ◇ for an inert token. Empty expectations are negative controls.
+// Keep the original paths, CRLFs and columns so misses cannot cancel extras.
+test("all 190 labeled native fixtures retain exactly their annotated sites", t => {
+  const fixtures = JSON.parse(readFileSync(new URL("fixtures/native-sites.json", import.meta.url), "utf8"));
+  const files = Object.fromEntries(fixtures.map(({ file, text }) => [file, text]));
+  assert.equal(Object.keys(files).length, 190);
+  const spec = scan(t, files);
+  assert.deepEqual(spec.project.coverage.analyzed, Object.keys(files).sort());
+  const actual = new Map();
+  for (const f of spec.findings.filter(f => f.category === "Native code")) {
+    const { file, line, column, detail } = f.evidence;
+    assert.equal(f.file, file + ":" + line);
+    if (!actual.has(file)) actual.set(file, []);
+    actual.get(file).push({ api: detail.slice(0, -2), line, column });
+  }
+  const mismatches = fixtures.filter(({ file, expected }) =>
+    !isDeepStrictEqual(actual.get(file) || [], expected));
+  assert.deepEqual(mismatches.map(c => c.file), []);
+  assert.equal(actual.size, 63);
+  assert.equal([...actual.values()].flat().length, 66);
+});
+
+test("block prototypes and inclusion scopes are distinct from calls in bodies", t => {
+  const files = {
+    "src/unit.c": [
+      "void example() {",
+      "  typedef int Result;",
+      "  extern Result system(int);",
+      "  if (active) return system(◇);",
+      "  Result *gets(Result *);",
+      "  flag && system(◇);",
+      "  return system(◇);",
+      "}",
+    ].join("\n"),
+    "include/sub/inline.c": [
+      "const int item = system(◇);",
+      "int entries[] = { system(◇) };",
+      "inline int foo() { if (active) { return system(◇); } }",
+    ].join("\n"),
+    "usr/dummy-include/sub/view.cpp": [
+      'extern "C" {',
+      "  extern Result system(◇);",
+      "  int item = system(◇);",
+      "  inline int fn() { return system(◇); }",
+      "}",
+    ].join("\n"),
+    "src/include/view.hpp": [
+      "namespace sample {",
+      "  struct Example {",
+      "    Result system(◇);",
+      "    Result run() const { return system(◇); }",
+      "  };",
+      "}",
+    ].join("\n"),
+    "not-include/ok.c": "int item = system(◇);",
+  };
+  const got = scan(t, files).findings.filter(f => f.category === "Native code");
+  assert.deepEqual(got.map(f => f.file).sort(), [
+    "include/sub/inline.c:3", "not-include/ok.c:1", "src/include/view.hpp:4",
+    "src/unit.c:4", "src/unit.c:6", "src/unit.c:7", "usr/dummy-include/sub/view.cpp:4",
+  ]);
 });

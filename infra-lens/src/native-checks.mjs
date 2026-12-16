@@ -48,27 +48,54 @@ function withoutDirectives(text) {
   }).join("\n");
 }
 
+// At a statement boundary a type name (including a typedef) and pointer
+// qualifiers can introduce a prototype even inside a block. Leave expressions
+// such as "return ..." and "else ..." alone. This is a lexical test only.
+function declarationPrefix(prefix) {
+  if (!prefix || /\b(?:return|co_return|co_await|co_yield|throw|else|do|case|new|delete)\b/.test(prefix)) return false;
+  return /^[A-Za-z_]\w*(?:(?:::|\s+)[A-Za-z_]\w*)*[\s*]*$/.test(prefix);
+}
+
+// A namespace, linkage block, record or initializer also opens a brace.
+// Recognize function signatures and macro-generated bodies at the boundary.
+// Once inside a body, arbitrary nested blocks inherit that context.
+function opensBody(prefix) {
+  return /\)(?:\s*(?:const\b|volatile\b|noexcept\b|override\b|final\b|&))*(?:\s*->\s*[\w:*& ]+)?$/.test(prefix)
+    || /^[A-Z_][A-Z_0-9]*$/.test(prefix);
+}
+
 export function checkNativeCalls(path, text) {
   if (!/\b(?:strcpy|strcat|sprintf|gets|system|popen|malloc|calloc|memcpy)\b/.test(text)) return [];
   const code = withoutDirectives(text.replace(TRIVIA, s =>
     s.includes("\n") ? s.replace(/[^\n]+/g, run => " ".repeat(run.length)) : " ".repeat(s.length)));
-  const header = /\.(?:h|hpp|hxx|hh|inl)$/i.test(path);
+  const bodyOnly = /\.(?:h|hpp|hxx|hh|inl)$/i.test(path)
+    || /(?:^|[\\/])(?:include|usr[\\/]dummy-include)[\\/]/i.test(path);
   const findings = [];
   let offset = 0;
   let line = 1;
   let depth = 0;
+  let bodyDepth = 0;
+  let boundary = 0;
+  const prefixAt = index => code.slice(Math.max(boundary, index - 256), index).trim();
   for (const match of code.matchAll(CALL)) {
     for (; offset < match.index; offset++) {
-      if (code[offset] === "\n") line++;
-      if (code[offset] === "{") depth++;
-      if (code[offset] === "}") depth = Math.max(0, depth - 1);
+      const ch = code[offset];
+      if (ch === "\n") line++;
+      if (ch === "{") {
+        depth++;
+        if (bodyOnly && !bodyDepth && opensBody(prefixAt(offset))) bodyDepth = depth;
+      } else if (ch === "}") {
+        if (depth === bodyDepth) bodyDepth = 0;
+        depth = Math.max(0, depth - 1);
+      }
+      if (ch === ";" || ch === "{" || ch === "}") boundary = offset + 1;
     }
-    if (header && depth === 0) continue;
+    if (bodyOnly && !bodyDepth) continue;
     const api = match[1];
-    const prefix = code.slice(Math.max(0, match.index - 256), match.index).split(/[;{}]/).pop().trim();
+    const prefix = prefixAt(match.index);
     if (/(?:\.|->)$/.test(prefix)) continue;
     if (!depth && /^[\w\s*]+$/.test(prefix)) continue;
-    if (/^(?:(?:extern|static|inline|const|unsigned|signed)\s+)*(?:char|int|void|FILE)\s*\**$/.test(prefix)) continue;
+    if (declarationPrefix(prefix)) continue;
     let title, impact, fix;
     const open = match.index + match[0].length - 1;
     if (api === "malloc" || api === "calloc") {
