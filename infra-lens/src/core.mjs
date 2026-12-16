@@ -1,4 +1,5 @@
 import { assessmentView, decisionCounts, urgentVerifications } from "./assessment.mjs";
+import { availabilityFor, availabilityText, costHeadline, lineCalculation, priceScenario } from "./pricing.mjs";
 
 /**
  * Universal, zero-dependency, browser- and Node-compatible infrastructure analysis core.
@@ -109,12 +110,17 @@ export function getT(spec) {
 }
 
 export function classifySlaTier(tier) {
-  if (!tier) return "none";
-  if (tier.slaTier && ["none", "zonal", "regional"].includes(tier.slaTier)) return tier.slaTier;
-  if (tier.ha === true || /regional|multi-az|ha\b/i.test(String(tier.sla || ""))) return "regional";
-  if (tier.hasSla === false || /no\s*sla|sin\s*sla|best.?effort/i.test(String(tier.sla || ""))) return "none";
-  if (tier.hasSla === true || tier.sla) return "zonal";
-  return "none";
+  return availabilityFor(tier || {}).provider.tier;
+}
+
+function normalizeTier(t) {
+  const availability = availabilityFor(t);
+  const slaTier = availability.provider.tier;
+  const limit = Number(t.maxCapacity ?? t.maxConnections);
+  return {
+    ...t, availability, slaTier, hasSla: slaTier === "unknown" ? null : slaTier !== "none",
+    maxCapacity: limit, maxConnections: Number(t.maxConnections ?? limit),
+  };
 }
 
 export function classifyStatefulness(row) {
@@ -153,13 +159,7 @@ export function classifyGdprCategory(entry) {
 export function normalizeCapacityModel(spec) {
   if (spec?.capacityModel && typeof spec.capacityModel === "object") {
     const cm = spec.capacityModel;
-    const tiers = (cm.tiers || []).map((t) => ({
-      ...t,
-      maxCapacity: Number(t.maxCapacity ?? t.maxConnections ?? 100),
-      maxConnections: Number(t.maxConnections ?? t.maxCapacity ?? 100),
-      slaTier: classifySlaTier(t),
-      hasSla: classifySlaTier(t) !== "none",
-    }));
+    const tiers = (cm.tiers || []).map(normalizeTier);
     return {
       kind: cm.kind || "connection-pool",
       title: cm.title || "Capacity Simulator",
@@ -172,9 +172,7 @@ export function normalizeCapacityModel(spec) {
       apiLabel: cm.apiLabel || "API",
       workerLabel: cm.workerLabel || "Worker",
       jobLabel: cm.jobLabel || "Batch / Migrate Job",
-      tiers: tiers.length
-        ? tiers
-        : [{ id: "default", label: "Standard Tier", maxCapacity: 100, maxConnections: 100, computeUsd: 50, sla: "Zonal SLA", slaTier: "zonal", hasSla: true, ha: false }],
+      tiers,
       current: cm.current || {},
       recommended: cm.recommended || cm.current || {},
       formulaDescription: cm.formulaDescription || "",
@@ -184,13 +182,7 @@ export function normalizeCapacityModel(spec) {
 
   const pg = spec?.pgSimulatorDefaults;
   if (pg && typeof pg === "object") {
-    const tiers = (pg.tiers || []).map((t) => ({
-      ...t,
-      maxCapacity: Number(t.maxConnections ?? t.maxCapacity ?? 100),
-      maxConnections: Number(t.maxConnections ?? t.maxCapacity ?? 100),
-      slaTier: classifySlaTier(t),
-      hasSla: classifySlaTier(t) !== "none",
-    }));
+    const tiers = (pg.tiers || []).map(normalizeTier);
     return {
       kind: "connection-pool",
       title: pg.title || "Database Connection Pool Simulator",
@@ -203,9 +195,7 @@ export function normalizeCapacityModel(spec) {
       apiLabel: pg.apiLabel || "API",
       workerLabel: pg.workerLabel || "Worker",
       jobLabel: pg.jobLabel || "Migrate / CLI Job",
-      tiers: tiers.length
-        ? tiers
-        : [{ id: "standard", label: "Standard DB (max 100)", maxCapacity: 100, maxConnections: 100, computeUsd: 50, sla: "Zonal SLA", slaTier: "zonal", hasSla: true, ha: false }],
+      tiers,
       current: { workerInstances: 1, ...(pg.current || {}) },
       recommended: { workerInstances: 1, ...(pg.recommended || pg.current || {}) },
       formulaDescription: pg.formulaDescription || "",
@@ -213,24 +203,7 @@ export function normalizeCapacityModel(spec) {
     };
   }
 
-  return {
-    kind: "connection-pool",
-    title: "Capacity Simulator",
-    subtitle: "Rolling deploy peak utilization",
-    unit: "connections",
-    rollingMultiplier: 2,
-    adminReserve: 5,
-    listenLabel: "",
-    listenLegend: "",
-    apiLabel: "API",
-    workerLabel: "Worker",
-    jobLabel: "Job",
-    tiers: [{ id: "standard", label: "Standard Tier (max 100)", maxCapacity: 100, maxConnections: 100, computeUsd: 50, sla: "Zonal SLA", slaTier: "zonal", hasSla: true, ha: false }],
-    current: { maxInstances: 1, workerInstances: 1, apiPool: 5, workerPool: 5, jobPool: 2, listenConnectionsPerApi: 0, tier: "standard" },
-    recommended: { maxInstances: 1, workerInstances: 1, apiPool: 5, workerPool: 5, jobPool: 2, listenConnectionsPerApi: 0, tier: "standard" },
-    formulaDescription: "",
-    customMetrics: [],
-  };
+  return { tiers: [], current: {}, recommended: {} };
 }
 
 export function queryNodes(spec, { env, status, repo } = {}) {
@@ -283,11 +256,9 @@ export function queryFindings(spec, { sev, repo, category, node, profile, env, d
 }
 
 export function simulateCapacity(spec, params = {}) {
-  if (spec.project?.coverage && !spec.capacityModel && !spec.pgSimulatorDefaults) {
-    return { status: "NOT_ASSESSED", reason: "The scan has no capacity model." };
-  }
   const t = getT(spec);
   const cm = normalizeCapacityModel(spec);
+  if (!cm.tiers.length) return { status: "NOT_ASSESSED", reason: "No capacity tiers were supplied." };
   const defaults = cm.current || {};
   const tierId = params.tier || defaults.tier || cm.tiers[0].id;
   const tier = cm.tiers.find((x) => x.id === tierId);
@@ -318,7 +289,8 @@ export function simulateCapacity(spec, params = {}) {
       sla: activeTier.sla || "",
       slaTier: activeTier.slaTier,
       hasSla: activeTier.hasSla,
-      ha: Boolean(activeTier.ha),
+      ha: activeTier.availability.ha,
+      availability: activeTier.availability,
       inputs: { rps, avgDurationMs, burstFactor, queueWorkers },
       breakdown: {
         httpConcurrency,
@@ -364,7 +336,8 @@ export function simulateCapacity(spec, params = {}) {
       sla: activeTier.sla || "",
       slaTier: activeTier.slaTier,
       hasSla: activeTier.hasSla,
-      ha: Boolean(activeTier.ha),
+      ha: activeTier.availability.ha,
+      availability: activeTier.availability,
       inputs: { serviceCount, replicasPerService, cpuPerPod, surgePct },
       breakdown: {
         steadyPods,
@@ -406,7 +379,8 @@ export function simulateCapacity(spec, params = {}) {
       sla: activeTier.sla || "",
       slaTier: activeTier.slaTier,
       hasSla: activeTier.hasSla,
-      ha: Boolean(activeTier.ha),
+      ha: activeTier.availability.ha,
+      availability: activeTier.availability,
       inputs: { demand, burstMultiplier },
       breakdown: { demand, burstMultiplier, adminReserve: reserve, headroom },
       totalPeak,
@@ -452,7 +426,8 @@ export function simulateCapacity(spec, params = {}) {
     sla: activeTier.sla || "",
     slaTier: activeTier.slaTier,
     hasSla: activeTier.hasSla,
-    ha: Boolean(activeTier.ha),
+    ha: activeTier.availability.ha,
+    availability: activeTier.availability,
     inputs: { maxInstances, workerInstances, apiPool, workerPool, jobPool, listenPerApi, rollingMultiplier: mult },
     breakdown: {
       apiPoolRolling,
@@ -479,355 +454,8 @@ export function simulateCapacity(spec, params = {}) {
   };
 }
 
-/**
- * Evaluates a declarative cost line item for `costModel.mode === "formula"` (works for AWS Lambda/DynamoDB,
- * Azure Functions/Service Bus, Kubernetes clusters, or any custom stack without hardcoded provider logic).
- */
-function evalDeclarativeLineItem(item, values, tier) {
-  if (item.when) {
-    const condVal = values[item.when.dimension];
-    if (item.when.equals !== undefined && condVal !== item.when.equals) return 0;
-    if (item.when.notEquals !== undefined && condVal === item.when.notEquals) return 0;
-    if (item.when.truthy && !condVal) return 0;
-  }
-  let usd = Number(item.baseUsd ?? 0);
-  if (item.useTierCompute && tier) {
-    usd += Number(tier.computeUsd ?? 0);
-  }
-  if (item.cases && item.dimension) {
-    const k = String(values[item.dimension]);
-    if (Object.prototype.hasOwnProperty.call(item.cases, k)) {
-      usd += Number(item.cases[k]);
-    }
-  }
-  for (const term of item.terms || []) {
-    const v = Number(values[term.dimension] ?? 0);
-    const eff = Math.max(0, v - Number(term.freeUnits ?? 0));
-    const mult = term.multiplyByDimension ? Number(values[term.multiplyByDimension] ?? 1) : 1;
-    usd += eff * Number(term.ratePerUnitUsd ?? 0) * mult;
-  }
-  return Math.round(usd);
-}
-
-/**
- * Single Source of Truth cost estimator used identically by CLI, MCP, and HTML Studio.
- * Supports:
- *   1. Generic declarative formula mode (`costModel.mode === "formula"` or `costModel.lineItems` present)
- *   2. Managed Cloud Compute + DB + Queue + Edge mode (100% spec-driven labels, tiers & rates — zero hardcoded cloud names)
- */
 export function estimateCost(spec, params = {}) {
-  if (spec.project?.coverage && !spec.costModel) {
-    return { status: "NOT_ASSESSED", reason: "The scan has no cost model." };
-  }
-  const t = getT(spec);
-  const cm = normalizeCapacityModel(spec);
-  const m = spec.costModel || {};
-  const scenarios = m.scenarios || [];
-
-  // Allow resolving a named scenario preset first, then applying explicit overrides
-  let preset = null;
-  if (params.scenario) {
-    preset = scenarios.find((s) => s.id === params.scenario);
-    if (!preset) {
-      throw new Error(`Unknown cost scenario "${params.scenario}". Available: ${scenarios.map((s) => s.id).join(", ")}`);
-    }
-  } else if (scenarios.length > 0 && Object.keys(params).length === 0) {
-    preset = scenarios[0];
-  }
-  const merged = { ...(preset || {}), ...params };
-
-  // Mode 1: Generic Declarative Formula Cost Model (Serverless, K8s, Custom Cloud)
-  if (m.mode === "formula" || (Array.isArray(m.lineItems) && m.lineItems.length > 0)) {
-    const dims = m.dimensions || [];
-    const values = {};
-    for (const d of dims) {
-      const raw = merged[d.id] !== undefined ? merged[d.id] : d.default;
-      values[d.id] = d.type === "slider" || d.type === "number" ? Number(raw ?? 0) : d.type === "toggle" ? Boolean(raw) : raw;
-    }
-    const tierId = merged.tier || cm.current?.tier || cm.tiers[0]?.id;
-    const tier = cm.tiers.find((x) => x.id === tierId) || cm.tiers[0];
-    const lineItems = (m.lineItems || [])
-      .map((item) => {
-        const monthlyUsd = evalDeclarativeLineItem(item, values, tier);
-        const component = typeof item.label === "string"
-          ? item.label.replace(/\{(\w+)\}/g, (_, k) => (k === "tier" ? (tier?.label || "") : String(values[k] ?? "")))
-          : item.id;
-        return {
-          id: item.id,
-          component,
-          monthlyUsd,
-          detail: item.detail || "",
-          color: item.color || "var(--chart-1)",
-        };
-      })
-      .filter((x) => x.monthlyUsd > 0 || m.showZeroLineItems);
-
-    const totalMonthlyUsd = lineItems.reduce((s, i) => s + i.monthlyUsd, 0);
-    const unitDimId = m.unitMetric?.dimensionId;
-    const unitCount = unitDimId ? Math.max(1, Number(values[unitDimId] ?? 1)) : 1;
-    const unitCostUsd = Number((totalMonthlyUsd / unitCount).toFixed(2));
-    const slaTier = classifySlaTier(tier);
-    return {
-      mode: "formula",
-      cloudName: m.cloudName || "Cloud",
-      currency: m.currency || "USD",
-      scenario: preset?.id || null,
-      tier: tier?.id || null,
-      tierLabel: tier?.label || "",
-      slaTier,
-      billingModeApi: m.billingModeLabel || t.billingMetered,
-      dimensions: values,
-      unitMetricLabel: m.unitMetric?.label || "unit",
-      unitCount,
-      unitCostUsd,
-      totalMonthlyUsd,
-      lineItems,
-    };
-  }
-
-  // Mode 2: Managed Compute + Datastore + Queue + Edge Model (100% Spec-Driven Labels & Rates)
-  const L = m.labels || {};
-  const tierId = merged.tier
-    || (params.sla === false
-      ? (cm.tiers.find((x) => classifySlaTier(x) === "none")?.id || cm.tiers[0].id)
-      : params.sla === true
-        ? (cm.tiers.find((x) => classifySlaTier(x) !== "none")?.id || cm.tiers[0].id)
-        : (cm.recommended?.tier || cm.tiers[0].id));
-  const tier = cm.tiers.find((x) => x.id === tierId);
-  if (merged.tier && !tier) {
-    throw new Error(`Unknown tier "${merged.tier}". Available: ${cm.tiers.map((x) => x.id).join(", ")}`);
-  }
-  const activeTier = tier || cm.tiers[0];
-  const slaTier = classifySlaTier(activeTier);
-
-  const apiInst = Math.max(1, Number(merged.apiInstances ?? merged.inst ?? merged.maxInstances ?? cm.recommended?.maxInstances ?? 1));
-  const apiCpu = Number(merged.apiCpu ?? 1);
-  const wSelStr = String(merged.wSel || "");
-  let workerInst = merged.workerInstances !== undefined ? Number(merged.workerInstances) : undefined;
-  let workerVcpu = merged.workerVcpu !== undefined ? Number(merged.workerVcpu) : undefined;
-  if (wSelStr.includes(":")) {
-    const parts = wSelStr.split(":").map(Number);
-    if (workerInst === undefined) workerInst = Number.isFinite(parts[0]) ? parts[0] : 1;
-    if (workerVcpu === undefined) workerVcpu = Number.isFinite(parts[1]) ? parts[1] : 1;
-  }
-  if (workerInst === undefined) workerInst = Number(cm.recommended?.workerInstances ?? 1);
-  if (workerVcpu === undefined) workerVcpu = 1;
-  workerInst = Math.max(0, workerInst);
-
-  const activeHours = Number(merged.activeHours ?? merged.sseHours ?? merged.sse ?? 220);
-  const concurrentStreams = Number(merged.concurrentStreams ?? merged.streams ?? 0);
-  const storageGb = Number(merged.storageGb ?? merged.ssd ?? m.defaultStorageGb ?? 20);
-  const unitCount = Math.max(1, Number(merged.unitCount ?? merged.orgs ?? 15));
-  const queueMode = String(merged.queueMode ?? merged.valkey ?? (m.hasQueue === false ? "none" : "base"));
-  const stagingMode = String(
-    merged.stagingMode ?? merged.stg ?? (merged.staging === true ? "on" : "off"),
-  );
-  const cdnFrontend = merged.cdnFrontend !== undefined
-    ? Boolean(merged.cdnFrontend)
-    : merged.gcsFrontend !== undefined
-      ? Boolean(merged.gcsFrontend)
-      : merged.gcs !== undefined
-        ? Boolean(merged.gcs)
-        : true;
-  const wafEnabled = merged.wafEnabled !== undefined
-    ? Boolean(merged.wafEnabled)
-    : merged.armor !== undefined
-      ? Boolean(merged.armor)
-      : false;
-  const obsEnabled = merged.observabilityEnabled !== undefined
-    ? Boolean(merged.observabilityEnabled)
-    : merged.obs !== undefined
-      ? Boolean(merged.obs)
-      : true;
-
-  const threshold = Number(m.activeBillingThresholdHours ?? m.sseInstanceBillingThresholdHours ?? 0);
-  const hasActiveBilling = threshold > 0;
-  const useInstanceBilling = !hasActiveBilling || activeHours >= threshold;
-
-  const apiInstBase = Number(m.apiInstanceBillingMonthlyUsd ?? 46);
-  const apiIdleBase = Number(m.apiIdleMonthlyUsd ?? 10);
-  const apiActiveSlope = Number(m.apiActiveSlopeUsd ?? 54);
-  const apiCpuMult = apiCpu >= 2 ? Number(m.apiDoubleCpuMultiplier ?? 1.85) : 1;
-
-  const apiUnitUsd = useInstanceBilling
-    ? Math.round(apiInstBase * apiCpuMult)
-    : Math.round((apiIdleBase + (activeHours / 730) * apiActiveSlope) * apiCpuMult);
-  const apiUsd = apiUnitUsd * apiInst;
-
-  const workerHalfUsd = Number(m.workerHalfCpuMonthlyUsd ?? 11);
-  const workerOneUsd = Number(m.workerOneCpuMonthlyUsd ?? 26);
-  const workerUnitUsd = workerVcpu >= 1 ? workerOneUsd : workerHalfUsd;
-  const workerUsd = workerUnitUsd * workerInst;
-
-  const storageRate = Number(activeTier.ha ? (m.storageHaGbRateUsd ?? 0.34) : (m.storageGbRateUsd ?? 0.17));
-  const backupRate = Number(m.backupGbRateUsd ?? 0.06);
-  const dbComputeUsd = Number(
-    activeTier.computeUsd
-      ?? (slaTier === "none" ? (m.sqlNoSlaMonthlyUsd ?? 26) : (m.sqlSlaMonthlyUsd ?? 50)),
-  );
-  const dbStorageUsd = Math.round(storageGb * storageRate + storageGb * backupRate);
-  const dbUsd = dbComputeUsd + dbStorageUsd;
-
-  const queueBaseUsd = Number(m.queueMonthlyUsd ?? m.valkeyMonthlyUsd ?? 0);
-  const queueHaUsd = Number(m.queueHaMonthlyUsd ?? m.valkeyHaMonthlyUsd ?? 0);
-  const queueUsd = queueMode === "none" ? 0 : queueMode === "ha" ? queueHaUsd : queueBaseUsd;
-
-  const edgeBaseUsd = Number(m.edgeMonthlyUsd ?? m.albMonthlyUsd ?? 0);
-  const wafUsd = wafEnabled ? Number(m.wafMonthlyUsd ?? 12) : 0;
-  const edgeUsd = edgeBaseUsd + wafUsd;
-
-  const feUsd = cdnFrontend
-    ? Number(m.frontendCdnMonthlyUsd ?? m.frontendGcsCdnMonthlyUsd ?? 2)
-    : Number(m.frontendContainerMonthlyUsd ?? m.frontendCloudRunMonthlyUsd ?? 14);
-  const secUsd = Number(m.securityMonthlyUsd ?? m.kmsSecretsRegistryMonthlyUsd ?? 2);
-  const obsBase = Number(m.obsBaseMonthlyUsd ?? 4);
-  const obsPerUnit = Number(m.obsPerUnitMonthlyUsd ?? 0.12);
-  const obsUsd = obsEnabled ? Math.round(obsBase + unitCount * obsPerUnit) : 0;
-  const stagingUsd = stagingMode === "on"
-    ? Number(m.stagingEnvMonthlyUsd ?? 34)
-    : stagingMode === "zero"
-      ? Number(m.stagingZeroMonthlyUsd ?? 10)
-      : 0;
-
-  const concurrencyBase = Number(m.concurrencyBase ?? 80);
-  const streamsPerInst = Math.ceil(concurrentStreams / apiInst);
-  const recommendedConcurrency = Math.max(concurrencyBase, Math.ceil((streamsPerInst + 40) / 20) * 20);
-
-  const dbLabel = L.dbName || t.defaultDbName;
-  const apiLabel = L.apiName || t.defaultApiName;
-  const workerLabel = L.workerName || t.defaultWorkerName;
-  const queueLabel = queueMode === "ha"
-    ? (L.queueHaName || t.defaultQueueHaName)
-    : (L.queueBaseName || t.defaultQueueBaseName);
-  const edgeLabel = L.edgeName || t.defaultEdgeName;
-  const wafLabel = L.wafLabel || t.defaultWafName;
-  const feLabel = cdnFrontend
-    ? (L.frontendCdnName || t.defaultFrontendCdnName)
-    : (L.frontendContainerName || t.defaultFrontendContainerName);
-  const secLabel = L.securityName || t.defaultSecurityName;
-  const obsLabel = L.obsName || t.defaultObsName;
-  const stagingLabel = L.stagingLabel || t.defaultStagingName;
-
-  const lineItems = [
-    {
-      id: "db",
-      component: `${dbLabel} (${activeTier.label})`,
-      monthlyUsd: dbUsd,
-      detail: `$${dbComputeUsd} compute + $${dbStorageUsd} (${storageGb} GB + backups)`,
-      color: "var(--chart-1)",
-    },
-    {
-      id: "api",
-      component: `${apiLabel} (${apiInst}× ${apiCpu} vCPU · ${useInstanceBilling ? t.billingInstance : t.billingRequest})`,
-      monthlyUsd: apiUsd,
-      detail: hasActiveBilling
-        ? `${activeHours} h/mo${concurrentStreams > 0 ? ` · ${streamsPerInst} streams/inst` : ""}`
-        : `${apiInst} × $${apiUnitUsd}/mo`,
-      color: "var(--chart-2)",
-    },
-  ];
-  if (workerUsd > 0) {
-    lineItems.push({
-      id: "worker",
-      component: `${workerLabel} (${workerInst}× ${workerVcpu} vCPU)`,
-      monthlyUsd: workerUsd,
-      detail: `${workerInst} × $${workerUnitUsd}/mo`,
-      color: "var(--chart-3)",
-    });
-  }
-  if (queueUsd > 0) {
-    lineItems.push({
-      id: "queue",
-      component: queueLabel,
-      monthlyUsd: queueUsd,
-      detail: queueMode === "ha" ? "HA / Replica" : "Single node",
-      color: "var(--chart-4)",
-    });
-  }
-  if (edgeUsd > 0) {
-    lineItems.push({
-      id: "edge",
-      component: wafEnabled ? `${edgeLabel} + ${wafLabel}` : edgeLabel,
-      monthlyUsd: edgeUsd,
-      detail: wafEnabled ? `$${edgeBaseUsd} + $${wafUsd} WAF` : `$${edgeBaseUsd}`,
-      color: "var(--chart-5)",
-    });
-  }
-  if (feUsd > 0) {
-    lineItems.push({
-      id: "frontend",
-      component: feLabel,
-      monthlyUsd: feUsd,
-      detail: cdnFrontend ? "Static CDN" : "Container",
-      color: "var(--chart-6)",
-    });
-  }
-  if (obsUsd > 0) {
-    lineItems.push({
-      id: "obs",
-      component: obsLabel,
-      monthlyUsd: obsUsd,
-      detail: `$${obsBase} + ${unitCount} × $${obsPerUnit}`,
-      color: "var(--chart-2)",
-    });
-  }
-  if (secUsd > 0) {
-    lineItems.push({
-      id: "security",
-      component: secLabel,
-      monthlyUsd: secUsd,
-      detail: "KMS + Secrets + Registry",
-      color: "var(--muted-foreground)",
-    });
-  }
-  if (stagingUsd > 0) {
-    lineItems.push({
-      id: "staging",
-      component: `${stagingLabel} (${stagingMode === "on" ? "always-on" : "scale-to-0"})`,
-      monthlyUsd: stagingUsd,
-      detail: stagingMode === "on" ? "24/7" : "Scale-to-0",
-      color: "var(--muted-foreground)",
-    });
-  }
-
-  const totalMonthlyUsd = lineItems.reduce((s, i) => s + i.monthlyUsd, 0);
-  const unitCostUsd = Number((totalMonthlyUsd / unitCount).toFixed(2));
-  const unitMetricLabel = L.unitMetricLabel || (getLocale(spec) === "es" ? "org" : "unit");
-
-  return {
-    mode: "managed",
-    cloudName: m.cloudName || "Cloud",
-    currency: m.currency || "USD",
-    scenario: preset?.id || null,
-    tier: activeTier.id,
-    tierLabel: activeTier.label,
-    sla: activeTier.sla || "",
-    slaTier,
-    ha: Boolean(activeTier.ha),
-    billingModeApi: useInstanceBilling ? "instance-based" : "request-based",
-    activeHoursPerMonth: activeHours,
-    sseHoursPerMonth: activeHours,
-    activeBillingThresholdHours: threshold,
-    sseBillingThresholdHours: threshold,
-    concurrentStreams,
-    streamsPerInst,
-    recommendedConcurrency,
-    apiInstances: apiInst,
-    apiCpu,
-    workerInstances: workerInst,
-    workerVcpu,
-    storageGb,
-    queueMode,
-    stagingMode,
-    cdnFrontend,
-    wafEnabled,
-    observabilityEnabled: obsEnabled,
-    unitMetricLabel,
-    unitCount,
-    unitCostUsd,
-    totalMonthlyUsd,
-    lineItems,
-  };
+  return priceScenario(spec, params, normalizeCapacityModel(spec), getT(spec));
 }
 
 export function queryScaling(spec) {
@@ -2039,7 +1667,7 @@ function groupedFindings(findings, es) {
   ];
 }
 
-export function exportMarkdown(spec, { fullFindings = false, profile, env } = {}) {
+export function exportMarkdown(spec, { fullFindings = false, profile, env, cost = {} } = {}) {
   spec = assessmentView(spec, { profile, env });
   const t = getT(spec);
   const lines = [];
@@ -2083,6 +1711,21 @@ export function exportMarkdown(spec, { fullFindings = false, profile, env } = {}
         (f.decisions && Object.keys(f.decisions).length > 1 ? " · " + Object.entries(f.decisions).map(([id, d]) => id + " " + d.status).join(", ") : ""));
     }
     lines.push("");
+  }
+  if (spec.costModel || spec.project?.costSummary) {
+    const price = estimateCost(spec, cost);
+    lines.push("## Monthly cost estimate", "", "**" + findingCell(costHeadline(price)) + "**", "");
+    if (price.lineItems) {
+      if (price.status === "INCOMPLETE") lines.push("Unpriced inputs · " + price.missing.map(findingCell).join(", "), "");
+      lines.push("| Component | Quantity and unit price | USD/month |", "| --- | --- | ---: |");
+      for (const line of price.lineItems) {
+        const detail = [lineCalculation(line), line.detail].filter(Boolean).join(" · ");
+        lines.push("| " + findingCell(line.component) + " | " + findingCell(detail) + " | " + (line.monthlyUsd ?? "Unknown") + " |");
+      }
+      lines.push("", "Each line rounds to the nearest USD. " + price.assumptions.map(findingCell).join(" "), "");
+      lines.push("Covered component · " + findingCell(availabilityText(price.availability)), "");
+    }
+    if (spec.project?.costSummary) lines.push("Legacy cost context · " + findingCell(spec.project.costSummary), "");
   }
   if (active && spec.markdownSections?.length) lines.push("## Repository inventory", "", "The following scan notes cover the original repository.", "");
   for (const sec of spec.markdownSections || []) {

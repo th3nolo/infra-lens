@@ -29,6 +29,7 @@
     "infra-lens/",
     ".agents/skills/",
     "docs/production-assessments.md",
+    "docs/assessment-evidence.md",
     "README.md",
     "LICENSE"
   ],

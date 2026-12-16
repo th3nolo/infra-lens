@@ -80,6 +80,14 @@ jobs:
           CHROME_BIN: /usr/bin/google-chrome
         run: node --test infra-lens/test/production-assessment.test.mjs
 
+      - name: Check pricing, provider terms and focused assessments
+        run: node --test infra-lens/test/pricing.test.mjs
+
+      - name: Exercise report controls and exports in offline Studio
+        env:
+          CHROME_BIN: /usr/bin/google-chrome
+        run: node --test infra-lens/test/report-studio.test.mjs
+
       - name: Test offline Studio and exports with 20,000 findings
         env:
           CHROME_BIN: /usr/bin/google-chrome

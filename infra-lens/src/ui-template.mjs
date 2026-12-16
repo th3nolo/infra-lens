@@ -5,8 +5,8 @@ import { gzipSync } from "node:zlib";
 import { createBuildOverview } from "./build-overview.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const CORE_SOURCE = ["assessment.mjs", "core.mjs"].map(name =>
-  readFileSync(resolve(__dirname, name), "utf8").replace(/^import .* from "\.\/assessment\.mjs";\r?$/gm, "")
+const CORE_SOURCE = ["assessment.mjs", "pricing.mjs", "core.mjs"].map(name =>
+  readFileSync(resolve(__dirname, name), "utf8").replace(/^import .* from "\.\/[\w-]+\.mjs";\r?$/gm, "")
     .replace(/^export\s+(?=(?:const|function|let|var|class)\b)/gm, "")).join("\n");
 
 function escapeHtml(s) {
@@ -349,6 +349,8 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       display: flex; flex-direction: column; justify-content: center; gap: 1px;
       padding: 2px 12px;
     }
+    #cost-headline { max-width: 19rem; white-space: normal; font-size: 13px; }
+    #cost-total-badge { white-space: normal; line-height: 1.4; }
     .metric-item + .metric-item { border-left: 1px solid var(--border); }
     .metric-label { font-size: 10px; color: var(--muted-foreground); text-transform: uppercase; letter-spacing: .05em; font-weight: 600; line-height: 1.2; }
     .metric-val { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; color: var(--foreground); font-variant-numeric: tabular-nums; letter-spacing: -0.015em; line-height: 1.3; }
@@ -989,33 +991,9 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       render();
     }
 
-    function initCostState() {
-      const sc0 = (COST_M.scenarios || [])[0] || {};
-      if (IS_FORMULA_COST) {
-        const out = { tier: sc0.tier || CM.current?.tier || CM.tiers[0]?.id, scenario: sc0.id || null };
-        for (const d of COST_M.dimensions || []) {
-          out[d.id] = sc0[d.id] !== undefined ? sc0[d.id] : d.default;
-        }
-        return out;
-      }
-      const rec = CM.recommended || CM.current || {};
-      return {
-        scenario: sc0.id || null,
-        tier: sc0.tier || rec.tier || CM.tiers[0]?.id,
-        apiInstances: Number(sc0.apiInstances ?? sc0.inst ?? rec.maxInstances ?? 1),
-        apiCpu: Number(sc0.apiCpu ?? 1),
-        workerInstances: sc0.workerInstances !== undefined ? Number(sc0.workerInstances) : (String(sc0.wSel || "").includes(":") ? Number(String(sc0.wSel).split(":")[0]) : Number(rec.workerInstances ?? 1)),
-        workerVcpu: Number(sc0.workerVcpu ?? (String(sc0.wSel || "").split(":")[1] || 1)),
-        activeHours: Number(sc0.activeHours ?? sc0.sseHours ?? sc0.sse ?? 220),
-        concurrentStreams: Number(sc0.concurrentStreams ?? sc0.streams ?? 30),
-        storageGb: Number(sc0.storageGb ?? sc0.ssd ?? COST_M.defaultStorageGb ?? 20),
-        unitCount: Number(sc0.unitCount ?? sc0.orgs ?? 15),
-        queueMode: String(sc0.queueMode ?? sc0.valkey ?? (COST_M.hasQueue === false ? "none" : "base")),
-        stagingMode: String(sc0.stagingMode ?? sc0.stg ?? "off"),
-        cdnFrontend: sc0.cdnFrontend !== undefined ? Boolean(sc0.cdnFrontend) : sc0.gcs !== undefined ? Boolean(sc0.gcs) : true,
-        wafEnabled: sc0.wafEnabled !== undefined ? Boolean(sc0.wafEnabled) : sc0.armor !== undefined ? Boolean(sc0.armor) : false,
-        observabilityEnabled: sc0.observabilityEnabled !== undefined ? Boolean(sc0.observabilityEnabled) : sc0.obs !== undefined ? Boolean(sc0.obs) : true,
-      };
+    function initCostState(scenario) {
+      const res = estimateCost(SPEC, { scenario });
+      return { ...res.inputs, scenario: res.scenario, tier: res.tier };
     }
 
     function esc(s) {
@@ -2068,9 +2046,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       const pending = results.decisions?.verify ?? fSummary.high;
       const activeViewObj = getView(SPEC, state.activeViewId || state.env) || {};
       const costPreview = estimateCost(SPEC, state.cost);
-      const costDisplay = SPEC.project?.costSummary || (costPreview.status === "NOT_ASSESSED"
-        ? (LOCALE === "es" ? "Sin evaluar" : "Not assessed")
-        : "~$" + costPreview.totalMonthlyUsd + "/mo");
+      const costDisplay = costHeadline(costPreview);
       const cmpAObj = state.compareViewA || state.compareViewB
         ? (state.compareViewA ? getView(SPEC, state.compareViewA) : { nodes: [] })
         : (SPEC.environments[state.compareA] || {});
@@ -2100,7 +2076,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
               '<div class="metric-item"><span class="metric-label">' + (results.decisions ? (LOCALE === "es" ? "Bloqueos" : "Blockers") : T.kpiCritical) + '</span><span class="metric-val">' + (blocking > 0 ? '<span class="dot" style="background:var(--error);"></span>' : '') + blocking + '</span></div>' +
               '<div class="metric-item"><span class="metric-label">' + (results.decisions ? (LOCALE === "es" ? "Por verificar" : "To verify") : T.kpiHigh) + '</span><span class="metric-val">' + (pending > 0 ? '<span class="dot" style="background:var(--warning);"></span>' : '') + pending + '</span></div>' +
               '<div class="metric-item"><span class="metric-label">' + T.kpiNodes + '</span><span class="metric-val">' + esc(nodesDisplay) + '</span></div>' +
-              '<div class="metric-item"><span class="metric-label">' + T.kpiCost + '</span><span class="metric-val">' + esc(costDisplay) + '</span></div>' +
+              '<div class="metric-item"><span class="metric-label">' + T.kpiCost + '</span><span class="metric-val" id="cost-headline">' + esc(costDisplay) + '</span></div>' +
             '</div>' +
             '<div class="toolbar-group">' +
               '<button class="btn btn-sm" data-action="toggle-theme" title="Toggle theme (T)">' + (currentTheme === "dark" ? "☀ Light" : "☾ Dark") + '</button>' +
@@ -3067,7 +3043,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
           limitMarker +
         '</div>' +
         legendHtml +
-        '<div class="xs">' + esc(res.verdict) + '</div>';
+        '<div class="xs">' + esc(res.verdict) + '</div><div class="xs muted">' + esc(availabilityText(res.availability)) + '</div>';
     }
 
     function poolSuffix(lbl) {
@@ -3125,28 +3101,30 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
 
     function sliderRow(id, label, val, min, max, step, unit) {
       return '<div class="col" style="gap:3px;">' +
-        '<div class="row-between xs"><span class="muted">' + esc(label) + '</span><span class="mono bold" data-val-for="' + id + '" data-unit="' + esc(unit || "") + '">' + val + ' ' + esc(unit || "") + '</span></div>' +
-        '<input type="range" id="' + id + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + val + '" />' +
+        '<div class="row-between xs"><span class="muted">' + esc(label) + '</span><span class="mono bold" data-val-for="' + id + '" data-unit="' + esc(unit || "") + '">' + esc(val) + ' ' + esc(unit || "") + '</span></div>' +
+        '<input type="range" id="' + id + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + esc(val) + '" />' +
       '</div>';
     }
 
     function renderCostResultInner(res) {
-      const total = Math.max(1, res.totalMonthlyUsd);
-      const maxLine = Math.max(1, ...res.lineItems.map((l) => l.monthlyUsd));
-      const slaBadgeText = res.slaTier === "regional" ? CORE_I18N[LOCALE].slaRegional : res.slaTier === "zonal" ? CORE_I18N[LOCALE].slaZonal : CORE_I18N[LOCALE].slaNone;
-      const slaBadgeCls = res.slaTier === "regional" ? "badge-ok" : res.slaTier === "zonal" ? "badge-primary" : "badge-warn";
-      return '<div class="grid-3">' +
-        '<div class="subcard"><div class="xs muted">' + T.costPerUnit(res.unitMetricLabel) + '</div><div class="bold num">$' + fmtUsd(res.unitCostUsd) + '</div></div>' +
-        '<div class="subcard"><div class="xs muted">' + T.costBilling + '</div><div class="bold sm">' + esc(res.billingModeApi) + '</div></div>' +
-        '<div class="subcard"><div class="xs muted">' + T.costSla + '</div><div><span class="badge ' + slaBadgeCls + '">' + esc(slaBadgeText) + '</span></div></div>' +
-      '</div>' +
-      '<div class="col" style="gap:8px;">' + res.lineItems.map((l) => {
-        const pct = Math.round((l.monthlyUsd / total) * 100);
-        return '<div class="col" style="gap:3px;">' +
-          '<div class="row-between xs"><span>' + esc(l.component) + '</span><span class="mono num"><span class="muted" style="margin-right:8px;">' + pct + '%</span><strong style="color:var(--foreground);">$' + fmtUsd(l.monthlyUsd) + '</strong></span></div>' +
-          '<div class="bar-track" style="height:5px;"><div class="bar-fill" style="width:' + Math.max(2, Math.round((l.monthlyUsd / maxLine) * 100)) + '%;background:var(--bar-cost);"></div></div>' +
-        '</div>';
-      }).join("") + '</div>';
+      const complete = res.status === "ESTIMATE";
+      const maxLine = Math.max(1, ...res.lineItems.map(l => l.monthlyUsd || 0));
+      const context = res.narrative ? '<div class="xs muted">Legacy cost context · ' + esc(res.narrative) + '</div>' : "";
+      return (complete ? "" : '<div class="subcard sm" role="status">Known subtotal USD ' + esc(res.knownSubtotalUsd) +
+        ' · Unpriced inputs · ' + esc(res.missing.join(", ")) + '</div>') +
+        '<div class="row-between"><span class="xs muted">' + esc(T.costPerUnit(res.unitMetricLabel)) + '</span>' +
+        '<strong class="num">' + (res.unitCostUsd == null ? "Unknown" : "USD " + fmtUsd(res.unitCostUsd)) + '</strong></div>' +
+        '<div class="xs muted">' + esc(res.billingModeApi) + ' · Rounded to whole USD per line</div>' +
+        '<div class="col" style="gap:10px;">' + res.lineItems.map(l => {
+          return '<div class="col" data-cost-line="' + esc(l.id) + '" style="gap:3px;">' +
+            '<div class="row-between sm"><span>' + esc(l.component) + '</span><strong class="num">' +
+            (l.monthlyUsd == null ? "Unknown" : "USD " + fmtUsd(l.monthlyUsd)) + '</strong></div>' +
+            '<div class="xs muted">' + esc([lineCalculation(l), l.detail].filter(Boolean).join(" · ")) + '</div>' +
+            (l.monthlyUsd == null ? '' : '<div class="bar-track" style="height:4px;"><div class="bar-fill" style="width:' +
+              Math.round(l.monthlyUsd / maxLine * 100) + '%;background:var(--bar-cost);"></div></div>') + '</div>';
+        }).join("") + '</div>' +
+        '<div class="subcard xs" id="cost-coverage">' + esc(availabilityText(res.availability)) + '</div>' +
+        res.assumptions.map(item => '<div class="xs muted">' + esc(item) + '</div>').join("") + context;
     }
 
     function renderCostEstimatorCard() {
@@ -3165,8 +3143,8 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
             return '<div class="row-between xs"><span class="muted">' + esc(d.label) + '</span><select class="select" data-cost-dim="' + esc(d.id) + '">' +
               (d.options || []).map((o) => '<option value="' + esc(o.value) + '"' + (String(val) === String(o.value) ? " selected" : "") + '>' + esc(o.label) + '</option>').join("") + '</select></div>';
           }
-          return '<div class="col" style="gap:3px;"><div class="row-between xs"><span class="muted">' + esc(d.label) + '</span><span class="mono bold" data-val-for="dim-' + esc(d.id) + '" data-unit="' + esc(d.unit || "") + '">' + val + ' ' + esc(d.unit || "") + '</span></div>' +
-            '<input type="range" data-cost-dim="' + esc(d.id) + '" min="' + d.min + '" max="' + d.max + '" step="' + (d.step || 1) + '" value="' + val + '" /></div>';
+          return '<div class="col" style="gap:3px;"><div class="row-between xs"><span class="muted">' + esc(d.label) + '</span><span class="mono bold" data-val-for="dim-' + esc(d.id) + '" data-unit="' + esc(d.unit || "") + '">' + esc(val) + ' ' + esc(d.unit || "") + '</span></div>' +
+            '<input type="range" data-cost-dim="' + esc(d.id) + '" min="' + esc(d.min) + '" max="' + esc(d.max) + '" step="' + esc(d.step || 1) + '" value="' + esc(val) + '" /></div>';
         }).join("") + '</div>';
       } else {
         const L = COST_M.labels || {};
@@ -3179,7 +3157,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
               : '') +
           '</div>' +
           '<div class="col" style="gap:8px;">' +
-            sliderRow("cost-storage", es ? "Almacenamiento BD" : "DB Storage", state.cost.storageGb, 10, 500, 10, "GB") +
+            sliderRow("cost-storage", es ? "Almacenamiento BD" : "DB Storage", state.cost.storageGb, 0, 500, 1, "GB") +
             sliderRow("cost-units", (es ? "Escala (" : "Scale (") + (L.unitMetricLabel || "units") + ")", state.cost.unitCount, 1, 200, 1, L.unitMetricLabel || "units") +
             '<div class="row" style="gap:8px;flex-wrap:wrap;">' +
               '<label class="row xs"><input type="checkbox" id="cost-waf"' + (state.cost.wafEnabled ? " checked" : "") + '/>' + esc(L.wafLabel || "WAF") + '</label>' +
@@ -3197,14 +3175,16 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       return '<div class="card col">' +
         '<div class="row-between">' +
           '<div><div class="bold">' + T.costTitle + ' (' + esc(res.cloudName) + ')</div><div class="xs muted">' + esc(COST_M.subtitle || "") + '</div></div>' +
-          '<div id="cost-total-badge" class="badge badge-neutral num" style="font-size:14px;padding:4px 11px;color:var(--foreground);">~$' + fmtUsd(res.totalMonthlyUsd) + ' ' + esc(res.currency) + '/mo</div>' +
+          '<div id="cost-total-badge" class="badge badge-neutral num" style="font-size:14px;padding:4px 11px;color:var(--foreground);">' + esc(costHeadline(res)) + '</div>' +
         '</div>' +
         (scenarios.length
           ? '<div class="row" style="gap:6px;">' + scenarios.map((s) =>
               '<button class="btn btn-sm' + (s.tone === "critical" ? " btn-danger" : state.cost.scenario === s.id ? " active" : "") + '" data-action="cost-scenario" data-val="' + esc(s.id) + '">' + esc(s.label) + '</button>'
             ).join("") + '</div>'
           : '') +
-        controlsHtml +
+        '<div class="row" style="gap:8px;"><button class="btn btn-sm" data-action="cost-reset">' +
+        (es ? "Restablecer" : "Reset scenario") + '</button><button class="btn btn-sm" data-action="export-cost">' +
+        (es ? "Exportar" : "Export estimate") + ' JSON</button></div>' + controlsHtml +
         '<div id="cost-result-box" class="col" style="gap:10px;">' + renderCostResultInner(res) + '</div>' +
       '</div>';
     }
@@ -3244,10 +3224,9 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         '</div>' +
       '</div>';
 
-      const scan = SPEC.project?.coverage;
-      const capacity = !scan || SPEC.capacityModel || SPEC.pgSimulatorDefaults ? renderCapacitySimulatorCard() : "";
-      const costs = !scan || SPEC.costModel ? renderCostEstimatorCard() : "";
-      const scaling = !scan || SPEC.scaling ? matrixHtml + stagesHtml : "";
+      const capacity = CM.tiers.length ? renderCapacitySimulatorCard() : "";
+      const costs = SPEC.costModel ? renderCostEstimatorCard() : "";
+      const scaling = SPEC.scaling ? matrixHtml + stagesHtml : "";
       if (!capacity && !costs && !scaling) return renderUnassessed();
       return '<div class="grid-2">' + capacity + costs + '</div>' + scaling;
     }
@@ -3513,7 +3492,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     }
 
     function renderMarkdownTab() {
-      const fullMd = exportMarkdown(SPEC);
+      const fullMd = exportMarkdown(SPEC, { cost: state.cost });
       const envCount = ENV_KEYS.length;
       const viewKeys = Object.keys(SPEC.views || {});
       const flowStepKeys = Object.keys(SPEC.flowSteps || {});
@@ -3523,7 +3502,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         "# UNIX CLI (grep / jq / Select-String friendly)",
         "node infra-lens/bin/infra-lens.mjs findings --spec infra-spec.json --sev critical",
         "node infra-lens/bin/infra-lens.mjs capacity --spec infra-spec.json --maxInstances 2 --apiPool 5",
-        "node infra-lens/bin/infra-lens.mjs cost --spec infra-spec.json --scenario " + ((COST_M.scenarios && COST_M.scenarios[0]?.id) || "prod"),
+        "node infra-lens/bin/infra-lens.mjs cost --spec infra-spec.json --scenario " + (state.cost.scenario || "<scenario>"),
         "node infra-lens/bin/infra-lens.mjs internals --spec infra-spec.json --env " + (sampleDrill ? sampleDrill.env : ENV_KEYS[0]) + " --node " + (sampleDrill ? sampleDrill.nodeId : "api"),
         "node infra-lens/bin/infra-lens.mjs flow --spec infra-spec.json --flow " + (flowStepKeys[0] || "web"),
         "node infra-lens/bin/infra-lens.mjs diff --spec infra-spec.json --from " + ENV_KEYS[0] + " --to " + ENV_KEYS[ENV_KEYS.length - 1],
@@ -3873,38 +3852,25 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
             render();
           } else if (act === "cost-scenario") {
             const sc = (COST_M.scenarios || []).find((s) => s.id === val);
+            state.cost = initCostState(val);
             if (sc) {
-              state.cost.scenario = sc.id;
-              if (sc.tier) { state.cost.tier = sc.tier; state.cap.tier = sc.tier; }
-              if (IS_FORMULA_COST) {
-                for (const d of COST_M.dimensions || []) {
-                  if (sc[d.id] !== undefined) state.cost[d.id] = sc[d.id];
-                }
-              } else {
-                if (sc.inst !== undefined || sc.apiInstances !== undefined) {
-                  const v = Number(sc.apiInstances ?? sc.inst);
-                  state.cost.apiInstances = v; state.cap.maxInstances = v;
-                }
+              if (sc.tier) state.cap.tier = sc.tier;
+              if (!IS_FORMULA_COST) {
+                state.cap.maxInstances = state.cost.apiInstances;
+                state.cap.workerInstances = state.cost.workerInstances;
                 if (sc.api !== undefined) state.cap.apiPool = Number(sc.api);
                 if (sc.worker !== undefined) state.cap.workerPool = Number(sc.worker);
                 if (sc.job !== undefined) state.cap.jobPool = Number(sc.job);
-                if (sc.wSel && String(sc.wSel).includes(":")) {
-                  const [wi, wc] = String(sc.wSel).split(":").map(Number);
-                  state.cost.workerInstances = wi; state.cost.workerVcpu = wc; state.cap.workerInstances = wi;
-                }
-                if (sc.workerInstances !== undefined) { state.cost.workerInstances = Number(sc.workerInstances); state.cap.workerInstances = Number(sc.workerInstances); }
-                if (sc.apiCpu !== undefined) state.cost.apiCpu = Number(sc.apiCpu);
-                if (sc.activeHours !== undefined || sc.sse !== undefined) state.cost.activeHours = Number(sc.activeHours ?? sc.sse);
-                if (sc.storageGb !== undefined || sc.ssd !== undefined) state.cost.storageGb = Number(sc.storageGb ?? sc.ssd);
-                if (sc.unitCount !== undefined || sc.orgs !== undefined) state.cost.unitCount = Number(sc.unitCount ?? sc.orgs);
-                if (sc.queueMode !== undefined || sc.valkey !== undefined) state.cost.queueMode = String(sc.queueMode ?? sc.valkey);
-                if (sc.stagingMode !== undefined || sc.stg !== undefined) state.cost.stagingMode = String(sc.stagingMode ?? sc.stg);
-                if (sc.cdnFrontend !== undefined || sc.gcs !== undefined) state.cost.cdnFrontend = Boolean(sc.cdnFrontend ?? sc.gcs);
-                if (sc.wafEnabled !== undefined || sc.armor !== undefined) state.cost.wafEnabled = Boolean(sc.wafEnabled ?? sc.armor);
-                if (sc.observabilityEnabled !== undefined || sc.obs !== undefined) state.cost.observabilityEnabled = Boolean(sc.observabilityEnabled ?? sc.obs);
               }
               render();
             }
+          } else if (act === "cost-reset") {
+            state.cost = initCostState(state.cost.scenario);
+            if (state.cost.tier) state.cap.tier = state.cost.tier;
+            render();
+          } else if (act === "export-cost") {
+            downloadFile((SPEC.project?.id || "infra") + "-estimate.json",
+              JSON.stringify(estimateCost(SPEC, state.cost), null, 2), "application/json");
           } else if (act === "export-jira") {
             const csv = exportSelectedTickets("jira-csv");
             downloadFile((SPEC.project?.id || "infra") + "-jira-tickets.csv", csv, "text/csv");
@@ -3915,7 +3881,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
             const md = exportSelectedTickets("md");
             copyText(md, T.copied);
           } else if (act === "copy-md") {
-            copyText(exportMarkdown(SPEC, { fullFindings: true }), T.copied);
+            copyText(exportMarkdown(SPEC, { fullFindings: true, cost: state.cost }), T.copied);
           } else if (act === "toggle-theme") {
             currentTheme = currentTheme === "dark" ? "light" : "dark";
             applyTheme(currentTheme);
@@ -3926,7 +3892,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
           } else if (act === "export-spec") {
             downloadFile((SPEC.project?.id || "infra") + "-spec.json", JSON.stringify(SPEC.activeAssessment ? { ...SOURCE_SPEC, assessmentPlan: { ...SOURCE_SPEC.assessmentPlan, defaultProfile: SPEC.activeAssessment.id } } : SOURCE_SPEC, null, 2), "application/json");
           } else if (act === "download-md") {
-            downloadFile((SPEC.project?.id || "infra") + "-infra-analysis.md", exportMarkdown(SPEC, { fullFindings: true }), "text/markdown");
+            downloadFile((SPEC.project?.id || "infra") + "-infra-analysis.md", exportMarkdown(SPEC, { fullFindings: true, cost: state.cost }), "text/markdown");
           }
         });
       });
@@ -4110,7 +4076,9 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         const box = document.getElementById("cost-result-box");
         if (box) box.innerHTML = renderCostResultInner(res);
         const badge = document.getElementById("cost-total-badge");
-        if (badge) badge.textContent = "~$" + fmtUsd(res.totalMonthlyUsd) + " " + res.currency + "/mo";
+        if (badge) badge.textContent = costHeadline(res);
+        const headline = document.getElementById("cost-headline");
+        if (headline) headline.textContent = costHeadline(res);
         document.querySelectorAll('[data-action="cost-scenario"]').forEach((btn) => {
           btn.classList.toggle("active", Boolean(state.cost.scenario) && btn.dataset.val === state.cost.scenario);
         });
@@ -4151,7 +4119,6 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         if (el) el.addEventListener("input", (e) => {
           const v = Number(e.target.value);
           fn(v);
-          state.cost.scenario = null;
           updateValLabel(id, v);
           updateCostLive();
         });
@@ -4161,12 +4128,12 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       bindCostRange("cost-hours", (v) => { state.cost.activeHours = v; });
       bindCostRange("cost-storage", (v) => { state.cost.storageGb = v; });
       bindCostRange("cost-units", (v) => { state.cost.unitCount = v; });
-      const bindToggle = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener("change", (e) => { fn(e.target.checked); state.cost.scenario = null; updateCostLive(); }); };
+      const bindToggle = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener("change", (e) => { fn(e.target.checked); updateCostLive(); }); };
       bindToggle("cost-waf", (v) => { state.cost.wafEnabled = v; });
       bindToggle("cost-cdn", (v) => { state.cost.cdnFrontend = v; });
       bindToggle("cost-obs", (v) => { state.cost.observabilityEnabled = v; });
-      bindSelect("cost-queue", (v) => { state.cost.queueMode = v; state.cost.scenario = null; updateCostLive(); });
-      bindSelect("cost-stg", (v) => { state.cost.stagingMode = v; state.cost.scenario = null; updateCostLive(); });
+      bindSelect("cost-queue", (v) => { state.cost.queueMode = v; updateCostLive(); });
+      bindSelect("cost-stg", (v) => { state.cost.stagingMode = v; updateCostLive(); });
 
       // Formula Cost dimensions
       document.querySelectorAll("[data-cost-dim]").forEach((el) => {
@@ -4175,7 +4142,6 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         el.addEventListener(ev, () => {
           const v = el.type === "checkbox" ? el.checked : el.type === "range" ? Number(el.value) : el.value;
           state.cost[dimId] = v;
-          state.cost.scenario = null;
           if (el.type === "range") updateValLabel("dim-" + dimId, v);
           updateCostLive();
         });

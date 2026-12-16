@@ -1,0 +1,36 @@
+# Evidence in adoption reviews
+
+An adoption review answers a question about a specific use. Keep the source scan intact and add the operator's requirements with a [deployment plan](production-assessments.md). A section can be left open when the evidence is missing.
+
+## Prices and availability
+
+`cost` and `export-md` accept the same scenario, tier and cost inputs. Studio applies an edit to the selected preset, marks the estimate as adjusted and starts from the original values on reset or a preset change. **Export estimate JSON** saves the effective inputs and breakdown. **Export spec** preserves the underlying model. The old `project.costSummary` is narrative context only.
+
+```sh
+node infra-lens/bin/infra-lens.mjs cost --spec infra-lens/examples/acme-saas.json --scenario pilot --api-instances 3
+node infra-lens/bin/infra-lens.mjs export-md --spec infra-lens/examples/acme-saas.json --scenario pilot --api-instances 3
+```
+
+The pilot estimate changes from USD 231 to USD 269 per month when adding the third USD 38 instance. Rates are in USD. Each line rounds to the nearest whole dollar, with half dollars rounded up. The managed API rate rounds per instance before multiplication. Formula terms subtract free units before multiplying by quantity and rate. List workload and rate assumptions in `costModel.assumptions`. Specify zero for a known free component. A missing active rate leaves `totalMonthlyUsd` and `unitCostUsd` null with an `INCOMPLETE` result. The known subtotal excludes unpriced lines. A missing model yields `NOT_ASSESSED`.
+
+For a checked amount or range, add entries like this to `costModel.estimates`. Each entry covers the original named scenario. Use either `total` or both inclusive endpoints.
+
+```json
+[
+  { "scenario": "starter", "currency": "USD", "period": "month", "rounding": "nearest-dollar-per-line", "total": 137 },
+  { "scenario": "pilot", "currency": "USD", "period": "month", "rounding": "nearest-dollar-per-line", "min": 220, "max": 240 }
+]
+```
+
+A capacity tier may describe independent facts about topology, a provider agreement, an operator objective and a measured outcome. This example uses illustrative values.
+
+```json
+{
+  "ha": true,
+  "agreement": { "tier": "regional", "component": "Orders database", "source": "Database agreement v3, clause 4" },
+  "serviceObjective": "99.5% successful checkout requests",
+  "measuredAvailability": { "value": "99.4%", "window": "2026 Q2", "source": "Checkout report Q2" }
+}
+```
+
+The agreement covers only the named dependency. Legacy `slaTier` values remain available. The exact labels “Zonal SLA” and “Regional SLA” are treated as declarations with an unknown source. An HA flag, replica count, `hasSla: true` alone or vague text leaves the tier unknown. An explicit denial, “No SLA”, “Sin SLA” or “Best effort” means none. Conflicts fail validation. `--sla true` requires a zonal or regional declaration. `--no-sla` requires explicit absence. Neither filter chooses unknown terms.

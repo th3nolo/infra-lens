@@ -506,13 +506,15 @@ if (infraLensDir) {
 
     // Verify engine math runs cleanly
     const capRes = engMod.simulateCapacity(spec);
-    if (isScan && !cm) {
+    if (!cm) {
       if (capRes.status !== "NOT_ASSESSED" || capRes.totalPeak != null) err("Scan invents capacity without a model.");
     } else if (!Number.isFinite(capRes.totalPeak)) err("simulateCapacity returned non-numeric totalPeak.");
     const costRes = engMod.estimateCost(spec);
-    if (isScan && !spec.costModel) {
+    if (!spec.costModel) {
       if (costRes.status !== "NOT_ASSESSED" || costRes.totalMonthlyUsd != null) err("Scan invents costs without a model.");
-    } else if (!Number.isFinite(costRes.totalMonthlyUsd)) err("estimateCost returned non-numeric totalMonthlyUsd.");
+    }
+    const { pricingErrors } = await import(pathToFileURL(resolve(infraLensDir, "src/pricing.mjs")).href);
+    pricingErrors(spec, engMod.estimateCost).forEach(err);
 
     // Verify standalone HTML syntax, zero external CDN scripts, and embedded :root vars
     const html = uiMod.renderStudioHtml(spec);
