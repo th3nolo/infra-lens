@@ -54,13 +54,13 @@ export function beginRevision(root) {
   };
 }
 
-export function scanMetadata(revision, kind, kindOverride, coverage, appliedRules, rules, includeExcerpts) {
+export function scanMetadata(revision, kind, kindOverride, coverage, appliedRules, rules, includeExcerpts, includeVendored = false) {
   const commitSha = revision?.finish(coverage.skipped) ?? null;
   return {
     scannedAt: new Date().toISOString(), commitSha, toolVersion: TOOL_VERSION, kind,
     revisionStatus: commitSha ? "analyzed-files-match" : revision ? "unverified-changes" : "unavailable",
     config: {
-      kindOverride, includeExcerpts,
+      kindOverride, includeExcerpts, includeVendored,
       limits: { capsApplied: coverage.capsApplied, contextLinesPerSide: includeExcerpts ? 1 : 0, maxExcerptBytes: MAX_EXCERPT_BYTES },
       appliedRules,
       coverage: { total: coverage.total, analyzed: coverage.analyzed.length, skipped: coverage.skipped.length },

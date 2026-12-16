@@ -84,14 +84,14 @@ function trackedPaths(root) {
 
 // Iterate without a call-stack depth limit. Inventory ignored subtrees by name
 // only, so each file has a disposition without reading dependencies or VCS data.
-function* walk(root, skipped, includes, buildPaths) {
+function* walk(root, skipped, includes, buildPaths, vendorTrees) {
   const pending = [{ path: "", ignored: false }];
   const visited = new Set();
   const deferred = [];
   const fragments = new Map();
   let tracked;
   while (pending.length) {
-    const { path, ignored, ambiguous, kbuild, parentBuild, generated } = pending.pop();
+    const { path, ignored, ambiguous, kbuild, parentBuild, generated, upstream, goParent } = pending.pop();
     const full = join(root, path);
     let entries;
     try {
@@ -107,7 +107,21 @@ function* walk(root, skipped, includes, buildPaths) {
       skipped.push({ path, reason: "unreadable-directory" });
       continue;
     }
+    // Classify the outermost dependency once. A project's own license and
+    // build description at the scan root say nothing about its ownership.
+    let vendor = upstream;
+    if (path && !ignored && !vendor) {
+      const named = /(?:^|\/)(?:vendor|third[_-]party)$/i.test(path);
+      const build = entries.find(e => e.isFile() && e.name === "CMakeLists.txt");
+      const license = entries.find(e => e.isFile() && /^(?:COPYING|LICEN[CS]E)(?:\.txt|\.md)?$/i.test(e.name));
+      if (named || (build && license)) {
+        vendor = { path, basis: named ? "directory" : "build-and-license",
+          markers: named ? [] : [build.name, license.name], fileCount: 0, nativeFiles: [] };
+        vendorTrees.push(vendor);
+      }
+    }
     const kernel = kbuild || entries.some(e => e.isFile() && /^(Kbuild|Kconfig)$/.test(e.name));
+    const goModule = goParent || entries.some(e => e.isFile() && e.name === "go.mod");
     const output = generated || (ambiguous && entries.some(e => e.name === "CMakeFiles" || e.name === "CMakeCache.txt"));
     const nativeTree = parentBuild || (ambiguous && entries.some(e => e.isFile() && CONFIG_TYPES.build.test(e.name)));
     entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
@@ -117,7 +131,7 @@ function* walk(root, skipped, includes, buildPaths) {
         skipped.push({ path: child, reason: "symlink" });
       } else if (entry.isDirectory()) {
         pending.push({
-          path: child, ignored: ignored || IGNORE_DIRS.has(entry.name),
+          path: child, ignored: ignored || IGNORE_DIRS.has(entry.name), upstream: vendor, goParent: goModule,
           ambiguous: ambiguous || AMBIGUOUS.has(entry.name),
           kbuild: kernel && (path !== "" || !AMBIGUOUS.has(entry.name)),
           parentBuild: nativeTree,
@@ -125,6 +139,18 @@ function* walk(root, skipped, includes, buildPaths) {
         });
       } else if (ignored || !entry.isFile()) {
         skipped.push({ path: child, reason: ignored ? "ignored" : "special-file" });
+      } else if (vendor) {
+        vendor.fileCount++;
+        const nativeFile = /\.(c|h|cc|cpp|cxx|hpp|hxx|hh|inl|s|asm|m)$/i.test(child);
+        if (nativeFile) vendor.nativeFiles.push(child);
+        // A direct input under a directory literally named "vendor" may
+        // still belong to a native build. Never pass it to product lint.
+        const direct = path === vendor.path && /(?:^|\/)vendor$/.test(path) && nativeFile;
+        if (direct && tracked === undefined) tracked = trackedPaths(root);
+        const item = { path: child, vendor, nativeFile, direct,
+          tracked: direct ? tracked?.has(child) : undefined, fallback: !output && (nativeTree || kernel) };
+        if (direct) deferred.push(item);
+        else yield item;
       } else if (!ambiguous && CONFIG_TYPES.build.test(child) &&
           (TOOLING_DIRS.has(child.split("/", 1)[0].toLowerCase()) || NON_PRODUCT_PATH_RE.test(child))) {
         // A product can explicitly include a tool's build rules. Follow
@@ -136,6 +162,7 @@ function* walk(root, skipped, includes, buildPaths) {
         if (ambiguous && tracked === undefined) tracked = trackedPaths(root);
         deferred.push({
           path: child, ambiguous, tracked: ambiguous ? tracked?.has(child) : undefined,
+          goBuild: goModule && !output && /(?:^|\/)build\/.*\.go$/.test(child) && !/(?:^|\/)target\//.test(child),
           fallback: !output && (nativeTree || kernel),
         });
       } else {
@@ -165,18 +192,23 @@ function* walk(root, skipped, includes, buildPaths) {
 
 // Each supported file is read once. Callers retain matches and metadata, never
 // the combined source tree. Read failures must not count as negative evidence.
-export function scanInputs(root, analyze, { included = () => false, includes = [] } = {}) {
+export function scanInputs(root, analyze, { included = () => false, includes = [], vendorTrees = [], includeVendored = false } = {}) {
   const analyzed = [];
   const skipped = [];
   const buildPaths = new Set();
-  for (const { path, ambiguous, tracked, fallback, fragment } of walk(root, skipped, includes, buildPaths)) {
+  for (const { path, ambiguous, tracked, fallback, fragment, vendor, nativeFile, direct, goBuild } of walk(root, skipped, includes, buildPaths, vendorTrees)) {
+    const buildInput = direct && (tracked || included(path, true, tracked === false) || (tracked == null && fallback));
+    if (vendor && !buildInput && !(includeVendored && nativeFile)) {
+      skipped.push({ path, reason: direct && tracked === false ? "ignored" : "vendored" });
+      continue;
+    }
     const language = sourceLanguage(path);
     const types = new Set();
     for (const [type, pattern] of configTypes) if (pattern.test(path)) types.add(type);
     if (fragment) types.add("build");
     const native = types.has("build") || /\.(c|h|cc|cpp|cxx|hpp|hxx|hh|inl|s|asm|m)$/i.test(path);
     const helper = UTILITY.test(path);
-    const explicit = fragment || ((ambiguous || helper) && included(path, native, tracked === false));
+    const explicit = fragment || (goBuild && tracked !== false) || ((ambiguous || helper) && included(path, native, tracked === false));
     if (ambiguous && !(tracked || explicit || (tracked == null && fallback && native))) {
       skipped.push({ path, reason: "ignored" });
       continue;
@@ -198,13 +230,19 @@ export function scanInputs(root, analyze, { included = () => false, includes = [
     }
     const top = path.split("/", 1)[0].toLowerCase();
     const utility = helper && !explicit && !NON_PRODUCT_PATH_RE.test(path);
-    const tooling = utility || TOOLING_DIRS.has(top) || NON_PRODUCT_PATH_RE.test(path) || (ambiguous && !native && !explicit);
+    // Go test files end in _test.go. A file named test_helper.go may be
+    // the only source that declares a normal, imported package.
+    const checkPath = language === "Go" ? path.replace(/(^|\/)test_(?=[^/]*\.go$)/, "$1go_") : path;
+    const tooling = utility || TOOLING_DIRS.has(top) || NON_PRODUCT_PATH_RE.test(checkPath) || (ambiguous && !native && !explicit);
     const product = !tooling && !CI_META_DIRS.has(top) && !types.has("ci");
     if ((fragment || product) && types.has("build")) buildPaths.add(path);
-    analyze({ path, language, types, product, tooling, utility, fragment, bytes: data, text: data.toString("utf8") });
+    analyze({ path, language, types, product: product && !vendor, tooling, utility, fragment,
+      vendor, buildInput, bytes: data, text: data.toString("utf8") });
     analyzed.push(path);
   }
   analyzed.sort();
+  vendorTrees.sort((a, b) => a.path.localeCompare(b.path));
+  for (const tree of vendorTrees) tree.nativeFiles.sort();
   skipped.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   return { total: analyzed.length + skipped.length, analyzed, skipped, capsApplied: [] };
 }

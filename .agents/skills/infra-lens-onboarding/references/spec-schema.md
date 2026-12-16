@@ -128,7 +128,9 @@ Defines ordered step-by-step interactive flow playback across both L2 environmen
 
 ### `findings[]` & `checklist[]`
 - `findings[]`: `id`, `sev` (`"critical"|"high"|"medium"|"low"`), `repo` (any repo/service name), `category`, `nodeIds[]`, `title`, `file`, `impact`, `fix`.
-- A scanned finding has `evidence` and a versioned `rule` reference. A present observation records `file`, `line` and, where available, `column`. A missing signal records an anchor and `scope` with `globs`, `pattern` and `fileCount`.
+- A scanned finding has `evidence` and a versioned `rule` reference. A present observation records `file`, `line` and, where available, `column`. An unverified local guard may add `evidence.guard` with its own same-file coordinates.
+- A missing signal records a search `scope` with `globs`, `pattern` and `fileCount`. An absence with `attribution: "service"` cites `trigger: {kind: "service", file, line}`. The finding's `file` is the trigger's `file:line` and `evidence.file` is its path. For `attribution: "project"` both file fields are null. Neither type of absence has a match line or excerpt.
+- Go inventories expose `project.repos[].go` with source evidence and `evidence.go.imports[].sites` with the import references. Grouped diagrams preserve the complete inventory. `vendored.trees` records embedded dependencies. Opt-in `vendored.findings` keeps separate `V` identifiers outside `findings` and `checklist`.
 - `scanMeta` records `scannedAt`, `commitSha` (nullable), `revisionStatus`, `toolVersion`, `kind`, `config` and `rules` keyed by rule ID. Entries give the rule version, threshold, severity policy and limitation at scan time. Older snapshots may lack any of these fields.
 - Only scans with `--include-excerpts` store `excerpt` and `excerptStartLine` for present evidence. `excerptUnavailable` records an omission. An absence has no source line. `infra_why_finding` uses this snapshot without reopening the checkout.
 - `checklist[]`: `id`, `label`, `tag` (display label), `priority` (`"critical"|"high"|"medium"|"low"`), `done`.

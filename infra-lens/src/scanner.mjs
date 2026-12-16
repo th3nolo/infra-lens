@@ -1,5 +1,6 @@
 import { basename, posix, resolve } from "node:path";
 import { describeCoverage, scanInputs, sourceGlobs, sourceLanguage } from "./scan-inputs.mjs";
+import { describeGo, goImageCommand, goPackages, goSource, projectGo } from "./go-packages.mjs";
 import { nativeModules, parseBuildFile } from "./native-build.mjs";
 import { checkNativeCalls } from "./native-checks.mjs";
 import { kernelProfile, sourceProfile } from "./source-profile.mjs";
@@ -199,8 +200,8 @@ function parseManifest(relPath, text, repoName = "app") {
   }
 
   if (base.toLowerCase() === "go.mod") {
-    const modMatch = text.match(/^[ \t]*module\s+(\S+)/m);
-    const modPath = modMatch ? modMatch[1].trim() : null;
+    const modMatch = text.match(/^[ \t]*module[ \t]+(?:"([^"\s]+)"|`([^`\s]+)`|([^\s"`]+))/m);
+    const modPath = modMatch && (modMatch[1] || modMatch[2] || modMatch[3]);
     const shortName = modPath ? modPath.split("/").pop() : null;
     const goDeps = [];
     for (const m of text.matchAll(/^[ \t]*(?:require\s+)?([a-z0-9.-]+\/[A-Za-z0-9._/-]+)\s+v\d/gm)) {
@@ -377,19 +378,23 @@ const DATA_PATTERNS = {
 const serverLangChecks = [
   {
     ext: /\.(ts|tsx|js|mjs|cjs)$/i,
-    re: /(?:from|require\s*\()\s*["'](?:express|fastify|hono|koa|@nestjs\/core|@hapi\/hapi)["']|\b(?:https?\.createServer|Deno\.serve|Bun\.serve)\s*\(/i,
+    re: /\b(?:from|require\s*\()\s*["'](?:express|fastify|hono|koa|@nestjs\/core|@hapi\/hapi)["']|\b(?:https?\.createServer|Deno\.serve|Bun\.serve|NestFactory\.create(?:<[^>\n]+>)?)\s*\(/i,
   },
   {
     ext: /\.py$/i,
-    re: /^[ \t]*(?:from\s+(?:fastapi|flask|django|starlette|uvicorn|sanic|litestar)\b|import\s+(?:fastapi|flask|uvicorn|sanic|litestar)\b)|\buvicorn\.run\s*\(/im,
+    re: /^[ \t]*(?:from\s+(?:fastapi|flask|django|starlette|uvicorn|sanic|litestar)\b|import\s+(?:fastapi|flask|uvicorn|sanic|litestar)\b|(?:application|app)\s*(?::[^=\n]+)?=\s*(?:get_asgi_application|get_wsgi_application|FastAPI|Flask|Starlette)\s*\()|\buvicorn\.run\s*\(/im,
   },
   {
     ext: /\.rs$/i,
-    re: /^[ \t]*use\s+(?:axum|actix_web|warp|tonic|rocket|poem)\b|\b(?:axum|actix_web|warp|tonic)::/im,
+    re: /^[ \t]*use\s+(?:axum|actix_web|warp|tonic|rocket|poem)\b|\b(?:axum|actix_web|warp|tonic)::|\bHttpServer::new\s*\(/im,
   },
   {
     ext: /\.go$/i,
-    re: /"(?:github\.com\/gin-gonic\/gin|github\.com\/labstack\/echo|github\.com\/gofiber\/fiber|github\.com\/go-chi\/chi)[^"]*"|\b(?:gin\.Default|echo\.New|fiber\.New|http\.ListenAndServe)\s*\(/i,
+    re: /\b(?:gin\.Default|echo\.New|fiber\.New|http\.(?:ListenAndServe(?:TLS)?|Serve))\s*\(|&http\.Server\s*\{|\bfunc\s+(?:New|Start|Run)(?:HTTP|Web)Server\s*\([^)\n]*\)[^{}\n]*\bhttp\.Server\b/,
+  },
+  {
+    ext: /(?:^|\/)bootstrap\/app\.php$/i,
+    re: /\bnew\s+\\?(?:[A-Za-z_]\w*\\)+Application\s*\(|\bApplication::configure\s*\(/,
   },
   {
     ext: /\.(java|kt)$/i,
@@ -399,32 +404,48 @@ const serverLangChecks = [
     ext: /\.cs$/i,
     re: /\bWebApplication\.CreateBuilder\s*\(|\bUseStartup</i,
   },
+  {
+    ext: /\.rb$/i,
+    re: /^[ \t]*(?:require\s*\(?\s*["'](?:sinatra(?:\/base)?|rails\/all|grape)["']|class\s+\w+\s*<\s*(?:::)?Rails::Application\b)/m,
+  },
 ];
 const mcpPattern = /@modelcontextprotocol\/sdk|\bFastMCP\s*\(|(?:from|import)\s+mcp\.server|\bStdioServerTransport\b|method\s*===?\s*["']tools\/list["']/i;
 const nonLoopbackBindPattern = /(?:bind|listen|host)\s*[:=(]\s*["']?(?:0\.0\.0\.0|::)["']?|--host\s+0\.0\.0\.0/i;
 const loopbackBindPattern = /(?:127\.0\.0\.1|localhost|::1)/i;
 
-function findServer(path, text) {
-  const check = serverLangChecks.find(({ ext }) => ext.test(path));
-  if (!check || !check.re.test(text)) return null;
+function sourceSignal(path, text, pattern) {
+  if (!pattern?.test(text)) return null;
   // Remove comments while preserving quoted import names and line numbers.
-  const trivia = path.endsWith(".py")
-    ? /"[^"\n]*"|'[^'\n]*'|#[^\n]*/g
-    : /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g;
+  const trivia = /\.py$/i.test(path)
+    ? /"""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|#[^\n]*/g
+    : /\.rb$/i.test(path)
+      ? /^=begin\b[\s\S]*?(?:^=end\b|(?![\s\S]))|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|#[^\n]*/gm
+      : /`(?:\\[\s\S]|[^`\\])*(?:`|$)|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g;
   const code = text.replace(trivia, (token) => {
     // Keep framework module names, but discard text such as "http.createServer()".
     if (/^["'][\w@./-]+["']$/.test(token)) return token;
     return token.replace(/[^\n]/g, " ");
   });
-  return firstMatch(path, code, check.re);
+  return firstMatch(path, code, pattern);
 }
 
-function collectEvidence(root, name, revision, includeExcerpts) {
+function findServer(path, text, go) {
+  // A quoted module only counts when the Go tokenizer saw an import.
+  const framework = go?.imports.find(i => /^github\.com\/(?:gin-gonic\/gin|labstack\/echo|gofiber\/fiber|go-chi\/chi)(?:\/v\d+)?$/.test(i.path));
+  if (framework) return { file: path, line: framework.line, detail: "import " + framework.path };
+  return sourceSignal(path, text, serverLangChecks.find(({ ext }) => ext.test(path))?.re);
+}
+
+function collectEvidence(root, name, revision, includeExcerpts, includeVendored) {
   const excerpts = new Map();
   const servers = [];
   const sourceFiles = [];
+  const goFiles = [];
+  const helperCalls = new Map();
+  const imageCommands = new Map();
   const nativeSources = [];
   const nativeFindings = [];
+  const vendored = { enabled: includeVendored, trees: [], findings: [] };
   const builds = [];
   const manifests = [];
   const utilities = new Map();
@@ -469,8 +490,25 @@ function collectEvidence(root, name, revision, includeExcerpts) {
   let searched = 0;
   let checkedNativeSources = false;
 
-  const coverage = scanInputs(root, ({ path, language, types, product, tooling, utility, fragment, text, bytes }) => {
+  const coverage = scanInputs(root, ({ path, language, types, product, tooling, utility, fragment, text, bytes, vendor, buildInput }) => {
     revision?.check(path, bytes);
+    if (vendor) {
+      if (includeVendored && NATIVE_LANGUAGES.has(language) && language !== "Assembly") {
+        for (const { rule, evidence, title, impact, fix } of checkNativeCalls(path, text)) {
+          vendored.findings.push({
+            id: `V${vendored.findings.length + 1}`, vendored: true, tree: vendor.path, category: "Native code",
+            file: `${path}:${evidence.line}`, evidence, rule, sev: rule.severity, title, impact, fix,
+          });
+        }
+      }
+      // Preserve literal native build inputs in the build graph only. An
+      // upstream module cannot supply a service, a control or a product site.
+      if (buildInput) {
+        sourceFiles.push(path);
+        nativeSources.push(path);
+      }
+      return;
+    }
     if (fragment) return recordBuild(path, text);
     const record = (key) => (byType[key] ??= []).push(path);
     const hit = (key, pattern) => {
@@ -491,6 +529,12 @@ function collectEvidence(root, name, revision, includeExcerpts) {
       record("ci");
       hit("ciJobs", /^[ \t]*(jobs|stages|steps)\s*:/im);
       hit("ciBuild", /docker\s+build|build-push-action|kaniko|buildah/i);
+      let line = 0;
+      for (const row of text.split("\n")) {
+        line++;
+        const call = /^\s*(?:-\s*)?(?:run:\s*)?go\s+run\s+(?:\.\/)?([\w./-]+\.go)(?:\s|$)/.exec(row);
+        if (call && !helperCalls.has(call[1])) helperCalls.set(call[1], { file: path, line });
+      }
     }
     // An auxiliary package is inventory only. Its clients and deployment
     // files cannot describe the application that ships beside it.
@@ -510,16 +554,22 @@ function collectEvidence(root, name, revision, includeExcerpts) {
     for (const type of types) record(type);
     if (language) {
       sourceFiles.push(path);
+      const info = language === "Go" ? goSource(path, text) : null;
+      if (info) {
+        goFiles.push(info);
+        const command = goImageCommand(info, text);
+        if (command) imageCommands.set(path, command);
+      }
       for (let dir = dirname(path); ; dir = dirname(dir)) {
         sourceCounts.set(dir, (sourceCounts.get(dir) || 0) + 1);
         if (dir === ".") break;
       }
       if (NATIVE_LANGUAGES.has(language)) nativeSources.push(path);
-      const server = findServer(path, text);
+      const server = !types.has("manifest") && findServer(path, text, info);
       if (server) servers.push(server);
-      if (language === "Rust") hit("tcp", /\bTcpListener::bind\s*\(/);
+      if (language === "Rust") signals.tcp ??= sourceSignal(path, text, /\bTcpListener::bind\s*\(/);
       hit("mcp", mcpPattern);
-      hit("nonLoopback", nonLoopbackBindPattern);
+      if (!types.has("manifest")) hit("nonLoopback", nonLoopbackBindPattern);
       hit("loopback", loopbackBindPattern);
       hit("stdio", /jsonrpc|stdio|tools\/list/i);
     }
@@ -555,9 +605,15 @@ function collectEvidence(root, name, revision, includeExcerpts) {
         if (pattern.test(text)) (dataFiles[key] ??= []).push(path);
       }
     }
-  }, { included: explicitlyIncluded, includes });
+  }, { included: explicitlyIncluded, includes, vendorTrees: vendored.trees, includeVendored });
+  for (const [path, workflow] of helperCalls) {
+    if (signals.ciBuild || !imageCommands.has(path)) continue;
+    signals.indirectBuild = { status: "indirect-unverified", workflow, command: imageCommands.get(path) };
+    break;
+  }
   return {
-    coverage, excerpts, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls,
+    vendored,
+    coverage, excerpts, sourceFiles, goFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls,
     versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities,
   };
 }
@@ -565,8 +621,8 @@ function collectEvidence(root, name, revision, includeExcerpts) {
 // Group source paths by role without asserting an unobserved call chain.
 const LAYERS = [
   ["auth-mw", "Auth & Middleware", /^(middleware|middlewares|auth|guards|interceptors|security)$/i],
-  ["api-router", "Routes & Controllers", /^(routes|router|controllers|handlers|endpoints|api|cmd)$/i],
-  ["domain-services", "Domain Services", /^(services|domain|usecases|internal)$/i],
+  ["api-router", "Routes & Controllers", /^(routes|router|controllers|handlers|endpoints|api)$/i],
+  ["domain-services", "Domain Services", /^(services|domain|usecases)$/i],
   ["bg-workers", "Workers & Jobs", /^(workers|jobs|queues|consumers|cron|tasks)$/i],
   ["data-repo", "Data & Repositories", /^(db|database|repositories|repos|models|prisma|drizzle|migrations|schemas|dao|store)$/i],
 ];
@@ -638,9 +694,10 @@ const byOwnership = (a, b) => (b.owned || 0) - (a.owned || 0) || a.dir.localeCom
 
 // A native build directory owns its object files. It must not claim the
 // application routes or middleware that happen to sit under the same path.
-function discoverPackages({ manifests, workspaces, byType, sourceFiles }, name) {
+function discoverPackages({ manifests, workspaces, byType, sourceFiles, go }, name) {
   const packages = new Map();
-  const named = manifests.filter((m) => m.name);
+  const goManifests = new Set([...go.packages.values()].map(p => p.manifest));
+  const named = manifests.filter((m) => m.name && !goManifests.has(m.manifestFile));
   const hasWorkspaces = named.some((m) => !m.isRoot && workspaces.some((g) => globMatchesDir(g, m.dir)));
   for (const m of named) {
     if (hasWorkspaces && m.isRoot && m.isPrivate && !m.bin.length) continue;
@@ -656,7 +713,7 @@ function discoverPackages({ manifests, workspaces, byType, sourceFiles }, name) 
   if (!packages.size) {
     for (const path of [...(byType.manifest || []), ...(byType.docker || [])]) {
       const dir = dirname(path);
-      if (dir === "." || /^deploy(\/|$)/i.test(dir)) continue;
+      if (dir === "." || goManifests.has(path) || go.packages.has(dir) || /^deploy(\/|$)/i.test(dir)) continue;
       if (!packages.has(dir)) packages.set(dir, { dir, name: basename(dir), manifest: path, files: [], inferred: true });
       packages.get(dir).files.push(path);
     }
@@ -666,6 +723,12 @@ function discoverPackages({ manifests, workspaces, byType, sourceFiles }, name) 
   const inferred = new Map();
   for (const path of sourceFiles) {
     let dir = dirname(path);
+    if (sourceLanguage(path) === "Go" && go.packages.has(dir)) {
+      const goPackage = go.packages.get(dir);
+      goPackage.owned = (goPackage.owned || 0) + 1;
+      ownerBySource.set(path, goPackage);
+      continue;
+    }
     while (dir !== "." && !packages.has(dir)) dir = dirname(dir);
     let owner = packages.get(dir);
     if (!owner) {
@@ -684,6 +747,16 @@ function discoverPackages({ manifests, workspaces, byType, sourceFiles }, name) 
   for (const owner of inferred.values()) {
     if (owner.files.length) packages.set(owner.dir, owner);
   }
+  for (const [dir, pkg] of go.packages) {
+    const existing = packages.get(dir);
+    if (!existing) packages.set(dir, pkg);
+    else {
+      // Keep a colocated application's manifest and unrelated sources.
+      existing.go = pkg.go;
+      existing.owned = (existing.owned || 0) + pkg.owned;
+      existing.files.push(...pkg.files);
+    }
+  }
   return { packages, ownerBySource };
 }
 
@@ -698,6 +771,76 @@ function addBuildModules(packages, modules) {
   }
 }
 
+function packageRows(svcList, links) {
+  const rowPitch = 122;
+  const outgoing = new Map();
+  for (const edge of links) outgoing.set(edge.fromDir, (outgoing.get(edge.fromDir) || 0) + 1);
+  let nextY = 76;
+  const rows = svcList.map((svc) => {
+    const y = nextY;
+    nextY += Math.max(rowPitch, (outgoing.get(svc.dir) || 0) * 30 + 24);
+    return y;
+  });
+  return { rows, nextY };
+}
+
+function routePackageLinks(edges, nodesByDir, links) {
+  // Keep the literal target and citation even for a local object file whose
+  // source and build rule live in the same module.
+  const routed = new Map();
+  for (const { fromDir, toDir, kind, target, file, source, variable, object, definitions, sites, importCount } of links) {
+    const from = nodesByDir.get(fromDir);
+    const to = nodesByDir.get(toDir);
+    const lane = routed.get(fromDir) || 0;
+    routed.set(fromDir, lane + 1);
+    const x = from.x + from.w;
+    const y = from.y + 18 + lane * 30;
+    const bend = x + 214 + (lane % 8) * 8;
+    const end = to.y + (from === to ? 84 : 46);
+    const imported = kind === "go-import";
+    const label = imported ? importCount > 1 ? `${importCount} imports` : "Imports" : trunc(`${variable || kind} ${target}`, 26);
+    edges.push({
+      from: from.id, to: to.id, label, flows: [imported ? "imports" : "build"],
+      ...(imported ? { sites, importCount: importCount || 1 } : {}),
+      kind, target, file, source, variable, object, definitions,
+      pts: [[x, Math.min(y, from.y + 80)], [x + 8, Math.min(y, from.y + 80)], [x + 8, y], [bend, y], [bend, end], [x, end]],
+      lx: x + 110, ly: y,
+    });
+  }
+}
+
+function attachGoViews(views, nodesByDir, projection, imports, serverDir) {
+  const outgoing = new Map();
+  for (const edge of imports) {
+    if (!outgoing.has(edge.fromDir)) outgoing.set(edge.fromDir, []);
+    outgoing.get(edge.fromDir).push(edge);
+  }
+  for (const [dir, packages] of projection.details) {
+    const parent = nodesByDir.get(dir);
+    if (parent.childViewId) continue;
+    const members = new Set(packages.map(p => p.dir));
+    const links = packages.flatMap(p => outgoing.get(p.dir) || []).filter(edge => members.has(edge.toDir));
+    const { rows, nextY } = packageRows(packages, links);
+    const nodes = packages.map((pkg, i) => ({
+      id: `go-node-${parent.id}-${i + 1}`, x: 44, y: rows[i], w: 196, h: 92,
+      label: trunc(pkg.name, 22), status: "ok", repo: slugify(pkg.name),
+      location: pkg.dir, files: pkg.files, ...describeGo(pkg),
+    }));
+    const edges = [];
+    routePackageLinks(edges, new Map(nodes.map(n => [n.location, n])), links);
+    const id = members.has(serverDir) && !views["current-api"] ? "current-api" : `go-${parent.id}`;
+    const height = Math.max(nextY + 44, 240);
+    parent.childViewId = id;
+    views[id] = {
+      id, parentEnv: "detected", parentNodeId: parent.id, level: "L3",
+      title: `${parent.label} · Go packages`, subtitle: `${nodes.length} packages and ${edges.length} imports within this view`,
+      bannerTone: "ok", bannerText: "Roles cite package declarations, imports or handler registrations. Imports describe source dependencies.",
+      viewBox: `0 0 574 ${height}`, nodes, edges,
+      zones: [{ x: 20, y: 18, w: 526, h: height - 36, label: "GO PACKAGES" }],
+    };
+  }
+}
+
 /**
  * Scan one repository without running any project code or build commands.
  * Keep source inventory separate from the evidence that can classify a project.
@@ -708,10 +851,12 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   const org = orgName || "Organization";
   const revision = beginRevision(root);
   const includeExcerpts = opts?.includeExcerpts === true;
+  const includeVendored = opts?.includeVendored === true;
   const {
-    coverage, excerpts, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls,
+    vendored,
+    coverage, excerpts, sourceFiles, goFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls,
     versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities,
-  } = collectEvidence(root, name, revision, includeExcerpts);
+  } = collectEvidence(root, name, revision, includeExcerpts, includeVendored);
   const coverageText = describeCoverage(coverage);
   const {
     docker: dockerfiles = [], compose: composeFiles = [], ci: ciFiles = [], manifest: manifestFiles = [],
@@ -725,7 +870,8 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   // Small packages remain visible in the graph but cannot classify the whole tree.
   const eligible = manifests.filter((m) => m.isRoot || (sourceFiles.length && count(m.dir) >= sourceFiles.length * 0.1))
     .sort((a, b) => Number(b.isRoot) - Number(a.isRoot) || count(b.dir) - count(a.dir));
-  const { packages, ownerBySource } = discoverPackages({ manifests, workspaces, byType, sourceFiles }, name);
+  const go = goPackages(goFiles, manifests);
+  const { packages, ownerBySource } = discoverPackages({ manifests, workspaces, byType, sourceFiles, go }, name);
   const native = nativeModules(nativeSources, builds, name);
   const rootBuild = builds.find((build) => build.dir === "." && (build.refs.length || build.declarations.length));
 
@@ -859,7 +1005,12 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
       { rule: "rate-limiting", reason: whySkip },
     );
   }
-  if (dockerfiles.length > 0 && ciFiles.length > 0) appliedRules.applied.push("docker-ci");
+  if (dockerfiles.length > 0 && ciFiles.length > 0) {
+    if (signals.indirectBuild) {
+      evidence.ciImageBuild = signals.indirectBuild;
+      appliedRules.skipped.push({ rule: "docker-ci", reason: "A referenced Go helper contains a container build. Its execution is unverified." });
+    } else appliedRules.applied.push("docker-ci");
+  }
   if (usesNginx) appliedRules.applied.push(CHECKS.headers.id, CHECKS.buffering.id);
 
   if (checkedNativeSources) appliedRules.applied.push("native-calls");
@@ -871,7 +1022,28 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   if (!packages.size && primaryAnchorFile) {
     packages.set(".", { dir: ".", name, files: [primaryAnchorFile], inferred: true });
   }
-  const svcList = [...packages.values()].sort(byOwnership);
+  const serverOwner = httpServerMatch && ownerBySource.get(httpServerMatch.file);
+  const goServer = httpServerMatch && sourceLanguage(httpServerMatch.file) === "Go";
+  for (const tree of vendored.trees) {
+    for (let dir = dirname(tree.path); ; dir = dirname(dir)) {
+      const owner = packages.get(dir);
+      if (owner?.go) {
+        tree.owner = dir;
+        (owner.go.vendored ??= []).push(tree.path);
+        break;
+      }
+      if (dir === ".") break;
+    }
+  }
+  const inventory = [...packages.values()].sort(byOwnership);
+  const entry = goServer ? serverOwner : !serverOwner && inventory.find(p => p.go?.role === "command");
+  if (entry) inventory.sort((a, b) => Number(b.dir === entry.dir) - Number(a.dir === entry.dir));
+  const projection = projectGo(inventory, go, entry?.dir);
+  const svcList = projection.entries;
+  if (go.packages.size) evidence.go = projection.evidence;
+  const links = !go.packages.size ? native.edges : native.edges.map(edge => ({
+    ...edge, fromDir: projection.representative(edge.fromDir), toDir: projection.representative(edge.toDir),
+  })).concat(projection.edges);
 
   const nodes = [];
   const edges = [];
@@ -879,17 +1051,27 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   // Store each rule definition once in the snapshot. A future release can
   // explain this scan without consulting its own (possibly changed) rules.
   const rules = {};
+  function storeRule({ id, version, threshold, limitation, severity }) {
+    rules[id] ??= { version, threshold, limitation, severityRule: `Every match of ${id} v${version} is assigned ${severity}.` };
+  }
+  for (const f of vendored.findings) storeRule(f.rule);
+  const serviceSignal = repoKind === "mcp-server" ? signals.nonLoopback : httpServerMatch || signals.tcp;
+  const trigger = serviceSignal && sourceLanguage(serviceSignal.file)
+    ? { kind: "service", file: serviceSignal.file, line: serviceSignal.line } : null;
   const addFinding = (rule, repo, category, nodeIds, title, evidence, impact, fix) => {
     if (evidence?.kind === "absent") {
-      const file = evidence.file && evidence.file !== "." ? evidence.file : primaryAnchorFile;
-      if (!file) return;
-      evidence = { ...evidence, file };
+      // A service signal explains applicability. Absence is a property of
+      // the search scope and has no matching source line of its own.
+      evidence = trigger
+        ? { ...evidence, file: trigger.file, attribution: "service", trigger: { ...trigger } }
+        : { ...evidence, file: null, attribution: "project" };
     } else if (evidence?.kind !== "present" || !evidence.file || evidence.file === "."
       || !Number.isInteger(evidence.line) || evidence.line < 1) return;
 
-    const { id, version, severity: sev, threshold, limitation } = rule;
-    rules[id] ??= { version, threshold, limitation, severityRule: `Every match of ${id} v${version} is assigned ${sev}.` };
-    const file = evidence.kind === "present" ? `${evidence.file}:${evidence.line}` : evidence.file;
+    const { id, version, severity: sev } = rule;
+    storeRule(rule);
+    const location = evidence.kind === "present" ? evidence : evidence.trigger;
+    const file = location ? `${location.file}:${location.line}` : null;
     findings.push({
       id: `S${findings.length + 1}`, sev, repo, category, nodeIds, title, file, evidence, impact, fix,
       rule: { id, version },
@@ -914,20 +1096,15 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   // A build graph alone does not imply an external caller.
   const inferCaller = repoKind === "service" || repoKind === "cli" || repoKind === "mcp-server" ||
     (repoKind === "library" && !native.modules.length);
-  const showClient = hasProxy || (svcList.length > 0 && inferCaller);
+  // Package imports are source dependencies, not inferred request routes.
+  const showClient = hasProxy || (svcList.length > 0 && inferCaller &&
+    (!go.packages.size || (httpServerMatch && !goServer) || svcList.some(p => !p.go && !p.buildOnly)));
   const rowPitch = 122;
   const appColX = hasProxy ? 564 : showClient || hasCiNode ? 390 : 44;
-  const outgoing = new Map();
-  for (const edge of native.edges) outgoing.set(edge.fromDir, (outgoing.get(edge.fromDir) || 0) + 1);
-  let nextY = 76;
-  const rows = svcList.map((svc) => {
-    const y = nextY;
-    nextY += Math.max(rowPitch, (outgoing.get(svc.dir) || 0) * 30 + 24);
-    return y;
-  });
+  const { rows, nextY } = packageRows(svcList, links);
   const vbH = Math.max(540, nextY + 44, 120 + datastores.length * rowPitch);
-  const dataColX = Math.max(940, appColX + (native.edges.length ? 590 : 380));
-  const vbW = datastores.length ? dataColX + 260 : appColX + (native.edges.length ? 530 : 250);
+  const dataColX = Math.max(940, appColX + (links.length ? 590 : 380));
+  const vbW = datastores.length ? dataColX + 260 : appColX + (links.length ? 530 : 250);
   // Zone 1: Edge / Clients (+ optional CI/CD node when workflows exist)
   const clientY = hasCiNode ? 76 : Math.round(vbH / 2 - 44);
   const clientLabel = repoKind === "cli" ? "CLI / User" : repoKind === "mcp-server" ? "MCP Client" : repoKind === "library" ? "Consumers" : "Clients / Edge";
@@ -1021,31 +1198,15 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     nodes.push(node);
     appNodes.push(node);
     nodesByDir.set(svc.dir, node);
-    if (showClient && (!svc.buildOnly || idx === 0)) {
+    if (svc.go) Object.assign(node, describeGo(svc));
+    if (showClient && (!svc.buildOnly || idx === 0) && (!svc.go || idx === 0 || svc.dir === serverOwner?.dir)) {
       const label = repoKind === "cli" ? "CLI / Hook" : repoKind === "mcp-server" ? "JSON-RPC" : repoKind === "library" ? "Import" : hasHttpServer ? "HTTP" : "Invoke";
       edges.push(buildOrthogonalEdge(proxyNode || clientNode, node, label, ["browser"], idx, svcList.length));
     }
   });
+  for (const dir of go.packages.keys()) nodesByDir.set(dir, nodesByDir.get(projection.representative(dir)));
   const primaryApp = appNodes[0];
-  // Keep the literal target and citation even for a local object file whose
-  // source and build rule live in the same module.
-  const routed = new Map();
-  for (const { fromDir, toDir, kind, target, file, source, variable, object, definitions } of native.edges) {
-    const from = nodesByDir.get(fromDir);
-    const to = nodesByDir.get(toDir);
-    const lane = routed.get(fromDir) || 0;
-    routed.set(fromDir, lane + 1);
-    const x = from.x + from.w;
-    const y = from.y + 18 + lane * 30;
-    const bend = x + 214 + (lane % 8) * 8;
-    const end = to.y + (from === to ? 84 : 46);
-    edges.push({
-      from: from.id, to: to.id, label: trunc(`${variable || kind} ${target}`, 26), flows: ["build"],
-      kind, target, file, source, variable, object, definitions,
-      pts: [[x, Math.min(y, from.y + 80)], [x + 8, Math.min(y, from.y + 80)], [x + 8, y], [bend, y], [bend, end], [x, end]],
-      lx: x + 110, ly: y,
-    });
-  }
+  routePackageLinks(edges, nodesByDir, links);
 
   if (ciNode && primaryApp) {
     if (!proxyNode && appNodes.length === 1) {
@@ -1104,7 +1265,8 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   }
 
   // Kind-gated, evidence-backed findings (Issues #3 & #4)
-  const primaryNodeIds = primaryApp ? [primaryApp.id] : [];
+  const serviceNode = trigger && nodesByDir.get(ownerBySource.get(trigger.file)?.dir);
+  const primaryNodeIds = serviceNode ? [serviceNode.id] : primaryApp ? [primaryApp.id] : [];
   const searchedGlobs = ["*.json", "*.toml", "*.yml", "*.yaml", "*.tf", ...sourceGlobs];
 
   if (runServiceRules && primaryAnchorFile && !usesIac) {
@@ -1116,7 +1278,6 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
       "No Infrastructure-as-Code manifests detected",
       {
         kind: "absent",
-        file: primaryAnchorFile,
         scope: { globs: ["*.tf", "cdk.json", "*.bicep", "Pulumi.yaml", "Chart.yaml", "kustomization.yaml", "template.yaml"], fileCount: searched, pattern: "Terraform / CDK / Bicep / Pulumi / Helm / K8s" },
         detail: `Searched ${searched} product files for IaC manifests; 0 matches.`,
       },
@@ -1124,7 +1285,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
       "Add Terraform, Pulumi, AWS CDK, Bicep, or Helm charts with CI/CD.",
     );
   }
-  if (dockerfiles.length > 0 && ciFiles.length > 0 && !signals.ciBuild) {
+  if (dockerfiles.length > 0 && ciFiles.length > 0 && !signals.ciBuild && !evidence.ciImageBuild) {
     const presentMatch = signals.ciJobs || signals.dockerFrom;
     if (presentMatch) {
       addFinding(
@@ -1142,13 +1303,12 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   if (runServiceRules && searched && controls.otel.status === "not-detected") {
     addFinding(
       CHECKS.otel,
-      primaryApp?.repo || "cross",
+      serviceNode?.repo || primaryApp?.repo || "cross",
       "Observability",
       primaryNodeIds,
       "No OpenTelemetry or APM instrumentation detected",
       {
         kind: "absent",
-        file: primaryAnchorFile,
         scope: { globs: searchedGlobs, fileCount: searched, pattern: controlPattern("otel") },
         detail: `Searched ${searched} manifest/config/source files for OpenTelemetry/APM SDKs; 0 matches.`,
       },
@@ -1165,7 +1325,6 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
       "No application or edge rate limiting detected",
       {
         kind: "absent",
-        file: primaryAnchorFile,
         scope: { globs: searchedGlobs, fileCount: searched, pattern: controlPattern("rateLimit") },
         detail: `Searched ${searched} manifest/config/source files for rate limiters and proxy limits. No matches.`,
       },
@@ -1178,30 +1337,36 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   if (showClient || hasCiNode) zones.push({ x: 12, y: 18, w: 176, h: vbH - 36, label: showClient ? "CALLERS" : "CI" });
   if (hasProxy) zones.push({ x: 256, y: 18, w: 204, h: vbH - 36, label: "INGRESS" });
   if (svcList.length || !zones.length) {
-    zones.push({ x: appColX - 24, y: 18, w: native.edges.length ? 526 : 244, h: vbH - 36, label: native.modules.length ? "BUILD MODULES" : "PACKAGES" });
+    zones.push({ x: appColX - 24, y: 18, w: links.length ? 526 : 244, h: vbH - 36, label: native.modules.length && !go.packages.size ? "BUILD MODULES" : "PACKAGES" });
   }
   if (datastores.length) zones.push({ x: dataColX - 24, y: 18, w: 262, h: vbH - 36, label: "DATA & MESSAGING" });
 
   const views = {};
   const flowSteps = {};
-  const serverOwner = httpServerMatch && ownerBySource.get(httpServerMatch.file);
   const serverNode = serverOwner && nodesByDir.get(serverOwner.dir);
   let missingLayers = [];
-  if (serverNode && (repoKind === "service" || repoKind === "mcp-server")) {
+  if (serverNode && !goServer && (repoKind === "service" || repoKind === "mcp-server")) {
     const paths = sourceFiles.filter((path) => ownerBySource.get(path) === serverOwner);
     const internals = serviceInternals(serverNode, serverOwner, paths, httpServerMatch, proxyNode || clientNode);
     views[internals.view.id] = internals.view;
     flowSteps.browser = internals.flow;
     missingLayers = internals.missing;
   }
+  attachGoViews(views, nodesByDir, projection, go.imports, serverOwner?.dir);
   const notAssessed = [
     "Capacity, operating costs and provider comparisons require workload measurements and prices.",
     "Service accounts, access policies, compliance and hosting plans require an explicit audit.",
   ];
+  if (evidence.ciImageBuild) {
+    const { workflow, command } = evidence.ciImageBuild;
+    notAssessed.push(`${workflow.file}:${workflow.line} invokes a helper with an image build at ${command.file}:${command.line}. Verify which subcommand runs in CI.`);
+  }
   const summary = [
     coverageText,
+    ...(vendored.trees.length ? [`- **Vendored** ${vendored.trees.length} separate trees, ${includeVendored ? vendored.findings.length + " native review prompts" : "native checks off"}. See vendored.trees for paths and owners.`] : []),
     `- **Stack** ${stackHint}${profile.scriptCount ? " (scripts only)" : ""}`,
     ...(profile.summary ? [`- **Source files** ${profile.summary}`] : []),
+    ...(go.packages.size ? [`- **Go topology** ${projection.summary}`] : []),
     ...(native.unresolved.length ? [`- **Unresolved build references** ${native.unresolved.length} (see evidence.unresolvedBuildReferences)`] : []),
     `- **Deployment manifests** ${evidence.files.deployManifest.join(", ") || "Not detected"}`,
     `- **Infrastructure as code** ${iacTools.join(", ") || "Not detected"}`,
@@ -1212,7 +1377,11 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     ...(missingLayers.length ? [`- **Not detected** ${missingLayers.join(", ")}`] : []),
   ];
   if (svcList.length) {
-    const sample = svcList.slice(0, 20).map(svc => `\`${svc.name}\` (${svc.manifest || svc.dir})`).join(", ");
+    const sample = svcList.slice(0, 20).map(svc => {
+      const at = svc.go?.evidence;
+      const citation = at ? `${at.file}:${at.line}` : svc.go ? svc.dir : svc.manifest || svc.dir;
+      return `\`${svc.name}\` (${citation})`;
+    }).join(", ");
     const note = svcList.length > 20 ? ` (20 of ${svcList.length} shown, see project.repos for the inventory)` : "";
     summary.push(`- **Packages and modules**${note} ${sample}`);
   }
@@ -1221,7 +1390,8 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     schemaVersion: "2.3.0",
     specVersion: "2.3",
     locale: "en",
-    scanMeta: scanMetadata(revision, repoKind, overrideKind, coverage, appliedRules, rules, includeExcerpts),
+    scanMeta: scanMetadata(revision, repoKind, overrideKind, coverage, appliedRules, rules, includeExcerpts, includeVendored),
+    vendored,
     project: {
       id: slugify(name), name, org, kind: repoKind, kindSignal, appliedRules,
       coverage, ...profile.fields,
@@ -1230,7 +1400,10 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
       tagline: `Auto-scanned ${repoKind} architecture for ${name}`,
       subtitle: [coverageText, `kind: ${repoKind}`, stackHint, profile.summary].filter(Boolean).join(" · "),
       repos: [
-        ...svcList.map((s) => ({ name: s.name, head: "local", stack: stackHint, manifest: s.manifest, location: s.dir })),
+        ...inventory.map((s) => ({
+          name: s.name, head: "local", stack: stackHint, manifest: s.manifest, location: s.dir,
+          ...(s.go ? { go: s.go } : {}),
+        })),
         ...utilities.values(),
       ],
     },
@@ -1242,7 +1415,8 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
       ...(showClient ? { browser: hasHttpServer ? "Requests" : "Entry points" } : {}),
       ...(hasCiNode || datastores.length ? { outbound: "CI / Messaging" } : {}),
       ...(native.edges.length ? { build: "Build" } : {}),
-      ...(views["current-api"] ? { sources: "Source groups" } : {}),
+      ...(go.imports.length ? { imports: "Go imports" } : {}),
+      ...(flowSteps.browser ? { sources: "Source groups" } : {}),
     },
     environments: {
       detected: {

@@ -335,6 +335,7 @@ export const TOOL_DEFINITIONS = [
         orgName: { type: "string", description: "Organization name (optional)" },
         kind: { type: "string", enum: VALID_REPO_KINDS, description: "Optional override for repository kind classification" },
         includeExcerpts: { type: "boolean", default: false, description: "Embed source lines and adjacent context. Enable only for snapshots allowed to contain source code." },
+        includeVendored: { type: "boolean", default: false, description: "Check vendored native files separately and return the results in vendored.findings." },
       },
     },
   },
@@ -490,7 +491,9 @@ export function dispatchTool(spec, name, args = {}) {
     case "infra_self_hosted":
       return core.querySelfHosted(spec);
     case "infra_scan_repo":
-      return scanRepository(args.repoPath, args.projectName, args.orgName, { kind: args.kind, includeExcerpts: args.includeExcerpts === true });
+      return scanRepository(args.repoPath, args.projectName, args.orgName, {
+        kind: args.kind, includeExcerpts: args.includeExcerpts === true, includeVendored: args.includeVendored === true,
+      });
     case "infra_layout": {
       const laidOut = autoLayoutSpec(spec, {
         env: args.env,

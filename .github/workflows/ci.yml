@@ -48,6 +48,9 @@ jobs:
       - name: Test native builds, evidence and report consumers
         run: node --test infra-lens/test/scan-coverage.test.mjs
 
+      - name: Check source attribution, Go package imports and native scope
+        run: node --test infra-lens/test/source-attribution.test.mjs infra-lens/test/go-packages.test.mjs infra-lens/test/native-bounds.test.mjs
+
       - name: Test source counts, repository kinds and control evidence
         run: node --test infra-lens/test/scan-profile.test.mjs
 

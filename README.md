@@ -130,7 +130,9 @@ Every command accepts kebab-case flags or camelCase MCP keys and outputs text, `
 
 ### Scan and track drift
 
-The scanner detects repo kind (`service`, `mcp-server`, `cli`, `library`) so libraries and CLIs skip noisy web-service rules. It reads workspace manifests (`package.json`, `pnpm-workspace.yaml`, `pyproject.toml`, `requirements.txt`, `go.mod`, `Cargo.toml`, `.csproj`, `pom.xml`), attaches `file:line` evidence, and stores history in `.infra-lens/` when `--save` is passed.
+The scanner uses repository kind to decide which checks apply. Findings cite observed files and lines. A missing control cites the service signal when available and records the scope searched. Project-wide absences without a source signal have `file: null`. History stays in `.infra-lens/` when `--save` is passed.
+
+The [scan guide](infra-lens/README.md#reading-a-scan) explains the Go package graph, import sites, and package roles. Vendored trees have a separate inventory. Add `--include-vendored` to review their native prompts separately.
 
 ```bash
 node infra-lens/bin/infra-lens.mjs scan . --save
