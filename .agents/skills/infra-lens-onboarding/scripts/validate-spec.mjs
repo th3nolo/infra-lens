@@ -116,6 +116,48 @@ if (!spec.environments || typeof spec.environments !== "object" || Object.keys(s
   }
 }
 
+// A repository scan can establish file coverage, but cannot supply a
+// complete infrastructure audit. Validate its inventory and evidence instead
+// of requiring missing audit sections. Explicit sections still get all checks.
+const coverage = spec.project?.coverage;
+const isScan = coverage !== undefined;
+const analyzed = new Set();
+const hasCitation = (file) => typeof file === "string" && analyzed.has(file.replace(/:[1-9]\d*$/, ""));
+const hasLine = (file) => hasCitation(file) && /:[1-9]\d*$/.test(file);
+if (isScan) {
+  if (!Number.isInteger(coverage?.total) || !Array.isArray(coverage?.analyzed) ||
+      !Array.isArray(coverage?.skipped) || !Array.isArray(coverage?.capsApplied)) {
+    err("Invalid project.coverage shape.");
+  } else {
+    const paths = new Set();
+    for (const path of coverage.analyzed) {
+      if (typeof path !== "string" || !path) err("Invalid analyzed path.");
+      paths.add(path);
+      analyzed.add(path);
+    }
+    for (const entry of coverage.skipped) {
+      if (typeof entry?.path !== "string" || !entry.path || typeof entry.reason !== "string" || !entry.reason.trim()) {
+        err("Each skipped path needs a reason.");
+      }
+      paths.add(entry?.path);
+    }
+    if (paths.size !== coverage.total || coverage.analyzed.length + coverage.skipped.length !== coverage.total) {
+      err("Coverage paths must be distinct and reconcile with the total.");
+    }
+  }
+  for (const key of ["deployManifest", "iac", "datastore", "httpServer", "ci"]) {
+    const files = spec.evidence?.files?.[key];
+    if (!Array.isArray(files) || spec.evidence?.[key] !== (files.length > 0)) {
+      err(`Missing or inconsistent scan evidence for ${key}.`);
+    } else if (files.some((path) => !hasCitation(path))) {
+      err(`Scan evidence for ${key} cites an unanalyzed file.`);
+    }
+  }
+  for (const ref of spec.evidence?.unresolvedBuildReferences || []) {
+    if (!hasLine(ref.file)) err("Unresolved build reference lacks a valid source citation.");
+  }
+}
+
 // 2. Environments, Child Views (v2.1), Referential Integrity & Geometry
 const allNodeIds = new Set();
 const viewNodeMaps = new Map();
@@ -137,7 +179,9 @@ function validateGraphView(scopeLabel, viewKey, viewObj, { isChildView = false }
     err(`${scopeLabel}.name is missing.`);
   }
   if (!Array.isArray(viewObj.zones) || viewObj.zones.length === 0) warn(`${scopeLabel}.zones is empty.`);
-  if (nodes.length === 0) err(`${scopeLabel}.nodes is empty.`);
+  if (nodes.length === 0 && !(isScan && !isChildView && spec.project.kind === "unknown" && !spec.defaultNode)) {
+    err(`${scopeLabel}.nodes is empty.`);
+  }
 
   const childTargets = new Set();
   childViewGraph.set(viewKey, childTargets);
@@ -158,6 +202,12 @@ function validateGraphView(scopeLabel, viewKey, viewObj, { isChildView = false }
     if ((n.badge || "").length > 26) warn(`${scopeLabel}.node[${n.id}]: badge "${n.badge}" exceeds 26 chars.`);
     if (!n.role || !n.tech || !n.notes) warn(`${scopeLabel}.node[${n.id}]: missing role, tech, or notes.`);
     if (!Array.isArray(n.files) || n.files.length === 0) warn(`${scopeLabel}.node[${n.id}]: missing source file citations.`);
+    if (isScan && Array.isArray(n.files) && n.files.some((path) => !hasCitation(path))) {
+      err(`${scopeLabel}.node[${n.id}] cites an unanalyzed file.`);
+    }
+    if (isScan && n.declarations?.some((d) => !hasLine(d.file))) {
+      err(`${scopeLabel}.node[${n.id}] has an invalid build declaration citation.`);
+    }
 
     if (n.childViewId !== undefined && n.childViewId !== null && n.childViewId !== "") {
       if (!spec.views || typeof spec.views !== "object" || !spec.views[n.childViewId]) {
@@ -182,6 +232,10 @@ function validateGraphView(scopeLabel, viewKey, viewObj, { isChildView = false }
   // Edges, label collisions, and Liang-Barsky segment-vs-node intersection checks
   const labelBoxes = [];
   for (const e of edges) {
+    if (isScan && e.flows?.includes("build") && (!hasLine(e.file) || (e.source && !analyzed.has(e.source)) ||
+        (e.definitions && (!Array.isArray(e.definitions) || !e.definitions.length || !e.definitions.every(hasLine))))) {
+      err(`${scopeLabel}: invalid build edge evidence for ${e.from}->${e.to}.`);
+    }
     if (!nodeMap.has(e.from)) err(`${scopeLabel}: edge.from "${e.from}" not found in nodes.`);
     if (!nodeMap.has(e.to)) err(`${scopeLabel}: edge.to "${e.to}" not found in nodes.`);
     if (!e.label) warn(`${scopeLabel}: edge ${e.from}->${e.to} has no label.`);
@@ -336,11 +390,15 @@ if (cm && Array.isArray(cm.tiers) && cm.tiers.length > 0) {
 const findings = spec.findings || [];
 const repoKind = String(spec.project?.kind || "").toLowerCase();
 const nonServiceKind = ["cli", "library", "mcp-server", "unknown"].includes(repoKind);
-if (findings.length === 0 && !nonServiceKind) warn("spec.findings is empty.");
+if (findings.length === 0 && !nonServiceKind && !isScan) warn("spec.findings is empty.");
 for (const f of findings) {
   if (!f.id || !f.title || !f.file || !f.impact || !f.fix) err(`finding ${f.id || "?"} missing required field (id/title/file/impact/fix).`);
   if (f.file === ".") err(`finding ${f.id || "?"}: file must not be "." — cite a real file/line or manifest scope.`);
   if (!["critical", "high", "medium", "low"].includes(f.sev)) err(`finding ${f.id}: invalid severity "${f.sev}".`);
+  if (isScan && (!analyzed.has(f.evidence?.file) || !hasCitation(f.file)
+      || (f.evidence.kind === "present" && f.file !== `${f.evidence.file}:${f.evidence.line}`))) {
+    err(`finding ${f.id}: citation must match evidence in an analyzed file.`);
+  }
   if (f.evidence !== undefined) {
     const ev = f.evidence;
     if (!ev || typeof ev !== "object" || !["present", "absent"].includes(ev.kind) || !ev.file || ev.file === "." || !ev.detail) {
@@ -357,48 +415,58 @@ for (const f of findings) {
 }
 
 // 5. Checklist
-if ((!Array.isArray(spec.checklist) || spec.checklist.length === 0) && !nonServiceKind) warn("spec.checklist is empty.");
+if ((!Array.isArray(spec.checklist) || spec.checklist.length === 0) && !nonServiceKind && (!isScan || findings.length)) warn("spec.checklist is empty.");
 
 // 6. Scaling, Stateless Matrix & Capacity Tests
-const sc = spec.scaling || {};
-if (!Array.isArray(sc.statelessMatrix) || sc.statelessMatrix.length === 0) warn("scaling.statelessMatrix is empty.");
-for (const r of sc.statelessMatrix || []) {
-  const hasCanonical = ["stateless", "nearly-stateless", "stateful"].includes(String(r.statefulness || "").toLowerCase());
-  const hasTextPrefix = /^(Stateless|Nearly Stateless|Mostly Stateless|Semi-Stateless|Casi Stateless|Stateful)/i.test(r.classification || "");
-  if (!hasCanonical && !hasTextPrefix) {
-    warn(`scaling.statelessMatrix[${r.component}]: set statefulness ("stateless"|"nearly-stateless"|"stateful") or prefix classification accordingly.`);
+if (!isScan || spec.scaling != null) {
+  const sc = spec.scaling || {};
+  if (!Array.isArray(sc.statelessMatrix) || sc.statelessMatrix.length === 0) warn("scaling.statelessMatrix is empty.");
+  for (const r of sc.statelessMatrix || []) {
+    const hasCanonical = ["stateless", "nearly-stateless", "stateful"].includes(String(r.statefulness || "").toLowerCase());
+    const hasTextPrefix = /^(Stateless|Nearly Stateless|Mostly Stateless|Semi-Stateless|Casi Stateless|Stateful)/i.test(r.classification || "");
+    if (!hasCanonical && !hasTextPrefix) {
+      warn(`scaling.statelessMatrix[${r.component}]: set statefulness ("stateless"|"nearly-stateless"|"stateful") or prefix classification accordingly.`);
+    }
   }
+  if (!Array.isArray(sc.stages) || sc.stages.length < 3) warn("scaling.stages should define at least 3 progressive stages (e.g. E0 -> E2/E3).");
+  if (!Array.isArray(sc.capacityTests) || sc.capacityTests.length < 3) warn("scaling.capacityTests should define at least 3 concrete capacity tests.");
 }
-if (!Array.isArray(sc.stages) || sc.stages.length < 3) warn("scaling.stages should define at least 3 progressive stages (e.g. E0 -> E2/E3).");
-if (!Array.isArray(sc.capacityTests) || sc.capacityTests.length < 3) warn("scaling.capacityTests should define at least 3 concrete capacity tests.");
 
 // 7. Multi-Cloud & Scale-to-Zero
-const mc = spec.multicloud || {};
-if (!mc.scaleToZeroVerdict?.headline) warn("multicloud.scaleToZeroVerdict.headline is missing.");
-if (!Array.isArray(mc.providers) || mc.providers.length < 2) warn("multicloud.providers should compare at least 2 cloud/hosting options.");
+if (!isScan || spec.multicloud != null) {
+  const mc = spec.multicloud || {};
+  if (!mc.scaleToZeroVerdict?.headline) warn("multicloud.scaleToZeroVerdict.headline is missing.");
+  if (!Array.isArray(mc.providers) || mc.providers.length < 2) warn("multicloud.providers should compare at least 2 cloud/hosting options.");
+}
 
 // 8. IAM, ILB & Service Accounts
-const iam = spec.iamAndNetwork || {};
-if (typeof iam.ilbVerdict?.neededNow !== "boolean" || !iam.ilbVerdict?.summary) warn("iamAndNetwork.ilbVerdict (neededNow + summary) is missing.");
-if (!Array.isArray(iam.serviceAccounts) || iam.serviceAccounts.length === 0) warn("iamAndNetwork.serviceAccounts is empty.");
-for (const sa of iam.serviceAccounts || []) {
-  if (!sa.mustNotHave) warn(`serviceAccount "${sa.name}" should explicitly document mustNotHave least-privilege boundaries.`);
+if (!isScan || spec.iamAndNetwork != null) {
+  const iam = spec.iamAndNetwork || {};
+  if (typeof iam.ilbVerdict?.neededNow !== "boolean" || !iam.ilbVerdict?.summary) warn("iamAndNetwork.ilbVerdict (neededNow + summary) is missing.");
+  if (!Array.isArray(iam.serviceAccounts) || iam.serviceAccounts.length === 0) warn("iamAndNetwork.serviceAccounts is empty.");
+  for (const sa of iam.serviceAccounts || []) {
+    if (!sa.mustNotHave) warn(`serviceAccount "${sa.name}" should explicitly document mustNotHave least-privilege boundaries.`);
+  }
 }
 
 // 9. Data Protection, GDPR, Reprocessing & Contracts (supports compliance.notApplicable)
-const comp = spec.compliance || {};
-if (!comp.notApplicable) {
-  if (!Array.isArray(comp.gdprScorecard) || comp.gdprScorecard.length === 0) warn("compliance.gdprScorecard is empty (or set compliance.notApplicable with a reason).");
-  if (!Array.isArray(comp.reprocessingRisks) || comp.reprocessingRisks.length === 0) warn("compliance.reprocessingRisks is empty (or set compliance.notApplicable).");
-  if (!Array.isArray(comp.customerReadiness) || comp.customerReadiness.length === 0) warn("compliance.customerReadiness is empty (or set compliance.notApplicable).");
-  if (!Array.isArray(comp.contractualChecklist) || comp.contractualChecklist.length === 0) warn("compliance.contractualChecklist is empty (or set compliance.notApplicable).");
+if (!isScan || spec.compliance != null) {
+  const comp = spec.compliance || {};
+  if (!comp.notApplicable) {
+    if (!Array.isArray(comp.gdprScorecard) || comp.gdprScorecard.length === 0) warn("compliance.gdprScorecard is empty (or set compliance.notApplicable with a reason).");
+    if (!Array.isArray(comp.reprocessingRisks) || comp.reprocessingRisks.length === 0) warn("compliance.reprocessingRisks is empty (or set compliance.notApplicable).");
+    if (!Array.isArray(comp.customerReadiness) || comp.customerReadiness.length === 0) warn("compliance.customerReadiness is empty (or set compliance.notApplicable).");
+    if (!Array.isArray(comp.contractualChecklist) || comp.contractualChecklist.length === 0) warn("compliance.contractualChecklist is empty (or set compliance.notApplicable).");
+  }
 }
 
 // 10. Self-Hosted Playbook (supports selfHosted.notApplicable) & Decision Rationale
-const sh = spec.selfHosted || {};
-if (!sh.notApplicable) {
-  if (!Array.isArray(sh.ingressOptions) || sh.ingressOptions.length === 0) warn("selfHosted.ingressOptions is empty (or set selfHosted.notApplicable for cloud-only projects).");
-  if (!Array.isArray(sh.graduationTriggers) || sh.graduationTriggers.length === 0) warn("selfHosted.graduationTriggers is empty (or set selfHosted.notApplicable).");
+if (!isScan || spec.selfHosted != null) {
+  const sh = spec.selfHosted || {};
+  if (!sh.notApplicable) {
+    if (!Array.isArray(sh.ingressOptions) || sh.ingressOptions.length === 0) warn("selfHosted.ingressOptions is empty (or set selfHosted.notApplicable for cloud-only projects).");
+    if (!Array.isArray(sh.graduationTriggers) || sh.graduationTriggers.length === 0) warn("selfHosted.graduationTriggers is empty (or set selfHosted.notApplicable).");
+  }
 }
 if (!Array.isArray(spec.decisionRationale) || spec.decisionRationale.length === 0) warn("decisionRationale is empty (document why recommended topology choices were made & trade-offs).");
 
@@ -415,9 +483,13 @@ if (infraLensDir) {
 
     // Verify engine math runs cleanly
     const capRes = engMod.simulateCapacity(spec);
-    if (!Number.isFinite(capRes.totalPeak)) err("simulateCapacity returned non-numeric totalPeak.");
+    if (isScan && !cm) {
+      if (capRes.status !== "NOT_ASSESSED" || capRes.totalPeak != null) err("Scan invents capacity without a model.");
+    } else if (!Number.isFinite(capRes.totalPeak)) err("simulateCapacity returned non-numeric totalPeak.");
     const costRes = engMod.estimateCost(spec);
-    if (!Number.isFinite(costRes.totalMonthlyUsd)) err("estimateCost returned non-numeric totalMonthlyUsd.");
+    if (isScan && !spec.costModel) {
+      if (costRes.status !== "NOT_ASSESSED" || costRes.totalMonthlyUsd != null) err("Scan invents costs without a model.");
+    } else if (!Number.isFinite(costRes.totalMonthlyUsd)) err("estimateCost returned non-numeric totalMonthlyUsd.");
 
     // Verify standalone HTML syntax, zero external CDN scripts, and embedded :root vars
     const html = uiMod.renderStudioHtml(spec);

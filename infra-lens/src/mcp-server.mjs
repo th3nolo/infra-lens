@@ -111,6 +111,16 @@ export function buildResources(spec) {
     },
   ];
 
+  if (spec.project?.coverage) {
+    resources.push({
+      uri: `infra://${id}/coverage.json`,
+      name: `${id}-coverage.json`,
+      description: "Analyzed paths, skipped paths and reasons, and applied scan limits",
+      mimeType: "application/json",
+      read: () => JSON.stringify(spec.project.coverage, null, 2) + "\n",
+    });
+  }
+
   for (const envKey of envKeys) {
     resources.push({
       uri: `infra://${id}/topology-${envKey}.json`,

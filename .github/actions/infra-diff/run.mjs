@@ -11,8 +11,10 @@ import { dirname, resolve } from "node:path";
 import {
   diffEnvironments,
   estimateCost,
+  graphEdgeKey,
   normalizeCapacityModel,
   simulateCapacity,
+  stableFindingKey,
 } from "../../../infra-lens/src/core.mjs";
 
 const COMMENT_MARKER = "<!-- infra-lens-pr-diff -->";
@@ -132,9 +134,8 @@ function computeGraphDelta(viewA, viewB) {
     }
   }
 
-  const edgeKey = (e) => `${e.from}->${e.to}`;
-  const eMapA = new Map((viewA?.edges || []).map((e) => [edgeKey(e), e]));
-  const eMapB = new Map((viewB?.edges || []).map((e) => [edgeKey(e), e]));
+  const eMapA = new Map((viewA?.edges || []).map((e) => [graphEdgeKey(e), e]));
+  const eMapB = new Map((viewB?.edges || []).map((e) => [graphEdgeKey(e), e]));
   const addedEdges = [];
   const removedEdges = [];
   const changedEdges = [];
@@ -308,7 +309,10 @@ function runSingleSpecEnvDiff(spec, fromEnvArg, toEnvArg) {
     lines.push("", "</details>");
   }
 
-  lines.push(
+  const hasCapacity = toCap.result.status !== "NOT_ASSESSED";
+  const hasCost = toCost.cost.status !== "NOT_ASSESSED";
+  if (!hasCapacity) lines.push("", "Capacity not assessed. No capacity model was supplied.");
+  else lines.push(
     "",
     "### 2. Rolling-Deploy Capacity Utilization Check",
     "",
@@ -320,7 +324,8 @@ function runSingleSpecEnvDiff(spec, fromEnvArg, toEnvArg) {
     `> ${statusIcon(toCap.result.status)} **Target Verdict:** ${escapeCell(toCap.result.verdict)}`,
   );
 
-  lines.push(
+  if (!hasCost) lines.push("", "Cost not assessed. No cost model was supplied.");
+  else lines.push(
     "",
     "### 3. Monthly Cost Delta",
     "",
@@ -363,7 +368,7 @@ function runSingleSpecEnvDiff(spec, fromEnvArg, toEnvArg) {
     markdown: lines.join("\n") + "\n",
     hasOverflow,
     newCriticalCount,
-    summaryText: `Env diff (${fromEnv} -> ${toEnv}): +${envDiff.summary.addedNodes}/-${envDiff.summary.removedNodes}/Δ${envDiff.summary.changedNodes} nodes, capacity=${toCap.result.status} (${toCap.result.utilizationPct}%), cost=${fmtUsd(fromCost.cost.totalMonthlyUsd)} -> ${fmtUsd(toCost.cost.totalMonthlyUsd)}/mo, linked critical findings=${newCriticalCount}`,
+    summaryText: `Env diff (${fromEnv} -> ${toEnv}): +${envDiff.summary.addedNodes}/-${envDiff.summary.removedNodes}/Δ${envDiff.summary.changedNodes} nodes, capacity=${hasCapacity ? `${toCap.result.status} (${toCap.result.utilizationPct}%)` : "n/a"}, cost=${hasCost ? `${fmtUsd(fromCost.cost.totalMonthlyUsd)} -> ${fmtUsd(toCost.cost.totalMonthlyUsd)}/mo` : "n/a"}, linked critical findings=${newCriticalCount}`,
   };
 }
 
@@ -439,14 +444,16 @@ function runTwoSpecDiff(baseSpec, headSpec, basePath, headPath) {
     const hCost = estimateCost(headSpec);
     costRows.push({
       label: hCost.tierLabel || "Default",
-      baseUsd: bCost.totalMonthlyUsd,
-      headUsd: hCost.totalMonthlyUsd,
+      baseUsd: bCost.totalMonthlyUsd ?? null,
+      headUsd: hCost.totalMonthlyUsd ?? null,
     });
   }
 
   // Findings delta
-  const baseFindMap = new Map((baseSpec.findings || []).map((f) => [f.id, f]));
-  const headFindMap = new Map((headSpec.findings || []).map((f) => [f.id, f]));
+  // Scanner IDs are sequential. A different call can take the same ID.
+  const findingKey = baseSpec.project?.coverage && headSpec.project?.coverage ? stableFindingKey : (f) => f.id;
+  const baseFindMap = new Map((baseSpec.findings || []).map((f) => [findingKey(f), f]));
+  const headFindMap = new Map((headSpec.findings || []).map((f) => [findingKey(f), f]));
   const newFindings = [];
   const resolvedFindings = [];
   const severityChanged = [];
@@ -457,7 +464,7 @@ function runTwoSpecDiff(baseSpec, headSpec, basePath, headPath) {
     } else {
       const fBase = baseFindMap.get(id);
       if (fBase.sev !== fHead.sev) {
-        severityChanged.push({ id, title: fHead.title, fromSev: fBase.sev, toSev: fHead.sev, file: fHead.file });
+        severityChanged.push({ id: fHead.id, title: fHead.title, fromSev: fBase.sev, toSev: fHead.sev, file: fHead.file });
       }
     }
   }
@@ -530,14 +537,16 @@ function runTwoSpecDiff(baseSpec, headSpec, basePath, headPath) {
     lines.push("</details>");
   }
 
-  lines.push(
+  const canCompareCapacity = baseCap.currentRes.status !== "NOT_ASSESSED" && headCap.currentRes.status !== "NOT_ASSESSED";
+  if (!canCompareCapacity) lines.push("", "Capacity not assessed. Both specs need capacity models to compare utilization.");
+  else lines.push(
     "",
     "### 2. Rolling-Deploy Capacity Utilization Check",
     "",
     `| Profile | Base | Head | Utilization Delta | Head Status |`,
     `| :--- | :---: | :---: | :---: | :--- |`,
   );
-  for (const r of capRows) {
+  for (const r of canCompareCapacity ? capRows : []) {
     const pctDelta = r.head.utilizationPct - r.base.utilizationPct;
     const deltaStr = pctDelta === 0 ? "0%" : `${pctDelta > 0 ? "+" : ""}${pctDelta}%`;
     lines.push(
@@ -553,14 +562,16 @@ function runTwoSpecDiff(baseSpec, headSpec, basePath, headPath) {
     lines.push("", `> 🔴 **CAPACITY OVERFLOW DETECTED (\`${overflowRow.name}\`):** ${escapeCell(overflowRow.head.verdict)}`);
   }
 
-  lines.push(
+  const canCompareCost = costRows.some((row) => row.headUsd !== null || row.baseUsd !== null);
+  if (!canCompareCost) lines.push("", "Cost not assessed. Neither spec supplies a cost model.");
+  else lines.push(
     "",
     "### 3. Monthly Cost Delta",
     "",
     `| Scenario | Base | Head | Delta |`,
     `| :--- | ---: | ---: | ---: |`,
   );
-  for (const c of costRows) {
+  for (const c of canCompareCost ? costRows : []) {
     const bStr = c.baseUsd === null ? "—" : `${fmtUsd(c.baseUsd)}/mo`;
     const hStr = c.headUsd === null ? "—" : `${fmtUsd(c.headUsd)}/mo`;
     const dStr = c.baseUsd !== null && c.headUsd !== null ? `**${fmtUsdDelta(c.baseUsd, c.headUsd)}/mo**` : "new/removed";
@@ -606,7 +617,7 @@ function runTwoSpecDiff(baseSpec, headSpec, basePath, headPath) {
     markdown: lines.join("\n") + "\n",
     hasOverflow,
     newCriticalCount,
-    summaryText: `Two-spec diff: +${totals.addedNodes}/-${totals.removedNodes}/Δ${totals.changedNodes} nodes (${viewDeltas.length} L3 views), overflow=${hasOverflow}, cost=${costText}, newCritical=${newCriticalCount}, resolved=${resolvedFindings.length}`,
+    summaryText: `Two-spec diff: +${totals.addedNodes}/-${totals.removedNodes}/Δ${totals.changedNodes} nodes (${viewDeltas.length} L3 views), overflow=${canCompareCapacity || hasOverflow ? hasOverflow : "n/a"}, cost=${costText}, newCritical=${newCriticalCount}, resolved=${resolvedFindings.length}`,
   };
 }
 

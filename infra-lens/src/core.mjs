@@ -274,6 +274,9 @@ export function queryFindings(spec, { sev, repo, category, node } = {}) {
 }
 
 export function simulateCapacity(spec, params = {}) {
+  if (spec.project?.coverage && !spec.capacityModel && !spec.pgSimulatorDefaults) {
+    return { status: "NOT_ASSESSED", reason: "The scan has no capacity model." };
+  }
   const t = getT(spec);
   const cm = normalizeCapacityModel(spec);
   const defaults = cm.current || {};
@@ -504,6 +507,9 @@ function evalDeclarativeLineItem(item, values, tier) {
  *   2. Managed Cloud Compute + DB + Queue + Edge mode (100% spec-driven labels, tiers & rates — zero hardcoded cloud names)
  */
 export function estimateCost(spec, params = {}) {
+  if (spec.project?.coverage && !spec.costModel) {
+    return { status: "NOT_ASSESSED", reason: "The scan has no cost model." };
+  }
   const t = getT(spec);
   const cm = normalizeCapacityModel(spec);
   const m = spec.costModel || {};
@@ -1275,9 +1281,8 @@ function computeViewDelta(viewA, viewB) {
     }
   }
 
-  const edgeKey = (e) => `${e.from}->${e.to}`;
-  const eMapA = new Map((viewA?.edges || []).map((e) => [edgeKey(e), e]));
-  const eMapB = new Map((viewB?.edges || []).map((e) => [edgeKey(e), e]));
+  const eMapA = new Map((viewA?.edges || []).map((e) => [graphEdgeKey(e), e]));
+  const eMapB = new Map((viewB?.edges || []).map((e) => [graphEdgeKey(e), e]));
   const addedEdges = [];
   const removedEdges = [];
   const changedEdges = [];
@@ -2273,9 +2278,18 @@ export function exportMermaid(spec, opts = {}) {
   return opts.fenced ? `${fence}mermaid\n${mmd}\n${fence}\n` : mmd + "\n";
 }
 
-function stableFindingKey(f) {
+// Multiple object files or conditions can connect the same build directories.
+export function graphEdgeKey(edge) {
+  if (edge.target && edge.kind && edge.file) {
+    return JSON.stringify([edge.from, edge.to, edge.kind, edge.variable, edge.target, edge.file.replace(/:\d+$/, "")]);
+  }
+  return `${edge.from}->${edge.to}`;
+}
+
+export function stableFindingKey(f) {
   const nids = Array.isArray(f?.nodeIds) ? [...f.nodeIds].sort().join(",") : "";
-  return `${String(f?.category || "").toLowerCase()}::${String(f?.title || "").toLowerCase()}::${nids}`;
+  const site = f?.category === "Native code" ? `::${f.file}:${f.evidence?.column ?? ""}` : "";
+  return `${String(f?.category || "").toLowerCase()}::${String(f?.title || "").toLowerCase()}::${nids}${site}`;
 }
 
 /**
@@ -2335,8 +2349,8 @@ export function diffSpecs(previousSpec, currentSpec) {
 
     const pEdges = Array.isArray(prevEnvs[ek]?.edges) ? prevEnvs[ek].edges : [];
     const cEdges = Array.isArray(currEnvs[ek]?.edges) ? currEnvs[ek].edges : [];
-    const pEdgeMap = new Map(pEdges.map((e) => [`${e.from}->${e.to}`, e]));
-    const cEdgeMap = new Map(cEdges.map((e) => [`${e.from}->${e.to}`, e]));
+    const pEdgeMap = new Map(pEdges.map((e) => [graphEdgeKey(e), e]));
+    const cEdgeMap = new Map(cEdges.map((e) => [graphEdgeKey(e), e]));
 
     for (const k of [...cEdgeMap.keys()].sort()) {
       const ce = cEdgeMap.get(k);
