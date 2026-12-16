@@ -91,7 +91,22 @@ function checkActions(spec, project, profile) {
   }
   const ids = items.map(f => f.id);
   assert.deepEqual(queryChecklist(spec, options).items.map(c => c.id), ids);
-  assert.deepEqual(generateTickets(spec, options).tickets.map(t => t.findingId), ids);
+  const { tickets } = generateTickets(spec, options);
+  assert.deepEqual(tickets.map(t => t.findingId), ids);
+  assert.equal(new Set(tickets.map(t => t.workId)).size, ids.length);
+  assert.equal(generateTickets(spec, { ...options, scope: "upstream" }).total, 0);
+  assert.equal(generateTickets(spec, { ...options, owner: "operator" }).total, ids.length);
+  const environment = spec.assessmentPlan.profiles.find(p => p.id === profile).environment;
+  for (const [i, ticket] of tickets.entries()) {
+    const decision = items[i].assessment;
+    assert.equal(ticket.issueType, "Task");
+    assert.equal(ticket.workType, decision.status === "hardening" ? "hardening" : "verification");
+    assert.equal(ticket.environment, environment);
+    assert.equal(ticket.scope, "deployment");
+    assert.ok(ticket.description.includes(decision.check));
+    assert.equal(ticket.operationReview, undefined);
+    if (items[i].evidence?.kind === "absent") assert.deepEqual(ticket.searchedScope, items[i].evidence.scope);
+  }
   assert.ok(exportMarkdown(spec, options).includes("blocker " + result.decisions.blocker));
   return result;
 }
@@ -122,6 +137,9 @@ for (const project of corpus) {
     }
     assert.deepEqual(counts, project.rules);
     checkEvidence(project, scan);
+    assert.equal(dispatchTool(scan, "infra_cost").status, "NOT_ASSESSED");
+    assert.equal(dispatchTool(scan, "infra_capacity").status, "NOT_ASSESSED");
+    assert.deepEqual(dispatchTool(scan, "infra_scale").capacityTests, []);
 
     const input = planFor(project, scan.scanMeta.snapshotId);
     writeFileSync(plan, JSON.stringify(input));

@@ -30,6 +30,8 @@ The P0 scanner attributes controls per entry point and recognizes additional bui
 
 The [single-host example](../../infra-lens/examples/example-design.yaml) supplies hypothetical design evidence. A blocker means the proposed design contradicts the stated requirement. A static scan cannot establish runtime availability.
 
+The suite also checks the exported work for each use. Verification and hardening stay with the operator, including a requirement that blocks a proposed design. No example in this corpus demonstrates an upstream defect. Source scans alone establish no provider quote, capacity tier, observed benchmark or verified operational step. The authored fixtures under `infra-lens/test/` exercise those additional inputs.
+
 ## How to change a case
 
 1. Review the upstream commit and tree in [corpus.json](corpus.json). When changing a pin, record the new full commit ID and its tree ID together. Reproduce the baseline with the original scanner on the same regular files before updating `before`.
