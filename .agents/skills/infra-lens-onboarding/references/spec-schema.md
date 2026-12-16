@@ -148,7 +148,8 @@ Defines ordered step-by-step interactive flow playback across both L2 environmen
 ### `scaling`
 - `statelessMatrix[]`: `{ component, classification, statefulness: "stateless"|"nearly-stateless"|"stateful", stateHeld, horizontalReady, blocker }`.
 - `stages[]`: Relevant steps `{ stage, name?, target, changes }`.
-- `capacityTests[]`: `{ id, name, tool?, goal, threshold }`.
+- `capacityTests[]` holds a plan `{ id, name, tool?, goal?, threshold }` or a structured `target` with an optional `run`. Status is derived from compatible measurements.
+- `estimates[]` records each `assumption` or `model` with units, workload, conditions and a source or derivation. See [targets, runs and limits](../../../../docs/assessment-evidence.md#capacity-tests-and-estimates).
 
 ### `multicloud`
 - `scaleToZeroVerdict`: `{ headline, canScaleToZero[], cannotScaleToZero[], tip }`.

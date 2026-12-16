@@ -1,4 +1,5 @@
 import { assessmentView, decisionCounts, urgentVerifications } from "./assessment.mjs";
+import { capacityTestResult, modelEstimate } from "./performance.mjs";
 import { reviewSections, sectionText } from "./review-scope.mjs";
 import { availabilityFor, availabilityText, costHeadline, lineCalculation, priceScenario } from "./pricing.mjs";
 
@@ -283,6 +284,7 @@ export function simulateCapacity(spec, params = {}) {
     const overflow = totalPeak > limit;
     const status = overflow ? "OVERFLOW" : totalPeak > effectiveLimit || utilizationPct >= 75 ? "TIGHT" : "SAFE";
     return {
+      basis: "model",
       kind: cm.kind,
       unit: cm.unit,
       tier: activeTier.id,
@@ -330,6 +332,7 @@ export function simulateCapacity(spec, params = {}) {
     const overflow = totalPeak > limit;
     const status = overflow ? "OVERFLOW" : totalPeak > effectiveLimit || utilizationPct >= 75 ? "TIGHT" : "SAFE";
     return {
+      basis: "model",
       kind: cm.kind,
       unit: cm.unit,
       tier: activeTier.id,
@@ -373,6 +376,7 @@ export function simulateCapacity(spec, params = {}) {
     const overflow = totalPeak > limit;
     const status = overflow ? "OVERFLOW" : totalPeak > effectiveLimit || utilizationPct >= 75 ? "TIGHT" : "SAFE";
     return {
+      basis: "model",
       kind: cm.kind,
       unit: cm.unit,
       tier: activeTier.id,
@@ -420,6 +424,7 @@ export function simulateCapacity(spec, params = {}) {
   const status = overflow ? "OVERFLOW" : totalPeakConnections > effectiveLimit || utilizationPct >= 75 ? "TIGHT" : "SAFE";
 
   return {
+    basis: "model",
     kind: "connection-pool",
     unit: cm.unit,
     tier: activeTier.id,
@@ -459,8 +464,19 @@ export function estimateCost(spec, params = {}) {
   return priceScenario(spec, params, normalizeCapacityModel(spec), getT(spec));
 }
 
-export function queryScaling(spec) {
-  return spec.scaling || { statelessMatrix: [], stages: [], capacityTests: [] };
+export function queryScaling(spec, { tier, env, profile } = {}) {
+  const { activeAssessment, scaling = {} } = assessmentView(spec, { profile, env });
+  const cm = spec.capacityModel || spec.pgSimulatorDefaults;
+  const selected = {
+    tier: tier || cm?.current?.tier || cm?.tiers?.[0]?.id || null,
+    environment: env || activeAssessment?.environment ||
+      (activeAssessment?.profiles?.length === 1 ? activeAssessment.profiles[0].environment : null),
+  };
+  return {
+    statelessMatrix: [], stages: [], ...scaling, selected,
+    capacityTests: (scaling.capacityTests || []).map(plan => capacityTestResult(plan, selected)),
+    estimates: (scaling.estimates || []).map(modelEstimate),
+  };
 }
 
 export function queryClouds(spec, { cloud } = {}) {
@@ -1668,7 +1684,7 @@ function groupedFindings(findings, es) {
   ];
 }
 
-export function exportMarkdown(spec, { fullFindings = false, profile, env, cost = {} } = {}) {
+export function exportMarkdown(spec, { fullFindings = false, profile, env, cost = {}, tier } = {}) {
   spec = assessmentView(spec, { profile, env });
   const t = getT(spec);
   const lines = [];
@@ -1718,8 +1734,8 @@ export function exportMarkdown(spec, { fullFindings = false, profile, env, cost 
     for (const s of reviewSections(spec)) lines.push("- " + findingCell(sectionText(s)));
     lines.push("");
   }
+  const price = estimateCost(spec, cost);
   if (spec.costModel || spec.project?.costSummary) {
-    const price = estimateCost(spec, cost);
     lines.push("## Monthly cost estimate", "", "**" + findingCell(costHeadline(price)) + "**", "");
     if (price.lineItems) {
       if (price.status === "INCOMPLETE") lines.push("Unpriced inputs · " + price.missing.map(findingCell).join(", "), "");
@@ -1803,6 +1819,19 @@ export function exportMarkdown(spec, { fullFindings = false, profile, env, cost 
   if (spec.scaling?.stages?.length) {
     lines.push("## Scaling stages", "");
     for (const stage of spec.scaling.stages) lines.push("- " + [stage.stage, stage.target, stage.changes].filter(Boolean).map(findingCell).join(" · "));
+    lines.push("");
+  }
+  const scaling = queryScaling(spec, { tier: tier || cost.tier || (cost.scenario || cost.sla != null ? price.tier : null), env });
+  if (scaling.estimates.length) {
+    lines.push("## Assumptions and models", "");
+    for (const item of scaling.estimates) lines.push("- " + findingCell(item.id) + " · " + findingCell(item.summary));
+    lines.push("");
+  }
+  if (scaling.capacityTests.length) {
+    lines.push("## Capacity tests", "");
+    for (const plan of scaling.capacityTests) {
+      lines.push("- **" + plan.status + "** · " + [plan.id, plan.name, plan.summary].map(findingCell).join(" · "));
+    }
     lines.push("");
   }
   if (spec.multicloud?.providers?.length) {

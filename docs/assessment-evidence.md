@@ -45,3 +45,40 @@ A capacity tier may describe independent facts about topology, a provider agreem
 ```
 
 The agreement covers only the named dependency. Legacy `slaTier` values remain available. The exact labels “Zonal SLA” and “Regional SLA” are treated as declarations with an unknown source. An HA flag, replica count, `hasSla: true` alone or vague text leaves the tier unknown. An explicit denial, “No SLA”, “Sin SLA” or “Best effort” means none. Conflicts fail validation. `--sla true` requires a zonal or regional declaration. `--no-sla` requires explicit absence. Neither filter chooses unknown terms.
+
+## Capacity tests and estimates
+
+A threshold describes a planned test. A result needs both a structured target and an observation. These illustrative records represent 990 on-time jobs out of 1,000 submissions.
+
+```json
+{
+  "scaling": {
+    "capacityTests": [{
+      "id": "deadline",
+      "name": "Nightly import",
+      "target": {
+        "metric": "on time", "denominator": "submitted jobs", "unit": "%",
+        "operator": ">=", "value": 99, "minSamples": 500,
+        "environment": "pilot", "tier": "small", "workload": "nightly import"
+      },
+      "run": {
+        "metric": "on time", "denominator": "submitted jobs", "unit": "%", "value": 99,
+        "environment": "pilot", "tier": "small", "workload": "nightly import",
+        "samples": 1000, "start": "2026-01-01T00:00:00Z", "end": "2026-01-01T06:00:00Z",
+        "evidence": "Illustrative batch report 41"
+      }
+    }],
+    "estimates": [{
+      "id": "buffer", "kind": "model", "metric": "buffer limit", "unit": "MiB",
+      "workload": "nightly import", "conditions": "one worker",
+      "configured": 1024, "cap": 256, "derivation": "One shared cache budget capped at the buffer"
+    }]
+  }
+}
+```
+
+The result is `pass` only for the stated workload and conditions. Selecting another tier returns `mismatch`. A comparable result below 99% returns `fail`. An observation lacking evidence, a positive sample count, an ordered time window with offsets or required fields returns `incomplete`. Removing the observation leaves the test `planned`. The report does not run benchmarks or independently verify external telemetry.
+
+Use `statistic` (such as `p99`) or `denominator` on both records. Supply identical units and scope. Supported comparisons are `<`, `<=`, `=`, `>=`, and `>`. Use `scale --tier small --env pilot`, `infra_scale` or the Studio tier selector. Pricing scenarios can change the selected tier. The capacity simulator shows model headroom separately.
+
+A model or assumption needs a source or derivation. Give a single `value` or a configured amount and cap expressed in the same unit. The example derives a 256 MiB bound from the minimum of both inputs. It says nothing about total process memory. Declare `resolution` for fractional values, for example 0.5 for half-unit precision. The default is one unit. The report never adds independent rows together.

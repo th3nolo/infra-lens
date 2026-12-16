@@ -1,3 +1,4 @@
+import { performanceErrors } from "./performance.mjs";
 import { reviewSections } from "./review-scope.mjs";
 
 const text = value => typeof value === "string" && !!value.trim();
@@ -96,8 +97,11 @@ export function reviewErrors(spec) {
     (["stateless", "nearly-stateless", "stateful"].includes(r.statefulness) ||
       /^(Stateless|Nearly Stateless|Mostly Stateless|Semi-Stateless|Casi Stateless|Stateful)/i.test(r.classification || "")));
   list(sc, "stages", "scaling", r => text(r?.changes), "stage");
-  list(sc, "capacityTests", "scaling", r => text(r?.name) && (text(r?.goal) || text(r?.target)) &&
-    (text(r?.threshold) || record(r?.target)), "id");
+  list(sc, "capacityTests", "scaling", r => text(r?.name) &&
+    (r.goal == null || text(r.goal)) && (r.tool == null || text(r.tool)) &&
+    ((r.target == null || text(r.target)) && text(r.threshold) || record(r.target) && r.threshold == null), "id");
+  list(sc, "estimates", "scaling", record, "id");
+  errors.push(...performanceErrors(spec));
   const mc = spec.multicloud;
   list(mc, "providers", "multicloud", p => text(p?.name) && (text(p?.compute) || text(p?.verdict)), "id");
   if (mc?.scaleToZeroVerdict !== undefined) check(text(mc.scaleToZeroVerdict?.headline), "Missing scale-to-zero rationale.");

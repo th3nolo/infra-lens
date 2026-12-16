@@ -5,7 +5,7 @@ import { gzipSync } from "node:zlib";
 import { createBuildOverview } from "./build-overview.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const CORE_SOURCE = ["assessment.mjs", "pricing.mjs", "review-scope.mjs", "core.mjs"].map(name =>
+const CORE_SOURCE = ["assessment.mjs", "pricing.mjs", "review-scope.mjs", "performance.mjs", "core.mjs"].map(name =>
   readFileSync(resolve(__dirname, name), "utf8").replace(/^import .* from "\.\/[\w-]+\.mjs";\r?$/gm, "")
     .replace(/^export\s+(?=(?:const|function|let|var|class)\b)/gm, "")).join("\n");
 
@@ -3088,7 +3088,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
 
       return '<div class="card col">' +
         '<div class="row-between">' +
-          '<div><div class="bold">' + esc(CM.title) + '</div><div class="xs muted">' + esc(CM.subtitle) + '</div></div>' +
+          '<div><div class="bold">' + esc(CM.title) + '</div><div class="xs muted">' + (es ? "Modelo · " : "Model · ") + esc(CM.subtitle) + '</div></div>' +
           '<div class="row">' +
             '<button class="btn btn-sm" data-action="cap-preset" data-val="current">' + T.capResetCurrent + '</button>' +
             '<button class="btn btn-sm btn-primary" data-action="cap-preset" data-val="recommended">' + T.capApplyRec + '</button>' +
@@ -3204,7 +3204,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     }
 
     function renderCapacityTab() {
-      const sc = SPEC.scaling || {};
+      const sc = queryScaling(SPEC, { tier: state.cap.tier });
       const matrixHtml = '<div class="card col"><div class="bold">' + T.statelessTitle + '</div>' +
         '<div class="table-wrap"><table><thead><tr>' +
           CORE_I18N[LOCALE].scalingCols.map((c) => '<th>' + esc(c) + '</th>').join("") +
@@ -3216,20 +3216,23 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         }).join("") +
         '</tbody></table></div></div>';
 
-      const stagesHtml = '<div class="grid-2">' +
-        '<div class="card col"><div class="bold">' + T.stagesTitle + '</div>' +
-          (sc.stages || []).map((st) => '<div class="subcard col" style="gap:4px;"><div class="row-between"><span class="badge badge-primary">' + esc(st.stage) + '</span><span class="xs muted">' + esc(st.target || "") + '</span></div>' + (st.name ? '<div class="semibold sm">' + esc(st.name) + '</div>' : '') + '<div class="xs muted">' + esc(st.changes || "") + '</div></div>').join("") +
-        '</div>' +
-        '<div class="card col"><div class="bold">' + T.testsTitle + '</div>' +
-          (sc.capacityTests || []).map((ct) =>
-            '<div class="subcard col" style="gap:4px;"><div class="row" style="gap:6px;"><span class="badge badge-warn">' + esc(ct.id) + '</span><span class="semibold sm">' + esc(ct.name) + '</span></div>' +
-            (ct.tool ? '<div class="xs"><span class="muted">' + (LOCALE === "es" ? "Herramienta: " : "Tool: ") + '</span><span class="mono">' + esc(ct.tool) + '</span></div>' : '') +
-            (ct.goal ? '<div class="xs muted">' + esc(ct.goal) + '</div>' : (ct.target ? '<div class="xs muted">' + esc(ct.target) + '</div>' : '')) +
-            (ct.threshold ? '<div class="xs"><span class="badge badge-ok" style="white-space:normal;">' + esc(ct.threshold) + '</span></div>' : '') +
-            '</div>'
-          ).join("") +
-        '</div>' +
-      '</div>';
+      const stages = sc.stages.length ? '<div class="card col"><div class="bold">' + T.stagesTitle + '</div>' +
+        sc.stages.map(st => '<div class="subcard col"><div class="row-between"><span class="badge badge-primary">' +
+          esc(st.stage) + '</span><span class="xs muted">' + esc(st.target || "") + '</span></div>' +
+          (st.name ? '<div class="semibold sm">' + esc(st.name) + '</div>' : '') +
+          '<div class="xs muted">' + esc(st.changes) + '</div></div>').join("") + '</div>' : "";
+
+      const tests = sc.capacityTests.length ? '<div class="card col"><div class="bold">' + T.testsTitle + '</div>' +
+        sc.capacityTests.map(ct => {
+          const tone = ct.status === "pass" ? "ok" : ct.status === "fail" ? "critical" : ct.status === "planned" ? "neutral" : "warn";
+          return '<div class="subcard col" data-test-id="' + esc(ct.id) + '"><div class="row">' +
+            '<span class="badge badge-' + tone + '" data-result="' + ct.status + '">' + ct.status + '</span>' +
+            '<span class="semibold sm">' + esc(ct.id) + ' · ' + esc(ct.name) + '</span></div>' +
+            '<div class="xs muted">' + esc(ct.summary) + '</div></div>';
+        }).join("") + '</div>' : "";
+      const estimates = sc.estimates.length ? '<div class="card col"><div class="bold">Assumptions and models</div>' +
+        sc.estimates.map(row => '<div class="sm">' + esc(row.id) + ' · ' + esc(row.summary) + '</div>').join("") + '</div>' : "";
+      const stagesHtml = [stages, tests, estimates].filter(Boolean).join("");
 
       const capacity = CM.tiers.length ? renderCapacitySimulatorCard() : "";
       const costs = SPEC.costModel ? renderCostEstimatorCard() : "";
@@ -3504,7 +3507,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     }
 
     function renderMarkdownTab() {
-      const fullMd = exportMarkdown(SPEC, { cost: state.cost });
+      const fullMd = exportMarkdown(SPEC, { cost: state.cost, tier: state.cap.tier });
       const envCount = ENV_KEYS.length;
       const viewKeys = Object.keys(SPEC.views || {});
       const flowStepKeys = Object.keys(SPEC.flowSteps || {});
@@ -3893,7 +3896,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
             const md = exportSelectedTickets("md");
             copyText(md, T.copied);
           } else if (act === "copy-md") {
-            copyText(exportMarkdown(SPEC, { fullFindings: true, cost: state.cost }), T.copied);
+            copyText(exportMarkdown(SPEC, { fullFindings: true, cost: state.cost, tier: state.cap.tier }), T.copied);
           } else if (act === "toggle-theme") {
             currentTheme = currentTheme === "dark" ? "light" : "dark";
             applyTheme(currentTheme);
@@ -3904,7 +3907,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
           } else if (act === "export-spec") {
             downloadFile((SPEC.project?.id || "infra") + "-spec.json", JSON.stringify(SPEC.activeAssessment ? { ...SOURCE_SPEC, assessmentPlan: { ...SOURCE_SPEC.assessmentPlan, defaultProfile: SPEC.activeAssessment.id } } : SOURCE_SPEC, null, 2), "application/json");
           } else if (act === "download-md") {
-            downloadFile((SPEC.project?.id || "infra") + "-infra-analysis.md", exportMarkdown(SPEC, { fullFindings: true, cost: state.cost }), "text/markdown");
+            downloadFile((SPEC.project?.id || "infra") + "-infra-analysis.md", exportMarkdown(SPEC, { fullFindings: true, cost: state.cost, tier: state.cap.tier }), "text/markdown");
           }
         });
       });

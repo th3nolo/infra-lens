@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { renderStudioHtml } from "../src/ui-template.mjs";
 import { estimateCost, exportMarkdown } from "../src/engine.mjs";
 import { costHeadline } from "../src/pricing.mjs";
-import { example, scratch } from "./assessment-helpers.mjs";
+import { example, performanceExample, scratch } from "./assessment-helpers.mjs";
 
 const browser = { skip: process.env.CHROME_BIN ? false : "Set CHROME_BIN to a dedicated test Chromium executable" };
 
@@ -157,4 +157,29 @@ test("focused reviews explain omissions across all six tabs without inventing a 
       assert.match(tabs.capacity, /Restore one partition/);
     }
   }
+});
+
+test("only matching observed targets receive a pass badge and Markdown follows the selected tier", browser, t => {
+  const spec = performanceExample();
+  spec.scaling.capacityTests.push(example().scaling.capacityTests[1]);
+  spec.scaling.capacityTests[1].run.value = 90;
+  const views = studio(t, spec, (one, downloads) => {
+    const capture = () => {
+      const results = [...document.querySelectorAll("[data-result]")].map(node => [node.dataset.result, node.classList.contains("badge-ok")]);
+      const text = one("#app").textContent;
+      one('[data-tab="markdown"]').click();
+      one('[data-action="download-md"]').click();
+      one('[data-tab="capacity"]').click();
+      return { results, text, md: downloads["text/markdown"] };
+    };
+    const first = capture();
+    one('[data-action="cap-tier"][data-val="standard"]').click();
+    return [first, capture()];
+  });
+  assert.deepEqual(views[0].results, [["pass", true], ["fail", false], ["planned", false]]);
+  assert.deepEqual(views[1].results, [["mismatch", false], ["mismatch", false], ["planned", false]]);
+  assert.match(views[0].text, /effective 256 MiB/);
+  assert.match(views[0].md, /\*\*pass\*\* · service/);
+  assert.match(views[1].md, /\*\*mismatch\*\* · service/);
+  assert.match(views[1].md, /selected tier standard/);
 });

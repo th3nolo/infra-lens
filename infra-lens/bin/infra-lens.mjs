@@ -228,7 +228,7 @@ function printHelp() {
     "  Decision filters    findings [--decision <status>] [--priority <level>] [--include-resolved]",
     "  capacity            [--tier <id>] [--maxInstances|--inst N] [--workerInstances N] [--apiPool|--api N] [--workerPool|--worker N] [--jobPool|--job N] [--rps N --avgDurationMs N] [--serviceCount N --replicasPerService N]",
     "  cost                [--scenario <id>] [--tier <id>] [--sla true|false|--no-sla] [--apiInstances N] [--workerVcpu|--worker-vcpu N] [--activeHours|--sseHours|--sse-hours N] [--stagingMode off|zero|on] [--cdnFrontend|--no-gcs] [--wafEnabled]",
-    "  scale               Stateless vs stateful matrix, scaling stages, and capacity tests",
+    "  scale               [--tier <id>] [--env <name>] [--profile <id>] Scaling plans and measured results",
     "  clouds              [--cloud <providerId>] Multi-cloud + scale-to-zero analysis",
     "  iam                 ILB decision verdict, separation principles, and Service Accounts",
     "  compliance          [--area all|gdpr|dsar|reprocessing|customers|contracts]",
@@ -504,7 +504,7 @@ try {
 
     case "scale": {
       const spec = loadSpec(resolveSpecPath(merged));
-      const res = queryScaling(spec);
+      const res = queryScaling(spec, { tier: merged.tier, env: merged.env, profile: merged.profile });
       emit(res, { ...merged, json: !merged.tsv && !merged.ndjson }, merged.tsv ? { rows: res.statelessMatrix, columns: ["component", "classification", "horizontalReady", "blocker"] } : null);
       break;
     }

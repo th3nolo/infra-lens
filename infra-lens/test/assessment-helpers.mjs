@@ -27,3 +27,24 @@ export function cli(...args) {
   assert.equal(run.status, 0, run.stdout + run.stderr);
   return run.stdout;
 }
+
+export function performanceExample() {
+  const spec = example();
+  spec.scaling.estimates = [
+    { id: "cache", kind: "model", metric: "buffer", configured: 1024, cap: 256, unit: "MiB",
+      workload: "monthly import", conditions: "one process", derivation: "One shared budget capped by the buffer" },
+    { id: "traffic", kind: "assumption", metric: "request rate", value: 100, unit: "requests/s",
+      workload: "checkout", conditions: "launch peak", source: "Illustrative launch forecast" },
+  ];
+  const serving = { metric: "latency", statistic: "p99", unit: "ms", environment: "pilot", workload: "checkout", tier: "small" };
+  const batch = { metric: "jobs on time", denominator: "jobs submitted", unit: "%", environment: "pilot",
+    workload: "monthly import", tier: "small" };
+  const observed = { start: "2026-01-01T12:00:00Z", end: "2026-01-01T12:10:00Z", evidence: "Example run 41", samples: 1000 };
+  spec.scaling.capacityTests = [
+    { id: "service", name: "Checkout latency", target: { ...serving, operator: "<", value: 150, minSamples: 500 },
+      run: { ...serving, ...observed, value: 135 } },
+    { id: "batch", name: "Completion by deadline", target: { ...batch, operator: ">=", value: 99 },
+      run: { ...batch, ...observed, value: 99 } },
+  ];
+  return spec;
+}

@@ -236,8 +236,10 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: "infra_scale",
-    description: "Return stateless vs. stateful matrix, progressive horizontal scaling roadmap, and capacity/chaos test plan.",
-    inputSchema: { type: "object", properties: {} },
+    description: "Return scaling decisions, modeled estimates and capacity tests for a selected deployment.",
+    inputSchema: { type: "object", properties: {
+      tier: { type: "string" }, env: { type: "string" }, profile: { type: "string" },
+    } },
   },
   {
     name: "infra_clouds",
@@ -454,7 +456,7 @@ export function dispatchTool(spec, name, args = {}) {
     case "infra_cost":
       return core.estimateCost(spec, args);
     case "infra_scale":
-      return core.queryScaling(spec);
+      return core.queryScaling(spec, args);
     case "infra_clouds":
       return core.queryClouds(spec, args);
     case "infra_iam":

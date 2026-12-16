@@ -71,7 +71,7 @@ Include a stage when a workload or bottleneck justifies it. This illustrative ap
 
 ## 5. Test plans (`scaling.capacityTests`)
 
-Choose checks for the intended workload. Give each an `id`, `name`, `goal` and `threshold`. Optionally name a `tool`. The following are examples for a service with a queue.
+Choose checks for the intended workload. Give each an `id`, `name`, `goal` and `threshold`. Optionally name a `tool`. A threshold alone describes a plan. Record measured runs separately. For an estimated limit, record units, workload, conditions and the derivation. Count shared resources once and distinguish a configured budget from its effective cap. See the [structured examples](../../../../docs/assessment-evidence.md#capacity-tests-and-estimates). The following are examples for a service with a queue.
 
 - **`CT-1` (Edge & Ingress Flood):** Burst valid + invalid requests/webhooks (especially unauthenticated 401 paths that might hit the DB!) to measure pool saturation and verify WAF/rate-limiter cutoff.
 - **`CT-2` (Long-Lived Connections / Streaming Fan-Out):** Ramp concurrent SSE/WebSockets (`100 → 500 → 1000`), verify proxy/ALB does not buffer, verify concurrency cap, and test `SIGTERM` drain time (< cloud grace period).
