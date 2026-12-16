@@ -6,7 +6,8 @@ import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { scanRepository, VALID_REPO_KINDS } from "../src/scanner.mjs";
 import { sourceLanguage } from "../src/scan-inputs.mjs";
-import { exportMarkdown, groupNativeFindings, TOOL_DEFINITIONS } from "../src/engine.mjs";
+import { exportMarkdown, generateTickets, groupNativeFindings, TOOL_DEFINITIONS } from "../src/engine.mjs";
+import { buildResources } from "../src/mcp-server.mjs";
 
 function scan(t, files, opts) {
   const root = mkdtempSync(join(tmpdir(), "infra-profile-"));
@@ -199,6 +200,12 @@ test("all 190 labeled native fixtures retain their annotated sites and display g
   assert.deepEqual(pairs.map(g => g.lines.size).sort(), [1, 2]);
   assert.deepEqual(groups.flatMap(g => g.sites.map(f => f.id)).sort(), spec.findings.map(f => f.id).sort());
   assert.match(exportMarkdown(spec), /66 occurrences in 64 groups\./);
+
+  const locations = fixtures.flatMap(({ file, expected }) =>
+    expected.map(({ line, column }) => `${file}:${line}:${column}`));
+  assert.deepEqual(generateTickets(spec).tickets.map(t => t.evidence).sort(), locations.sort());
+  const summary = buildResources(spec).find(r => r.uri.endsWith("/summary.md"));
+  assert.equal(summary.read(), exportMarkdown(spec, { fullFindings: true }));
 });
 
 test("block prototypes and inclusion scopes are distinct from calls in bodies", t => {

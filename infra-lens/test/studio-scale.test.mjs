@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { renderStudioHtml } from "../src/ui-template.mjs";
-import { exportMarkdown, groupNativeFindings } from "../src/core.mjs";
+import { exportMarkdown, generateTickets, groupNativeFindings } from "../src/core.mjs";
+import { buildResources } from "../src/mcp-server.mjs";
 
 const cli = fileURLToPath(new URL("../bin/infra-lens.mjs", import.meta.url));
 const example = JSON.parse(readFileSync(new URL("../examples/acme-saas.json", import.meta.url)));
@@ -84,6 +85,52 @@ function nativeSite(id, file, line, column, api = "example", sev = "medium", rep
     fix: "Check the example", impact: "Review this example", nodeIds: [],
   };
 }
+
+test("MCP summary.md keeps the full table for grouped sites and large reports", () => {
+  const pair = [nativeSite("A", "demo.h", 10, 4), nativeSite("B", "demo.h", 10, 26)];
+  for (const input of [pair, findings.slice(0, 201)]) {
+    const spec = { ...example, findings: input };
+    const resources = buildResources(spec);
+    const summary = resources.find(r => r.uri.endsWith("/summary.md")).read();
+    const ids = md => [...md.matchAll(/^\| (\w+) \| (?:MEDIUM|LOW) \|/gm)].map(m => m[1]);
+    assert.deepEqual(ids(exportMarkdown(spec)), []);
+    assert.deepEqual(ids(summary), input.map(f => f.id));
+    assert.equal(summary, exportMarkdown(spec, { fullFindings: true }));
+  }
+});
+
+test("ticket exports distinguish two native sites on the same line", () => {
+  const spec = { ...example, findings: [nativeSite("A", "demo.h", 10, 4), nativeSite("B", "demo.h", 10, 26)] };
+  const expected = ["demo.h:10:4", "demo.h:10:26"];
+  const { tickets } = generateTickets(spec);
+  assert.deepEqual(tickets.map(t => t.evidence), expected);
+  const resources = buildResources(spec);
+  for (const format of ["jira-csv", "linear-csv", "md"]) {
+    const text = generateTickets(spec, { format });
+    assert.deepEqual([...text.matchAll(/Finding ID:\*\* (\w+)/g)].map(m => m[1]), ["A", "B"]);
+    assert.deepEqual([...text.matchAll(/Code Evidence:\*\* `([^`]+)`/g)].map(m => m[1]), expected);
+    assert.deepEqual([...text.matchAll(/verified against `([^`]+)`/g)].map(m => m[1]), expected);
+    if (format !== "md") {
+      const file = format === "jira-csv" ? "/tickets-jira.csv" : "/tickets-linear.csv";
+      assert.equal(resources.find(r => r.uri.endsWith(file)).read(), text);
+    }
+  }
+  assert.deepEqual(spec.findings.map(f => f.file), ["demo.h:10", "demo.h:10"]);
+});
+
+test("tickets preserve existing references without a usable native location", () => {
+  const site = nativeSite("A", "demo.h", 10, 4);
+  const input = [
+    { ...site, evidence: undefined },
+    { ...site, id: "B", evidence: { kind: "absent", file: "demo.h" } },
+    nativeSite("C", "demo.h", 11, undefined),
+    nativeSite("D", "demo.h", 12, 0),
+    { ...site, id: "E", category: "Review", file: "authored reference" },
+    { ...site, id: "F", evidence: { ...site.evidence, file: "" } },
+    { ...site, id: "G", evidence: { ...site.evidence, line: 0 } },
+  ];
+  assert.deepEqual(generateTickets({ findings: input }).tickets.map(t => t.evidence), input.map(f => f.file));
+});
 
 test("native groups keep every ID and column, including mixed levels and repeated lines", () => {
   const input = [
@@ -257,6 +304,8 @@ function checkNativeGroups() {
       const ids = [...text.matchAll(/Finding ID:\*\* (N\d+)/g)].map(m => m[1]);
       result.exported = ids.length;
       result.ordered = ids.every((id, i) => id === "N" + (i * 2));
+      const refs = [...text.matchAll(/Code Evidence:\*\* `([^`]+)`/g)].map(m => m[1]);
+      result.locations = refs.length === ids.length && refs.every((ref, i) => ref === "demo.h:" + (i + 1) + ":3");
       const search = one("#finding-search");
       const refreshed = nextUpdate(one("#findings-page"));
       search.value = "N19998";
@@ -281,6 +330,6 @@ test("a single 20,000-site file has paged locations and exports all filtered IDs
   assert.deepEqual(runStudio(t, spec, checkNativeGroups), {
     errors: [], rows: 2, summary: "20000 occurrences · 10000 lines", initial: 0, visible: 25,
     last: "N19999lowL10000:15", filtered: "10000 occurrences · 10000 lines", closed: 0,
-    exported: 10000, ordered: true, single: "N19998", ref: "demo.h:10000:3",
+    exported: 10000, ordered: true, locations: true, single: "N19998", ref: "demo.h:10000:3",
   });
 });

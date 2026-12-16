@@ -1507,6 +1507,14 @@ export function generateTickets(spec, { sev, repo, fromEnv, toEnv, format = "jso
   const linearPrioMap = { critical: 1, high: 2, medium: 3, low: 4 };
 
   const tickets = findings.map((f, idx) => {
+    // The scanner's file label stops at the line. Use the structured
+    // location to distinguish native occurrences on that same line.
+    const site = f.evidence;
+    const evidence = f.category === "Native code" && site?.kind === "present" &&
+      typeof site.file === "string" && site.file &&
+      Number.isInteger(site.line) && site.line > 0 && Number.isInteger(site.column) && site.column > 0
+      ? `${site.file}:${site.line}:${site.column}`
+      : f.file;
     const components = (f.nodeIds || []).join(", ") || "infra";
     const labels = ["infra-audit", f.sev, f.repo, ...(f.nodeIds || []).map((n) => `node:${n}`)].filter(Boolean);
     const adrMatch = `${f.title} ${f.impact} ${f.fix} ${f.file}`.match(/ADR\s*\d+/gi);
@@ -1517,7 +1525,7 @@ export function generateTickets(spec, { sev, repo, fromEnv, toEnv, format = "jso
       `- **Components / Nodes:** ${components}`,
       `- **Category:** ${f.category}`,
       `- **ADR Reference:** ${adrRef}`,
-      `- **Code Evidence:** \`${f.file}\``,
+      `- **Code Evidence:** \`${evidence}\``,
       "",
       "## Problem & Impact",
       f.impact,
@@ -1526,7 +1534,7 @@ export function generateTickets(spec, { sev, repo, fromEnv, toEnv, format = "jso
       f.fix,
       "",
       "## Acceptance Criteria",
-      `- [ ] Fix implemented and verified against \`${f.file}\``,
+      `- [ ] Fix implemented and verified against \`${evidence}\``,
       `- [ ] ADR / infra documentation updated (${adrRef})`,
       `- [ ] \`infra-lens\` spec updated and passes \`validate-spec.mjs --strict\``,
     ].join("\n");
@@ -1544,7 +1552,7 @@ export function generateTickets(spec, { sev, repo, fromEnv, toEnv, format = "jso
       repo: f.repo,
       category: f.category,
       adrRef,
-      evidence: f.file,
+      evidence,
       labels,
       description: desc,
     };

@@ -33,7 +33,7 @@ export function buildResources(spec) {
       name: `${id}-summary.md`,
       description: `Full Markdown infrastructure analysis for ${spec.project?.name || id}`,
       mimeType: "text/markdown",
-      read: () => exportMarkdown(spec),
+      read: () => exportMarkdown(spec, { fullFindings: true }),
     },
     {
       uri: `infra://${id}/findings.ndjson`,
