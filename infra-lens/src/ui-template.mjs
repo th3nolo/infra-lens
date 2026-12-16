@@ -5,7 +5,7 @@ import { gzipSync } from "node:zlib";
 import { createBuildOverview } from "./build-overview.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const CORE_SOURCE = ["work-items.mjs", "assessment.mjs", "pricing.mjs", "review-scope.mjs", "performance.mjs", "core.mjs"].map(name =>
+const CORE_SOURCE = ["work-items.mjs", "assessment.mjs", "pricing.mjs", "review-scope.mjs", "performance.mjs", "operations.mjs", "core.mjs"].map(name =>
   readFileSync(resolve(__dirname, name), "utf8").replace(/^import .* from "\.\/[\w-]+\.mjs";\r?$/gm, "")
     .replace(/^export\s+(?=(?:const|function|let|var|class)\b)/gm, "")).join("\n");
 
@@ -3243,6 +3243,15 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       return '<div class="grid-2">' + capacity + costs + '</div>' + scaling + omissions;
     }
 
+    function operationCard(step) {
+      if (!step) return "";
+      const report = operationReview(step);
+      const tone = report.status === "observed" ? "ok" : ["invalid", "failed"].includes(report.status) ? "critical" : "neutral";
+      return '<div class="subcard col xs" data-operation-status="' + report.status + '" style="overflow-wrap:anywhere">' +
+        '<div><span class="badge badge-' + tone + '">' + report.status + '</span> ' + esc(step.component) + '</div>' +
+        '<div>' + esc(report.summary) + '</div></div>';
+    }
+
     function renderMultiCloudTab() {
       const mc = SPEC.multicloud || {};
       const s2z = mc.scaleToZeroVerdict || {};
@@ -3266,7 +3275,8 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         ? '<div class="card col"><div class="row-between"><span class="bold">' + T.selfHostedTitle + '</span><span class="badge badge-low">' + T.notApplicableLabel + '</span></div><div class="sm muted">' + esc(sh.notApplicable) + '</div></div>'
         : '<div class="card col">' +
             '<div><div class="bold">' + esc(sh.headline || T.selfHostedTitle) + '</div><div class="xs muted">' + esc(sh.summary || "") + '</div></div>' +
-            '<div class="semibold sm">' + T.ingressTitle + '</div>' +
+            (sh.operations || []).map(operationCard).join("") +
+            ((sh.ingressOptions || []).length ? '<div class="semibold sm">' + T.ingressTitle + '</div>' : '') +
             '<div class="' + ingressGridCls + '">' + (sh.ingressOptions || []).map((o) =>
               '<div class="subcard col" style="gap:5px;"><div class="row-between"><span class="bold sm">' + esc(o.name) + '</span><span class="badge badge-' + esc(o.status || "ok") + '">' + esc(o.portsOpen || "") + '</span></div>' +
               '<div class="xs">' + esc(o.pros) + '</div><div class="xs muted">' + esc(o.caveats) + '</div></div>'
@@ -3413,7 +3423,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         : '<div class="xs muted">Excluded from actionable work</div>';
       return '<tr><td class="mono semibold nowrap">' + esc(id) + '</td><td>' + badges +
         '</td><td class="mono xs nowrap">' + esc(f.repo) + '</td><td class="xs nowrap">' + esc(f.category) +
-        '</td><td class="semibold">' + esc(f.title) + decisionDetail(f) + '</td><td>' + evidence + '</td><td class="xs">' + action + '</td></tr>';
+        '</td><td class="semibold">' + esc(f.title) + decisionDetail(f) + '</td><td>' + evidence + '</td><td class="xs">' + action + operationCard(f.operation) + '</td></tr>';
     }
 
     function renderFindingsPage() {

@@ -80,8 +80,14 @@ jobs:
           CHROME_BIN: /usr/bin/google-chrome
         run: node --test infra-lens/test/production-assessment.test.mjs
 
-      - name: Check pricing, provider terms and focused assessments
-        run: node --test infra-lens/test/pricing.test.mjs infra-lens/test/review-scope.test.mjs infra-lens/test/performance.test.mjs infra-lens/test/work-items.test.mjs
+      - name: Check authored reviews, estimates, performance, work items and operations
+        run: >-
+          node --test
+          infra-lens/test/pricing.test.mjs
+          infra-lens/test/review-scope.test.mjs
+          infra-lens/test/performance.test.mjs
+          infra-lens/test/work-items.test.mjs
+          infra-lens/test/operations.test.mjs
 
       - name: Exercise report controls and exports in offline Studio
         env:

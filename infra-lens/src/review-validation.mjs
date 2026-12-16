@@ -1,3 +1,4 @@
+import { operationErrors } from "./operations.mjs";
 import { workErrors } from "./work-items.mjs";
 import { performanceErrors } from "./performance.mjs";
 import { reviewSections } from "./review-scope.mjs";
@@ -124,12 +125,18 @@ export function reviewErrors(spec) {
   list(spec.compliance, "reprocessingRisks", "compliance", text);
   list(spec.compliance, "customerReadiness", "compliance", r => text(r?.segment) && text(r?.detail) && text(r?.status));
   list(spec.compliance, "contractualChecklist", "compliance", r => text(r?.item) && text(r?.why));
+  list(spec.selfHosted, "operations", "selfHosted", record, "id");
+  if (Array.isArray(spec.selfHosted?.operations)) {
+    for (const operation of spec.selfHosted.operations) {
+      if (record(operation)) errors.push(...operationErrors({ id: operation.id, operation }));
+    }
+  }
   list(spec.selfHosted, "ingressOptions", "selfHosted", r => text(r?.name));
   list(spec.selfHosted, "graduationTriggers", "selfHosted", r => text(r?.phase) && text(r?.when) && text(r?.action));
   list(spec.selfHosted, "addOnServices", "selfHosted", r => text(r?.tool) && text(r?.why));
   list(spec.selfHosted, "bareMetalChecklist", "selfHosted", text);
   if (Array.isArray(spec.findings)) {
-    for (const f of spec.findings) if (record(f)) errors.push(...workErrors(f));
+    for (const f of spec.findings) if (record(f)) errors.push(...workErrors(f), ...operationErrors(f));
   }
   list(spec, "checklist", "", r => text(r?.label), "id");
   list(spec, "markdownSections", "", r => text(r?.title) && text(r?.md));

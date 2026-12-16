@@ -14,6 +14,7 @@ import {
   queryChecklist,
   queryClouds,
   queryCompliance,
+  queryFindings,
   queryIam,
   queryScaling,
   querySelfHosted,
@@ -44,7 +45,7 @@ export function buildResources(spec) {
       name: `${id}-findings.ndjson`,
       description: "Findings for the saved default profile or repository (1 JSON object per line — ideal for grep/jq)",
       mimeType: "application/x-ndjson",
-      read: () => (spec.findings || []).map((f) => JSON.stringify(f)).join("\n") + "\n",
+      read: () => queryFindings(spec).findings.map((f) => JSON.stringify(f)).join("\n") + "\n",
     },
     {
       uri: `infra://${id}/findings.tsv`,
@@ -54,8 +55,9 @@ export function buildResources(spec) {
       read: () => {
         const cols = ["id", "sev", "repo", "category", "title", "file", "fix"];
         if (spec.activeAssessment || spec.scanMeta?.snapshotId) cols.push("decision", "priority", "check");
-        const rows = (spec.findings || []).map(f => {
-          const row = { ...f, decision: f.assessment?.status, priority: f.assessment?.priority, check: f.assessment?.check };
+        if (spec.findings?.some(f => f.operation)) cols.push("guidance");
+        const rows = queryFindings(spec).findings.map(f => {
+          const row = { ...f, guidance: f.operationReview?.summary, decision: f.assessment?.status, priority: f.assessment?.priority, check: f.assessment?.check };
           return cols.map(c => String(row[c] ?? "").replace(/[\t\r\n]+/g, " ")).join("\t");
         });
         return [cols.join("\t"), ...rows].join("\n") + "\n";

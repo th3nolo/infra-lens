@@ -1,3 +1,4 @@
+import { operationReview } from "./operations.mjs";
 import { describeWork, workFor, workMatches, workOpen } from "./work-items.mjs";
 import { assessmentView, decisionCounts, urgentVerifications } from "./assessment.mjs";
 import { capacityTestResult, modelEstimate } from "./performance.mjs";
@@ -254,7 +255,7 @@ export function queryFindings(spec, { sev, repo, category, node, profile, env, d
       medium: items.filter((f) => f.sev === "medium").length,
       low: items.filter((f) => f.sev === "low").length,
     },
-    findings: items,
+    findings: items.map(f => f.operation ? { ...f, operationReview: operationReview(f.operation) } : f),
   };
 }
 
@@ -522,6 +523,9 @@ export function queryChecklist(spec, { status, profile, env } = {}) {
 }
 
 export function querySelfHosted(spec) {
+  if (Array.isArray(spec.selfHosted?.operations)) {
+    return { ...spec.selfHosted, operations: spec.selfHosted.operations.map(step => ({ ...step, review: operationReview(step) })) };
+  }
   return spec.selfHosted || {
     notApplicable: null,
     ingressOptions: [],
@@ -1181,6 +1185,7 @@ export function generateTickets(spec, { sev, repo, profile, env, fromEnv, toEnv,
     const labels = [...new Set(["infra-audit", priority, decision?.status, f.repo, "work-" + work.workType,
       "owner-" + work.owner, "scope-" + work.scope, ...(f.nodeIds || []).map(n => "node:" + n)].filter(Boolean))];
     const searched = site?.kind === "absent" ? site.scope : null;
+    const operation = f.operation ? operationReview(f.operation) : null;
     const checks = [...work.checks];
     if (evidence !== f.file) checks.push("Record what was verified against `" + evidence + "`.");
     const desc = [
@@ -1195,12 +1200,14 @@ export function generateTickets(spec, { sev, repo, profile, env, fromEnv, toEnv,
       decision?.rationale, decision?.condition, decision?.requirement, decision?.demonstrated,
       f.impact, work.adrRef && "Decision record · " + work.adrRef,
       !decision && f.fix && "Proposed action · " + f.fix,
+      operation && "Operational guidance · " + operation.summary,
       "## Completion checks",
       ...checks.map(check => "- [ ] " + check),
     ].filter(Boolean).join("\n");
 
     tickets.push({
       ...work, checks, searchedScope: searched || null,
+      ...(operation ? { operation: f.operation, operationReview: operation } : {}),
       seq: tickets.length + 1,
       workId: projectKey + "/" + (f.origin?.ref || f.id),
       projectKey,
@@ -1599,7 +1606,7 @@ export function groupNativeFindings(findings) {
   const groups = new Map();
   for (const finding of findings) {
     const ev = finding.evidence;
-    if (finding.category !== "Native code" || ev?.kind !== "present" || !ev.file ||
+    if (finding.operation || finding.work || finding.category !== "Native code" || ev?.kind !== "present" || !ev.file ||
         !Number.isInteger(ev.line) || ev.line < 1 || !/^[a-zA-Z_]\w*\(\)$/.test(ev.detail)) {
       rows.push({ first: finding });
       continue;
@@ -1793,6 +1800,17 @@ export function exportMarkdown(spec, { fullFindings = false, profile, env, cost 
   }
   if (byFile) lines.push("", ...nativeSummary(native, es));
   lines.push("");
+
+  const operations = findings.filter(f => f.operation).map(f => [f.id, f.operation]);
+  for (const step of spec.selfHosted?.operations || []) operations.push([step.id, step]);
+  if (operations.length) {
+    lines.push("## Operational guidance", "", "Static checks compare supplied inputs with a versioned contract. Observations apply only to the recorded run.", "");
+    for (const [id, step] of operations) {
+      const detail = operationReview(step).summary;
+      lines.push("- " + findingCell(id) + " · " + findingCell(detail).replace(/</g, "&lt;").replace(/>/g, "&gt;"));
+    }
+    lines.push("");
+  }
 
   if (spec.changesSincePrevious && typeof spec.changesSincePrevious === "object") {
     lines.push(formatScanChangesMarkdown(spec.changesSincePrevious));

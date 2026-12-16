@@ -463,9 +463,11 @@ try {
           : ev?.kind === "absent"
             ? `${ev.file} (absent; ${ev.scope?.fileCount ?? 0} files)`
             : f.file;
-        return { ...f, evidence: evCol, decision: f.assessment?.status || "unknown", priority: f.assessment?.priority || f.sev, check: f.assessment?.check || f.fix };
+        return { ...f, evidence: evCol, guidance: f.operationReview?.summary, decision: f.assessment?.status || "unknown", priority: f.assessment?.priority || f.sev, check: f.assessment?.check || f.fix };
       });
-      emit(res, merged, { rows, columns: ["id", "sev", "repo", "category", "title", "evidence", "fix", "decision", "priority", "check"] });
+      const columns = ["id", "sev", "repo", "category", "title", "evidence", "fix", "decision", "priority", "check"];
+      if (rows.some(row => row.guidance)) columns.push("guidance");
+      emit(res, merged, { rows, columns });
       break;
     }
 

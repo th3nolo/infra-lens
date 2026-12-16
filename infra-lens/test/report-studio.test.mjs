@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { renderStudioHtml } from "../src/ui-template.mjs";
 import { estimateCost, exportMarkdown, generateTickets } from "../src/engine.mjs";
 import { costHeadline } from "../src/pricing.mjs";
-import { example, performanceExample, scratch, ticketExample } from "./assessment-helpers.mjs";
+import { example, operationExample, performanceExample, scratch, ticketExample } from "./assessment-helpers.mjs";
 
 const browser = { skip: process.env.CHROME_BIN ? false : "Set CHROME_BIN to a dedicated test Chromium executable" };
 
@@ -204,4 +204,33 @@ test("Studio routes operator, maintainer and reviewer exports to the same rows a
     assert.equal(jira, generateTickets(spec, { owner, format: "jira-csv" }));
     assert.equal(linear, generateTickets(spec, { owner, format: "linear-csv" }));
   }
+});
+
+test("Studio keeps a stale run, an unverified suggestion and a checked playbook distinct", browser, t => {
+  const spec = example(), stale = operationExample(), unknown = operationExample(true), plan = operationExample(true);
+  stale.observation.newestAt = "2026-01-01T11:00:00Z";
+  delete unknown.contract;
+  unknown.action = 'Literal <b id="operation-markup">example</b>';
+  delete plan.observation;
+  spec.findings[0].operation = stale;
+  spec.findings[1].operation = unknown;
+  spec.selfHosted = { operations: [{ ...plan, id: "worker" }] };
+  const files = studio(t, spec, (one, downloads) => {
+    one('[data-tab="iam"]').click();
+    const failed = one('[data-operation-status="failed"]').textContent;
+    const suggested = one('[data-operation-status="suggested"]').textContent;
+    const markup = !!one("#operation-markup");
+    one('[data-action="export-linear"]').click();
+    one('[data-tab="multicloud"]').click();
+    const checked = one('[data-operation-status="checked"]').textContent;
+    one('[data-tab="markdown"]').click();
+    one('[data-action="download-md"]').click();
+    return { failed, suggested, checked, markup, csv: downloads["text/csv"], md: downloads["text/markdown"] };
+  });
+  assert.equal(files.markup, false);
+  assert.match(files.failed, /Age 3600 s/);
+  assert.match(files.suggested, /Input validation unknown/);
+  assert.match(files.checked, /No observed run/);
+  assert.equal(files.csv, generateTickets(spec, { format: "linear-csv" }));
+  assert.equal(files.md, exportMarkdown(spec, { fullFindings: true }));
 });

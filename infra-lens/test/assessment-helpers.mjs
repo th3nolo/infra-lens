@@ -68,3 +68,34 @@ export function ticketExample() {
   legacy.sev = "critical";
   return spec;
 }
+
+export function operationExample(worker = false) {
+  const component = worker ? "Example import worker" : "Example catalog API";
+  const version = worker ? "2.4.0" : "1.6.1";
+  const args = worker ? ["--run", "--peer=[::1]:9090"] : ["--listen-host", "127.0.0.1", "--listen-port=9000"];
+  const verification = worker
+    ? { kind: "progress", metric: "completed jobs", method: "Count completions with backlog", windowSeconds: 120 }
+    : { kind: "freshness", metric: "catalog data", method: "Read the newest item timestamp", maxAgeSeconds: 60 };
+  const options = worker ? [
+    { name: "--run", format: "switch" },
+    { name: "--peer", format: "endpoint", required: true, requires: "--run" },
+    { name: "--legacy-peer", format: "endpoint", obsolete: true },
+  ] : [
+    { name: "--listen-host", format: "host", required: true },
+    { name: "--listen-port", format: "port", required: true },
+    { name: "--announce", format: "host", prefix: "external:" },
+  ];
+  return {
+    component, version, prerequisites: ["Use the isolated rehearsal environment."],
+    action: worker ? "Start the import consumer" : "Apply the listener settings",
+    expectedOutcome: worker ? "Jobs advance" : "Current data is available",
+    disruptive: true, rollback: "Restore the previous configuration and verify service.", verification, args,
+    contract: { component, version, options, kind: worker ? "help" : "parser",
+      source: worker ? "Worker 2.4.0 supplied help, lines 4-7" : "Catalog 1.6.1, flags.ts:10-18" },
+    observation: {
+      component, version, metric: verification.metric, args: [...args], exitCode: 0, source: "Illustrative run 42",
+      observedAt: "2026-01-01T12:00:00Z", ping: true,
+      ...(worker ? { windowStart: "2026-01-01T11:58:00Z", pending: 4, completed: 12 } : { newestAt: "2026-01-01T11:59:30Z" }),
+    },
+  };
+}

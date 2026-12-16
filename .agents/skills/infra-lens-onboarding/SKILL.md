@@ -49,7 +49,7 @@ Start with the intended use and deployment. Select relevant domains from the [au
 5. Code-verified Privacy/GDPR/DSAR/Erasure scorecard, Reprocessing vs. Erasure conflicts, Customer Eligibility, and Contractual Protection checklist (or `compliance.notApplicable` for non-PII internal pipelines)
 6. Executive Markdown narrative sections, ADR Diffs (`infra-lens diff`), blast-radius checks (`infra-lens blast-radius`), and component-linked tickets (`infra-lens tickets`)
 
-For a deployment review, use [production assessments](../../../docs/production-assessments.md) and `infra-lens assess --spec raw.json --plan plan.json --out assessed.json`. Keep operator assumptions explicit. Add or revise claims through `reviews` using `origin.ref` and independent citations, including contrary evidence. Leave unsupported checks open. Use `--profile all` to compare shared observations across deployments.
+For a deployment review, use [production assessments](../../../docs/production-assessments.md) and `infra-lens assess --spec raw.json --plan plan.json --out assessed.json`. Keep operator assumptions explicit. Add or revise claims through `reviews` using `origin.ref` and independent citations, including contrary evidence. Leave unsupported checks open. Record versioned [operational guidance](../../../docs/assessment-evidence.md#operational-guidance) for commands or configuration changes. Compare supplied inputs offline and never execute repository commands to validate advice. Use `--profile all` to compare shared observations across deployments.
 
 Consult [Spec Schema Reference (v2.3)](./references/spec-schema.md) for the exact JSON shape.
 

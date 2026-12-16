@@ -120,6 +120,10 @@ node bin/infra-lens.mjs cost --spec examples/acme-saas.json --scenario pilot
 node bin/infra-lens.mjs internals --spec examples/acme-saas.json --env recommended --node api
 node bin/infra-lens.mjs flow --spec examples/acme-saas.json --flow web
 
+# Select review tasks and inspect capacity evidence for one tier
+node bin/infra-lens.mjs tickets --spec examples/acme-saas.json --owner reviewer
+node bin/infra-lens.mjs scale --spec examples/acme-saas.json --tier small
+
 # Environment or L3 internal diff (agent-ready ADR update payload), Mermaid export & Jira/Linear CSV tickets
 node bin/infra-lens.mjs export-mermaid --spec examples/acme-saas.json --env recommended
 node bin/infra-lens.mjs export-mermaid --spec examples/acme-saas.json --view recommended-api --flow web

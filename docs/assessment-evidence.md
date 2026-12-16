@@ -119,3 +119,47 @@ node infra-lens/bin/infra-lens.mjs tickets --spec infra-spec.json --work-type re
 ```
 
 The `infra_tickets` tool accepts `owner`, `scope` and `workType`. Studio applies its owner, severity, repository and search filters to local exports. No tracker requests are sent.
+
+## Operational guidance
+
+An `operation` on a finding or deployment plan review describes one specific step. Standalone playbook entries use `selfHosted.operations[]` with a distinct `id`. This example uses a fictional interface and a supplied description of its parser. Infra Lens compares the structured inputs offline. It never invokes the program, imports its code, fetches referenced documentation or contacts the endpoint.
+
+```json
+{
+  "component": "Catalog API",
+  "version": "1.6.1",
+  "prerequisites": ["An isolated rehearsal environment is available."],
+  "action": "Apply the listener settings",
+  "args": ["--listen-host", "127.0.0.1", "--listen-port=9000"],
+  "expectedOutcome": "The catalog serves current data.",
+  "disruptive": true,
+  "rollback": "Restore the previous configuration and recheck catalog freshness.",
+  "contract": {
+    "component": "Catalog API", "version": "1.6.1",
+    "kind": "parser", "source": "Illustrative flags.ts:10-18 at 1.6.1",
+    "options": [
+      { "name": "--listen-host", "format": "host", "required": true },
+      { "name": "--listen-port", "format": "port", "required": true }
+    ]
+  },
+  "verification": {
+    "kind": "freshness", "metric": "catalog data",
+    "method": "Compare the newest item's timestamp with observation time.",
+    "maxAgeSeconds": 60
+  }
+}
+```
+
+This gives `checked`. Omitting the version or contract gives `suggested` with unknown validation. A combined host and port violates this example's separate fields and gives `invalid`. For a program expecting a single address use `format: "endpoint"` and a value like `[::1]:9000`. Other formats are `switch` and `value`. Options can declare `choices`, a required `prefix`, `obsolete` or a prerequisite switch via `requires`. Supply arguments as individual strings excluding the executable. Prose is never interpreted as a shell command.
+
+Use a pinned `documentation`, `schema`, `parser` or `help` source for the specified component and version. For configuration, use a `settings` map keyed by option name. Establish the option's `consumer`, `enabled: true` and `precedence: "effective"` before relying on it. A disabled or overridden key fails validation. Missing consumer or precedence evidence leaves the effect unknown. Static validation applies only to the supplied contract and inputs. It does not verify their authenticity.
+
+To attach evidence of a run, supply an `observation` with the same component, version, metric, arguments and settings, a `source` and a timezone-qualified `observedAt`. Commands need an integer `exitCode`. The following checks assess the recorded outcome.
+
+| Verification kind | Required inputs | Interpretation |
+| --- | --- | --- |
+| `freshness` | `maxAgeSeconds` and observed `newestAt` | Data older than the limit fails even if a ping succeeded. |
+| `progress` | `windowSeconds` and observed `windowStart`, `completed`, `pending` | Over a full window, pending work with zero completions fails. An empty queue alone is inconclusive. |
+| `value` | Expected text in `expected` and observed text in `value` | Compare the named metric exactly. |
+
+Only a matching positive observation is `observed`. A contradictory observation is `failed`. An incomplete or mismatched observation leaves a checked step without a confirmed outcome. One run speaks only for its recorded inputs and time.

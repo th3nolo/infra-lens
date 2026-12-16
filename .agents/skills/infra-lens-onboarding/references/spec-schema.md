@@ -140,6 +140,7 @@ Defines ordered step-by-step interactive flow playback across both L2 environmen
 
 ### `findings[]` & `checklist[]`
 - `findings[]`: `id`, `sev` (`"critical"|"high"|"medium"|"low"`), `repo` (any repo/service name), `category`, `nodeIds[]`, `title`, `file`, `impact`, `fix`.
+- Optional `operation` data captures a versioned action, its prerequisites, expected outcome, verification, rollback and a supplied contract or observation. See [operational guidance](../../../../docs/assessment-evidence.md#operational-guidance) for the exact format. The same contract applies to `selfHosted.operations[]` with `id`.
 - An optional `work` object on a finding or plan review specifies `type`, `owner`, `scope`, `component`, `checks`, optional `environment`, `status` and `adr`. See [work and priority](../../../../docs/assessment-evidence.md#work-for-operators-maintainers-and-reviewers).
 - A scanned finding has `evidence` and a versioned `rule` reference. A present observation records `file`, `line` and, where available, `column`. A missing signal records an anchor and `scope` with `globs`, `pattern` and `fileCount`.
 - `scanMeta` records `scannedAt`, `commitSha` (nullable), `revisionStatus`, `toolVersion`, `kind`, `config` and `rules` keyed by rule ID. Entries give the rule version, threshold, severity policy and limitation at scan time. Older snapshots may lack any of these fields.

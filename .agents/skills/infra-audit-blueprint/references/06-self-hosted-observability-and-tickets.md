@@ -59,6 +59,8 @@ Document explicit, quantitative triggers for **when to keep `$0` self-hosted too
 
 ---
 
+For any operational step, supply the intended component and version, prerequisites, action, expected outcome, verification method and rollback for disruptive changes. Use the [offline operational contract](../../../../docs/assessment-evidence.md#operational-guidance) to distinguish proposed inputs, static checks and a successful observation. An endpoint may serve stale data. A live worker can fail to advance with pending work. Check the promised outcome.
+
 ## 5. Connecting Findings & ADR Diffs to Jira / Linear (`infra-lens tickets`)
 
 Set an optional project prefix. Describe the intended action with [structured work and checks](../../../../docs/assessment-evidence.md#work-for-operators-maintainers-and-reviewers). Choose a responsible role independently of priority.

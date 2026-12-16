@@ -149,7 +149,7 @@ node infra-lens/bin/infra-lens.mjs findings --spec assessed.json --profile publi
 node infra-lens/bin/infra-lens.mjs build-ui --spec assessed.json --out assessed.html
 ```
 
-See [evidence in adoption reviews](docs/assessment-evidence.md) for scenario estimates, scoped provider agreements and how to interpret incomplete results.
+See [evidence in adoption reviews](docs/assessment-evidence.md) for focused reviews, scenario estimates, scoped provider agreements, measured performance, ticket routing and offline checks of operational guidance.
 
 To replay the [eight-project regression suite](scripts/oss-regression/README.md) from a source checkout, run `pnpm run test:oss`. It fetches pinned Git objects and checks scans, source evidence and deployment decisions. Subsequent runs can use `pnpm run test:oss:offline`.
 
