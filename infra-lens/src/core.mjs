@@ -1507,6 +1507,14 @@ export function generateTickets(spec, { sev, repo, fromEnv, toEnv, format = "jso
   const linearPrioMap = { critical: 1, high: 2, medium: 3, low: 4 };
 
   const tickets = findings.map((f, idx) => {
+    // The scanner's file label stops at the line. Use the structured
+    // location to distinguish native occurrences on that same line.
+    const site = f.evidence;
+    const evidence = f.category === "Native code" && site?.kind === "present" &&
+      typeof site.file === "string" && site.file &&
+      Number.isInteger(site.line) && site.line > 0 && Number.isInteger(site.column) && site.column > 0
+      ? `${site.file}:${site.line}:${site.column}`
+      : f.file;
     const components = (f.nodeIds || []).join(", ") || "infra";
     const labels = ["infra-audit", f.sev, f.repo, ...(f.nodeIds || []).map((n) => `node:${n}`)].filter(Boolean);
     const adrMatch = `${f.title} ${f.impact} ${f.fix} ${f.file}`.match(/ADR\s*\d+/gi);
@@ -1517,7 +1525,7 @@ export function generateTickets(spec, { sev, repo, fromEnv, toEnv, format = "jso
       `- **Components / Nodes:** ${components}`,
       `- **Category:** ${f.category}`,
       `- **ADR Reference:** ${adrRef}`,
-      `- **Code Evidence:** \`${f.file}\``,
+      `- **Code Evidence:** \`${evidence}\``,
       "",
       "## Problem & Impact",
       f.impact,
@@ -1526,7 +1534,7 @@ export function generateTickets(spec, { sev, repo, fromEnv, toEnv, format = "jso
       f.fix,
       "",
       "## Acceptance Criteria",
-      `- [ ] Fix implemented and verified against \`${f.file}\``,
+      `- [ ] Fix implemented and verified against \`${evidence}\``,
       `- [ ] ADR / infra documentation updated (${adrRef})`,
       `- [ ] \`infra-lens\` spec updated and passes \`validate-spec.mjs --strict\``,
     ].join("\n");
@@ -1544,7 +1552,7 @@ export function generateTickets(spec, { sev, repo, fromEnv, toEnv, format = "jso
       repo: f.repo,
       category: f.category,
       adrRef,
-      evidence: f.file,
+      evidence,
       labels,
       description: desc,
     };
@@ -1920,7 +1928,93 @@ export function computeBlastRadius(spec, viewKey, nodeId) {
   };
 }
 
-export function exportMarkdown(spec) {
+// Preserve every finding in the spec and in explicit full exports. A
+// short report lists representative locations rather than entire files.
+// Build display rows only. Consumers that export tickets or compare scans
+// must keep using the original findings in their original order.
+export function groupNativeFindings(findings) {
+  const rows = [];
+  const groups = new Map();
+  for (const finding of findings) {
+    const ev = finding.evidence;
+    if (finding.category !== "Native code" || ev?.kind !== "present" || !ev.file ||
+        !Number.isInteger(ev.line) || ev.line < 1 || !/^[a-zA-Z_]\w*\(\)$/.test(ev.detail)) {
+      rows.push({ first: finding });
+      continue;
+    }
+    const key = JSON.stringify([finding.repo, ev.file, ev.detail]);
+    let group = groups.get(key);
+    if (!group) {
+      group = { first: finding, sites: [], lines: new Set(), levels: new Map() };
+      rows.push(group);
+      groups.set(key, group);
+    }
+    group.sites.push(finding);
+    group.lines.add(ev.line);
+    group.levels.set(finding.sev, (group.levels.get(finding.sev) || 0) + 1);
+  }
+  return rows;
+}
+
+function findingCell(value) {
+  return String(value ?? "").replace(/[\r\n]/g, " ").replace(/\|/g, "\\|");
+}
+
+function nativeSummary(groups, es) {
+  const shown = groups.sort((a, b) => b.sites.length - a.sites.length).slice(0, 200);
+  const total = groups.reduce((n, g) => n + g.sites.length, 0);
+  const lines = [
+    es ? "### Código nativo por archivo y API" : "### Native code by file and API",
+    "",
+    es ? total + " apariciones en " + groups.length + " grupos. Se muestran " + shown.length + "."
+       : total + " occurrences in " + groups.length + " groups. Showing " + shown.length + ".",
+    es ? "Hasta tres posiciones por grupo. Usa `export-md --full-findings` para ver cada ID y ubicación."
+       : "Up to three positions per group. Use `export-md --full-findings` for every ID and location.",
+    "",
+    es ? "| Gravedad | API | Repo | Archivo | Apariciones | Líneas | Muestra (línea:columna) |"
+       : "| Severity | API | Repo | File | Occurrences | Lines | Sample (line:column) |",
+    "| --- | --- | --- | --- | ---: | ---: | --- |",
+  ];
+  for (const { first, sites, levels, lines: distinct } of shown) {
+    const severity = [...levels].map(([level, count]) => levels.size === 1 ? level : level + " × " + count).join(", ");
+    const sample = sites.slice(0, 3).map(({ evidence: e }) => e.line + (e.column ? ":" + e.column : "")).join(", ");
+    const cells = [severity, first.evidence.detail, first.repo, first.evidence.file, sites.length, distinct.size, sample];
+    lines.push("| " + cells.map(findingCell).join(" | ") + " |");
+  }
+  return lines;
+}
+
+function groupedFindings(findings, es) {
+  const groups = new Map();
+  for (const f of findings) {
+    const rule = f.rule?.id || f.title;
+    const id = JSON.stringify([f.sev, f.category, rule]);
+    if (!groups.has(id)) groups.set(id, { rule, sev: f.sev, count: 0, samples: [] });
+    const group = groups.get(id);
+    group.count++;
+    const ref = f.evidence?.kind === "present" && f.evidence.line
+      ? f.evidence.file + ":" + f.evidence.line : f.evidence?.file || f.file;
+    if (ref && group.samples.length < 3 && !group.samples.includes(ref)) group.samples.push(ref);
+  }
+
+  const rank = { critical: 0, high: 1, medium: 2, low: 3 };
+  const ordered = [...groups.values()].sort((a, b) =>
+    (rank[a.sev] ?? 4) - (rank[b.sev] ?? 4) || b.count - a.count);
+  const shown = ordered.slice(0, 100);
+  return [
+    es ? "Para ver todos los hallazgos, usa `export-md --full-findings`."
+      : "Use `export-md --full-findings` for the complete findings table.",
+    ...(shown.length === groups.size ? [] : [es
+      ? "Se muestran 100 de " + groups.size + " grupos."
+      : "Showing 100 of " + groups.size + " groups."]),
+    "",
+    es ? "| Gravedad | Regla | Casos | Ejemplos |" : "| Severity | Rule | Count | Sample locations |",
+    "| --- | --- | ---: | --- |",
+    ...shown.map(g => ["", findingCell(g.sev), findingCell(g.rule), g.count, g.samples.map(findingCell).join(", "), ""].join(" | ").trim()),
+  ];
+}
+
+export function exportMarkdown(spec, { fullFindings = false } = {}) {
   const t = getT(spec);
   const lines = [];
   lines.push(t.mdTitle(spec.project?.name || "Project", spec.project?.org || ""));
@@ -1949,16 +2043,34 @@ export function exportMarkdown(spec) {
 
   lines.push(`## ${t.findingsTitle}`);
   lines.push("");
-  if (!(spec.findings || []).length) {
+  const findings = spec.findings || [];
+  const es = getLocale(spec) === "es";
+  if (findings.length && (spec.project?.coverage || findings.length > 200)) {
+    const { critical, high, medium, low } = queryFindings(spec).summary;
+    lines.push(es
+      ? `**${findings.length} hallazgos** · críticos ${critical} · altos ${high} · medios ${medium} · bajos ${low}`
+      : `**${findings.length} findings** · critical ${critical} · high ${high} · medium ${medium} · low ${low}`, "");
+  }
+  // A small set of repeated sites may fit in one table even when the
+  // ungrouped list crosses the 200-finding summary threshold.
+  const large = findings.length > 200;
+  const rows = fullFindings ? [] : groupNativeFindings(findings);
+  const native = rows.filter(row => row.sites);
+  const byFile = native.length > 0 && (large || native.some(row => row.sites.length > 1));
+  const detailed = byFile ? rows.filter(row => !row.sites).map(row => row.first) : findings;
+  if (!findings.length) {
     lines.push("_No findings emitted for this repository kind and rule set._");
-  } else {
+  } else if (!fullFindings && large && (detailed.length || native.length > 200)) {
+    lines.push(...groupedFindings(findings, es));
+  } else if (detailed.length) {
     lines.push(`| ${t.findingsCols.join(" | ")} |`);
     lines.push(`| ${t.findingsCols.map(() => "---").join(" | ")} |`);
-    for (const f of spec.findings || []) {
+    for (const f of detailed) {
       let evCell = `\`${f.file}\``;
       if (f.evidence && typeof f.evidence === "object") {
         if (f.evidence.kind === "present" && f.evidence.file && f.evidence.line) {
-          evCell = `\`${f.evidence.file}:${f.evidence.line}\`${f.evidence.detail ? ` (${String(f.evidence.detail).replace(/\|/g, "\\|").slice(0, 80)})` : ""}`;
+          const column = f.category === "Native code" && f.evidence.column ? ":" + f.evidence.column : "";
+          evCell = `\`${findingCell(f.evidence.file)}:${f.evidence.line}${column}\`${f.evidence.detail ? ` (${String(f.evidence.detail).replace(/\|/g, "\\|").slice(0, 80)})` : ""}`;
         } else if (f.evidence.kind === "absent" && f.evidence.scope) {
           evCell = `\`${f.evidence.file || f.file}\` (absent · searched ${f.evidence.scope.fileCount} files)`;
         }
@@ -1966,6 +2078,7 @@ export function exportMarkdown(spec) {
       lines.push(`| ${f.id} | ${String(f.sev || "").toUpperCase()} | ${f.repo} | ${f.category} | ${f.title} | ${evCell} | ${f.fix} |`);
     }
   }
+  if (byFile) lines.push("", ...nativeSummary(native, es));
   lines.push("");
 
   if (spec.changesSincePrevious && typeof spec.changesSincePrevious === "object") {

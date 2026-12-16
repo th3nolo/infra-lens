@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { join, resolve } from "node:path";
 import * as core from "./core.mjs";
 import { autoLayoutSpec, autoLayoutView } from "./layout.mjs";
-import { scanRepository } from "./scanner.mjs";
+import { scanRepository, VALID_REPO_KINDS } from "./scanner.mjs";
 
 export * from "./core.mjs";
 export { autoLayoutSpec, autoLayoutView } from "./layout.mjs";
@@ -316,7 +316,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: "infra_scan_repo",
-    description: "Polyglot project-agnostic auto-scanner: classifies repository kind (service, mcp-server, cli, library), parses manifests & workspaces, gathers source-file evidence, and emits a valid starter infra-spec JSON.",
+    description: "Classifies repositories including OS kernels, parses manifests and workspaces, and generates an architecture spec with source evidence.",
     inputSchema: {
       type: "object",
       required: ["repoPath"],
@@ -324,7 +324,7 @@ export const TOOL_DEFINITIONS = [
         repoPath: { type: "string", description: "Absolute or relative path to the repository to scan" },
         projectName: { type: "string", description: "Display name for the project" },
         orgName: { type: "string", description: "Organization name (optional)" },
-        kind: { type: "string", enum: ["service", "mcp-server", "cli", "library", "unknown"], description: "Optional override for repository kind classification" },
+        kind: { type: "string", enum: VALID_REPO_KINDS, description: "Optional override for repository kind classification" },
       },
     },
   },

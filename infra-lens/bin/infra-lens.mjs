@@ -35,7 +35,7 @@ import {
   simulateCapacity,
 } from "../src/engine.mjs";
 import { buildResources, runMcpServer } from "../src/mcp-server.mjs";
-import { scanRepository } from "../src/scanner.mjs";
+import { scanRepository, VALID_REPO_KINDS } from "../src/scanner.mjs";
 import { describeCoverage } from "../src/scan-inputs.mjs";
 import { renderStudioHtml } from "../src/ui-template.mjs";
 
@@ -187,10 +187,10 @@ function printHelp() {
     "  export-env          --env <envKey> [--out <env.json>]",
     "  tickets             [--format json|jira-csv|linear-csv|md] [--sev ...] [--repo ...] [--from|--fromEnv <A> --to|--toEnv <B>] [--out <file>]",
     "  self-hosted         Inspect self-hosted/bare-metal playbook & cloud graduation triggers",
-    "  scan [repoPath]     [--repoPath <dir>] [--name|--projectName <project>] [--org|--orgName <org>] [--kind service|mcp-server|cli|library|unknown] [--save] [--state <dir>] [--since <prev.json>] [--out <spec.json>]",
+    `  scan [repoPath]     [--repoPath <dir>] [--name|--projectName <project>] [--org|--orgName <org>] [--kind ${VALID_REPO_KINDS.join("|")}] [--save] [--state <dir>] [--since <prev.json>] [--out <spec.json>]`,
     "  changes             [--project <id>] [--spec <cur.json>] [--previous <prev.json>] [--state <dir>] [--json|--ndjson|--tsv|--md] Diff two persisted repository scan graphs over time",
-    "  build-ui            --spec <spec.json> [--out <studio.html>] Build 100% offline standalone Infra Studio HTML",
-    "  export-md           --spec <spec.json> [--out <report.md>] Export complete Markdown report",
+    "  build-ui            --spec <spec.json> [--out <studio.html>] [--no-compress] Build standalone offline Studio HTML",
+    "  export-md           --spec <spec.json> [--out <report.md>] [--full-findings] Group findings above 200 by default",
     "  export-mermaid      --spec <spec.json> [--env <envKey>] [--view <viewId>] [--all] [--direction LR|TD] [--flow <key>] [--fenced] [--out <diagram.mmd>] Export topology as Mermaid flowchart",
     "  materialize         --spec <spec.json> [--out <dir>] Materialize mcpfs-compatible resources/ & tools/ directory",
     "  tools               List MCP tool schemas exposed by this binary",
@@ -652,7 +652,10 @@ try {
 
     case "build-ui": {
       const spec = loadSpec(resolveSpecPath(merged));
-      const html = renderStudioHtml(spec);
+      const html = renderStudioHtml(spec, {
+        compress: !parseBoolFlag(merged["no-compress"] ?? merged.noCompress, false),
+        onLargeSpec: bytes => process.stderr.write(`infra-lens: large Studio payload (${(bytes / 1048576).toFixed(1)} MiB before compression)\n`),
+      });
       const outPath = resolve(merged.out || join(__dirname, "../dist", `${spec.project.id || "infra"}-studio.html`));
       mkdirSync(dirname(outPath), { recursive: true });
       writeFileSync(outPath, html, "utf8");
@@ -662,7 +665,7 @@ try {
 
     case "export-md": {
       const spec = loadSpec(resolveSpecPath(merged));
-      const md = exportMarkdown(spec);
+      const md = exportMarkdown(spec, { fullFindings: parseBoolFlag(merged["full-findings"] ?? merged.fullFindings, false) });
       if (merged.out) {
         const outPath = resolve(merged.out);
         mkdirSync(dirname(outPath), { recursive: true });

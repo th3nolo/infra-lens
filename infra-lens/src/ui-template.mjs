@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 import { createBuildOverview } from "./build-overview.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -15,6 +16,31 @@ function escapeHtml(s) {
     .replace(/"/g, "&quot;");
 }
 
+// Runs in the exported page, including file://. Use browser primitives
+// so the HTML needs neither a server nor a separate decompressor.
+async function unpackStudioSpec(base64) {
+  const app = document.getElementById("app");
+  const es = document.documentElement.lang === "es";
+  try {
+    let bytes;
+    if (Uint8Array.fromBase64) {
+      bytes = Uint8Array.fromBase64(base64);
+    } else {
+      const raw = atob(base64);
+      bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    }
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+    return await new Response(stream).json();
+  } catch (error) {
+    app.setAttribute("role", "alert");
+    app.textContent = es
+      ? "No se pudo abrir el informe comprimido. Vuelve a generarlo con build-ui --no-compress."
+      : "Could not open the compressed report. Rebuild it with build-ui --no-compress.";
+    throw error;
+  }
+}
+
 /**
  * Renders a 100% offline, zero-CDN, standalone visual Infra Studio HTML file
  * from ANY project's infra-spec JSON (v1 or v2, ES or EN, any cloud/stack).
@@ -22,10 +48,21 @@ function escapeHtml(s) {
  * Single Source of Truth: embeds `src/core.mjs` directly so Capacity, Cost, Diff,
  * Ticket generation, and Markdown export are mathematically identical to CLI & MCP.
  */
-export function renderStudioHtml(spec) {
-  const safeJson = JSON.stringify(spec).replace(/<\/script>/gi, "<\\/script>");
+export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
+  const json = JSON.stringify(spec);
+  const bytes = Buffer.byteLength(json);
+  if (bytes > 10 * 1024 * 1024) onLargeSpec?.(bytes);
+  const packed = compress && bytes > 512 * 1024;
+  const payload = packed
+    ? `await unpackStudioSpec("${gzipSync(json).toString("base64")}")`
+    : json.replace(/</g, "\\u003c");
   const locale = String(spec.locale || spec.project?.locale || "en").toLowerCase().startsWith("es") ? "es" : "en";
   const title = `${spec.project?.name || "Project"} Infra Studio${spec.project?.org ? ` — ${spec.project.org}` : ""}`;
+
+  const opening = packed
+    ? `<div class="card row-between" role="status"><strong>${escapeHtml(title)}</strong>` +
+      `<span class="muted">${locale === "es" ? "Abriendo el informe…" : "Opening report…"}</span></div>`
+    : "";
 
   return String.raw`<!DOCTYPE html>
 <html lang="${locale}">
@@ -470,6 +507,15 @@ export function renderStudioHtml(spec) {
 
     /* Tables */
     .table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; }
+    #findings-page .table-wrap { max-height: 54vh; }
+    #findings-page th { position: sticky; top: 0; background: var(--card); }
+    .native-file { color: var(--code-foreground); overflow-wrap: anywhere; }
+    details[data-sites] { min-width: 155px; font-size: 12px; margin-top: 5px; }
+    details[data-sites] summary { cursor: pointer; color: var(--primary); font-weight: 600; }
+    .site-page { margin-top: 8px; }
+    .native-sites { list-style: none; padding: 0; margin: 6px 0 0; }
+    .native-sites li { display: flex; gap: 12px; justify-content: space-between; padding: 5px 0; border-top: 1px solid var(--border-subtle); }
+    [data-pager]:disabled { opacity: 0.5; cursor: default; }
     table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
     th { text-align: left; padding: 9px 11px; background: var(--sidebar); color: var(--muted-foreground); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid var(--border); white-space: nowrap; }
     td { padding: 9px 11px; border-bottom: 1px solid var(--border-subtle); vertical-align: top; }
@@ -510,11 +556,11 @@ export function renderStudioHtml(spec) {
   </style>
 </head>
 <body>
-  <div id="app" class="shell"></div>
+  <div id="app" class="shell">${opening}</div>
   <div id="toast" class="toast"></div>
 
   <script>
-  (function () {
+  (${packed ? "async " : ""}function () {
     "use strict";
 
     // ===== Embedded Pure Core Engine (Single Source of Truth with CLI & MCP) =====
@@ -522,7 +568,8 @@ export function renderStudioHtml(spec) {
     ${createBuildOverview.toString()}
 
     // ===== Loaded Project Spec (Mutable for runtime Import JSON) =====
-    let SPEC = ${safeJson};
+    ${packed ? unpackStudioSpec.toString() : ""}
+    let SPEC = ${payload};
     let LOCALE = getLocale(SPEC);
 
     const UI_I18N = {
@@ -889,6 +936,8 @@ export function renderStudioHtml(spec) {
       sevFilter: "all",
       repoFilter: "all",
       searchQuery: "",
+      findingsPage: 0,
+      checklistPage: 0,
       buildOptions: _initBlastNodeId ? { focus: _initBlastNodeId } : {},
       checklistState: loadChecklistState(),
       cap: { ...(CM.current || {}), tier: CM.current?.tier || CM.tiers[0]?.id },
@@ -920,6 +969,8 @@ export function renderStudioHtml(spec) {
       state.sevFilter = "all";
       state.repoFilter = "all";
       state.searchQuery = "";
+      state.findingsPage = 0;
+      state.checklistPage = 0;
       state.buildOptions = {};
       state.checklistState = loadChecklistState();
       state.cap = { ...(CM.current || {}), tier: CM.current?.tier || CM.tiers[0]?.id };
@@ -3207,21 +3258,126 @@ export function renderStudioHtml(spec) {
       return ((SPEC.multicloud ? mcCard : "") + (SPEC.selfHosted ? shCard : "")) || renderUnassessed();
     }
 
+    const PAGE_ROWS = 200;
+    let searchTimer;
+
+    // Exports and pagination share the same filters. Only rendering slices
+    // the result, and a pending search is visible to exports immediately.
+    function selectedFindings() {
+      const query = state.searchQuery.trim().toLowerCase();
+      const repo = state.repoFilter.toLowerCase();
+      return (SPEC.findings || []).filter(f => {
+        if (state.sevFilter !== "all" && f.sev !== state.sevFilter) return false;
+        if (repo !== "all" && String(f.repo || "").toLowerCase() !== repo) return false;
+        if (!query) return true;
+        return [f.id, f.title, f.file, f.category, f.impact, f.fix].join(" ").toLowerCase().includes(query);
+      });
+    }
+
+    function exportSelectedTickets(format) {
+      return generateTickets({ ...SPEC, findings: selectedFindings() }, { format });
+    }
+
+    function resultPage(list, page, size = PAGE_ROWS) {
+      const pages = Math.max(1, Math.ceil(list.length / size));
+      const current = Math.max(0, Math.min(page, pages - 1));
+      const start = current * size;
+      return { items: list.slice(start, start + size), page: current, pages, total: list.length, start };
+    }
+
+    function resultPager({ total, page, pages, start, items }, label) {
+      const es = LOCALE === "es";
+      const caption = total ? (start + 1) + "–" + (start + items.length) + (es ? " de " : " of ") + total : T.noFindings;
+      const button = (action, to, text) =>
+        '<button type="button" class="btn btn-sm" data-pager="' + action + '" data-page="' + to + '"' +
+        (page === to ? ' disabled' : '') + '>' + text + '</button>';
+      return '<div class="row-between"><span class="xs mono muted" role="status">' + esc(caption) + '</span>' +
+        (pages === 1 ? "" : '<nav class="row" aria-label="' + esc(label) + '">' +
+          button("first", 0, es ? "Primera" : "First") +
+          button("prev", Math.max(0, page - 1), es ? "Anterior" : "Previous") +
+          '<span class="xs mono">' + (es ? "Página " : "Page ") + (page + 1) + " / " + pages + '</span>' +
+          button("next", Math.min(pages - 1, page + 1), es ? "Siguiente" : "Next") +
+          button("last", pages - 1, es ? "Última" : "Last") + '</nav>') +
+        '</div>';
+    }
+
+    // Expand only sites on the current page. A single generated file can
+    // contain more occurrences than the entire outer page budget.
+    let visibleFindings = [];
+
+    function siteList(index, page) {
+      const group = visibleFindings[index];
+      const data = resultPage(group.sites, page, 25);
+      const label = (LOCALE === "es" ? "Ubicaciones de " : "Locations in ") + group.first.evidence.file;
+      return resultPager(data, label) +
+        '<ul class="native-sites" aria-label="' + esc(label) + '">' +
+        data.items.map(f => {
+          const e = f.evidence;
+          return '<li><span class="mono">' + esc(f.id) + '</span><span>' + esc(f.sev) +
+            '</span><span class="mono">L' + esc(e.line) + (e.column ? ':' + esc(e.column) : '') + '</span></li>';
+        }).join("") + '</ul>';
+    }
+
+    function findingRow({ first: f, sites, lines, levels }, index) {
+      const e = f.evidence;
+      const repeat = sites?.length > 1;
+      const es = LOCALE === "es";
+      let evidence = '<span class="mono xs muted">' + esc(f.file) + '</span>';
+      if (repeat) {
+        const count = sites.length + (es ? " apariciones" : " occurrences");
+        const lineCount = lines.size + (es ? (lines.size === 1 ? " línea" : " líneas") : (lines.size === 1 ? " line" : " lines"));
+        evidence = '<div class="native-file mono xs">' + esc(e.file) + '</div>' +
+          '<details name="native-locations" data-sites="' + index + '"><summary>' + count + ' · ' + lineCount +
+          '</summary><div class="site-page"></div></details>';
+      } else if (e?.kind === "present" && e.file && e.line) {
+        const ref = e.file + ":" + e.line + (sites && e.column ? ":" + e.column : "");
+        evidence = '<div class="col" style="gap:2px;"><span class="native-file mono xs">' + esc(ref) + '</span>' +
+          (e.detail ? '<span class="xs muted">' + esc(e.detail) + '</span>' : '') + '</div>';
+      } else if (e?.kind === "absent") {
+        evidence = '<div class="col" style="gap:2px;"><span class="mono xs muted">' + esc(e.file || f.file) +
+          '</span><span class="xs muted">absent · ' + esc(String(e.scope?.fileCount ?? 0)) + ' files searched</span></div>';
+      }
+      const badges = [...(levels || [[f.sev, 1]])].map(([level, n]) =>
+        '<span class="badge badge-' + esc(level) + '">' + esc(level) + (levels?.size > 1 ? " × " + n : "") + '</span>').join(" ");
+      const id = repeat ? sites.length + " IDs" : f.id;
+      return '<tr><td class="mono semibold nowrap">' + esc(id) + '</td><td>' + badges +
+        '</td><td class="mono xs nowrap">' + esc(f.repo) + '</td><td class="xs nowrap">' + esc(f.category) +
+        '</td><td class="semibold">' + esc(f.title) + '</td><td>' + evidence + '</td><td class="xs">' + esc(f.fix) + '</td></tr>';
+    }
+
+    function renderFindingsPage() {
+      const selected = selectedFindings();
+      const rows = groupNativeFindings(selected);
+      const data = resultPage(rows, state.findingsPage);
+      visibleFindings = data.items;
+      const note = rows.length === selected.length ? "" : '<div class="xs muted">' +
+        (LOCALE === "es" ? selected.length + " hallazgos en " + rows.length + " filas · Código nativo agrupado por archivo y API"
+          : selected.length + " findings in " + rows.length + " rows · Native code grouped by file and API") + '</div>';
+      return note + resultPager(data, T.findingsTitle) +
+        '<div class="table-wrap"><table><thead><tr>' + CORE_I18N[LOCALE].findingsCols.map((c) => '<th>' + esc(c) + '</th>').join("") + '</tr></thead><tbody>' +
+          data.items.map(findingRow).join("") +
+        '</tbody></table></div>';
+    }
+
+    function renderChecklistPage() {
+      const data = resultPage(SPEC.checklist || [], state.checklistPage);
+      return resultPager(data, T.checklistTitle) + '<div class="grid-2">' +
+        data.items.map((item) => {
+          const prio = classifyChecklistPriority(item);
+          const done = Boolean(state.checklistState[item.id]);
+          return '<label class="subcard row" style="align-items:flex-start;cursor:pointer;">' +
+            '<input type="checkbox" data-check="' + esc(item.id) + '"' + (done ? " checked" : "") + '/>' +
+            '<div class="col" style="gap:3px;flex:1;"><div class="row-between"><span class="mono xs muted">' + esc(item.id) + '</span><span class="badge badge-' + prio + '">' + esc(item.tag || prio) + '</span></div>' +
+            '<span class="xs check-label" style="' + (done ? "text-decoration:line-through;opacity:0.6;" : "") + '">' + esc(item.label) + '</span></div></label>';
+        }).join("") +
+        '</div>';
+    }
+
     function renderIamTab() {
       const iam = SPEC.iamAndNetwork || {};
       const ilb = iam.ilbVerdict || {};
       const findingRepos = [...new Set((SPEC.findings || []).map((f) => f.repo).filter(Boolean))];
       const repos = findingRepos.length ? findingRepos : [...new Set((SPEC.project?.repos || []).map((r) => r.name).filter(Boolean))];
-
-      const filteredFindings = (SPEC.findings || []).filter((f) => {
-        if (state.sevFilter !== "all" && f.sev !== state.sevFilter) return false;
-        if (state.repoFilter !== "all" && String(f.repo || "").toLowerCase() !== state.repoFilter.toLowerCase()) return false;
-        if (state.searchQuery) {
-          const hay = (f.id + " " + f.title + " " + f.file + " " + f.category + " " + f.impact + " " + f.fix).toLowerCase();
-          if (!hay.includes(state.searchQuery.toLowerCase())) return false;
-        }
-        return true;
-      });
 
       const iamCards = SPEC.project?.coverage && !SPEC.iamAndNetwork ? renderUnassessed() : '<div class="grid-2">' +
         '<div class="card col">' +
@@ -3238,40 +3394,21 @@ export function renderStudioHtml(spec) {
       '</tbody></table></div></div>';
       return iamCards + '<div class="card col">' +
         '<div class="row-between">' +
-          '<span class="bold">' + T.findingsTitle + ' (' + filteredFindings.length + ')</span>' +
+          '<span class="bold">' + T.findingsTitle + '</span>' +
           '<div class="row" style="gap:6px;">' +
             '<select class="select" id="sev-filter"><option value="all">' + T.allSev + '</option><option value="critical"' + (state.sevFilter === "critical" ? " selected" : "") + '>' + (LOCALE === "es" ? "Crítico" : "Critical") + '</option><option value="high"' + (state.sevFilter === "high" ? " selected" : "") + '>' + (LOCALE === "es" ? "Alto" : "High") + '</option><option value="medium"' + (state.sevFilter === "medium" ? " selected" : "") + '>' + (LOCALE === "es" ? "Medio" : "Medium") + '</option><option value="low"' + (state.sevFilter === "low" ? " selected" : "") + '>' + (LOCALE === "es" ? "Bajo" : "Low") + '</option></select>' +
             '<select class="select" id="repo-filter"><option value="all">' + T.allRepos + '</option>' + repos.map((r) => '<option value="' + esc(r) + '"' + (state.repoFilter === r ? " selected" : "") + '>' + esc(r) + '</option>').join("") + '</select>' +
-            '<input class="input" id="finding-search" type="search" style="min-width:230px;" placeholder="' + esc(T.searchPlaceholder) + '" value="' + esc(state.searchQuery) + '" />' +
+            '<input class="input" id="finding-search" type="search" aria-label="' + esc(T.searchPlaceholder) + '" style="min-width:230px;" placeholder="' + esc(T.searchPlaceholder) + '" value="' + esc(state.searchQuery) + '" />' +
             '<button class="btn btn-sm btn-primary" data-action="export-jira">' + T.exportJira + '</button>' +
             '<button class="btn btn-sm" data-action="export-linear">' + T.exportLinear + '</button>' +
             '<button class="btn btn-sm" data-action="copy-tickets-md">' + T.copyTicketsMd + '</button>' +
           '</div>' +
         '</div>' +
-        '<div class="table-wrap"><table><thead><tr>' + CORE_I18N[LOCALE].findingsCols.map((c) => '<th>' + esc(c) + '</th>').join("") + '</tr></thead><tbody>' +
-          filteredFindings.map((f) => {
-            let evHtml = '<span class="mono xs muted">' + esc(f.file) + '</span>';
-            if (f.evidence && typeof f.evidence === "object") {
-              if (f.evidence.kind === "present" && f.evidence.file && f.evidence.line) {
-                evHtml = '<div class="col" style="gap:2px;"><span class="mono xs" style="color:var(--code-foreground);">' + esc(f.evidence.file + ":" + f.evidence.line) + '</span>' + (f.evidence.detail ? '<span class="xs muted">' + esc(f.evidence.detail) + '</span>' : '') + '</div>';
-              } else if (f.evidence.kind === "absent") {
-                evHtml = '<div class="col" style="gap:2px;"><span class="mono xs muted">' + esc(f.evidence.file || f.file) + '</span><span class="xs muted">absent · ' + esc(String(f.evidence.scope?.fileCount ?? 0)) + ' files searched</span></div>';
-              }
-            }
-            return '<tr><td class="mono semibold nowrap">' + esc(f.id) + '</td><td><span class="badge badge-' + esc(f.sev) + '">' + esc(f.sev) + '</span></td><td class="mono xs nowrap">' + esc(f.repo) + '</td><td class="xs nowrap">' + esc(f.category) + '</td><td class="semibold">' + esc(f.title) + '</td><td>' + evHtml + '</td><td class="xs">' + esc(f.fix) + '</td></tr>';
-          }).join("") +
-        '</tbody></table></div>' +
+        '<div class="col" id="findings-page">' + renderFindingsPage() + '</div>' +
       '</div>' +
-      '<div class="card col"><div class="bold">' + T.checklistTitle + '</div><div class="grid-2">' +
-        (SPEC.checklist || []).map((item) => {
-          const prio = classifyChecklistPriority(item);
-          const done = Boolean(state.checklistState[item.id]);
-          return '<label class="subcard row" style="align-items:flex-start;cursor:pointer;">' +
-            '<input type="checkbox" data-check="' + esc(item.id) + '"' + (done ? " checked" : "") + '/>' +
-            '<div class="col" style="gap:3px;flex:1;"><div class="row-between"><span class="mono xs muted">' + esc(item.id) + '</span><span class="badge badge-' + prio + '">' + esc(item.tag || prio) + '</span></div>' +
-            '<span class="xs" style="' + (done ? "text-decoration:line-through;opacity:0.6;" : "") + '">' + esc(item.label) + '</span></div></label>';
-        }).join("") +
-      '</div></div>';
+      '<div class="card col"><div class="bold">' + T.checklistTitle + '</div>' +
+        '<div class="col" id="checklist-page">' + renderChecklistPage() + '</div>' +
+      '</div>';
     }
 
     function renderComplianceTab() {
@@ -3348,6 +3485,7 @@ export function renderStudioHtml(spec) {
     }
 
     function render() {
+      clearTimeout(searchTimer);
       const app = document.getElementById("app");
       let body = "";
       if (state.tab === "topology") body = renderTopologyTab();
@@ -3693,16 +3831,16 @@ export function renderStudioHtml(spec) {
               render();
             }
           } else if (act === "export-jira") {
-            const csv = generateTickets(SPEC, { sev: state.sevFilter === "all" ? undefined : state.sevFilter, repo: state.repoFilter === "all" ? undefined : state.repoFilter, format: "jira-csv" });
+            const csv = exportSelectedTickets("jira-csv");
             downloadFile((SPEC.project?.id || "infra") + "-jira-tickets.csv", csv, "text/csv");
           } else if (act === "export-linear") {
-            const csv = generateTickets(SPEC, { sev: state.sevFilter === "all" ? undefined : state.sevFilter, repo: state.repoFilter === "all" ? undefined : state.repoFilter, format: "linear-csv" });
+            const csv = exportSelectedTickets("linear-csv");
             downloadFile((SPEC.project?.id || "infra") + "-linear-tickets.csv", csv, "text/csv");
           } else if (act === "copy-tickets-md") {
-            const md = generateTickets(SPEC, { sev: state.sevFilter === "all" ? undefined : state.sevFilter, repo: state.repoFilter === "all" ? undefined : state.repoFilter, format: "md" });
+            const md = exportSelectedTickets("md");
             copyText(md, T.copied);
           } else if (act === "copy-md") {
-            copyText(exportMarkdown(SPEC), T.copied);
+            copyText(exportMarkdown(SPEC, { fullFindings: true }), T.copied);
           } else if (act === "toggle-theme") {
             currentTheme = currentTheme === "dark" ? "light" : "dark";
             applyTheme(currentTheme);
@@ -3713,7 +3851,7 @@ export function renderStudioHtml(spec) {
           } else if (act === "export-spec") {
             downloadFile((SPEC.project?.id || "infra") + "-spec.json", JSON.stringify(SPEC, null, 2), "application/json");
           } else if (act === "download-md") {
-            downloadFile((SPEC.project?.id || "infra") + "-infra-analysis.md", exportMarkdown(SPEC), "text/markdown");
+            downloadFile((SPEC.project?.id || "infra") + "-infra-analysis.md", exportMarkdown(SPEC, { fullFindings: true }), "text/markdown");
           }
         });
       });
@@ -3820,23 +3958,56 @@ export function renderStudioHtml(spec) {
       const bindSelect = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener("change", (e) => fn(e.target.value)); };
       bindSelect("sel-comp-a", (v) => { state.compareA = v; state.compareViewA = null; state.compareViewB = null; state.compareNodeId = null; render(); });
       bindSelect("sel-comp-b", (v) => { state.compareB = v; state.compareViewA = null; state.compareViewB = null; state.compareNodeId = null; render(); });
-      bindSelect("sev-filter", (v) => { state.sevFilter = v; render(); });
-      bindSelect("repo-filter", (v) => { state.repoFilter = v; render(); });
-      const searchEl = document.getElementById("finding-search");
-      if (searchEl) searchEl.addEventListener("input", (e) => {
+      const table = document.getElementById("findings-page");
+      const checklist = document.getElementById("checklist-page");
+      function resetResults() {
+        clearTimeout(searchTimer);
+        state.findingsPage = 0;
+        table.innerHTML = renderFindingsPage();
+      }
+      bindSelect("sev-filter", v => { state.sevFilter = v; resetResults(); });
+      bindSelect("repo-filter", v => { state.repoFilter = v; resetResults(); });
+      document.getElementById("finding-search")?.addEventListener("input", e => {
         state.searchQuery = e.target.value;
-        const pos = e.target.selectionStart;
-        render();
-        const next = document.getElementById("finding-search");
-        if (next) { next.focus(); try { next.setSelectionRange(pos, pos); } catch {} }
+        state.findingsPage = 0;
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(resetResults, 120);
       });
 
-      document.querySelectorAll("[data-check]").forEach((el) => {
-        el.addEventListener("change", () => {
-          state.checklistState[el.dataset.check] = el.checked;
-          saveChecklistState();
-          render();
+      table?.addEventListener("toggle", e => {
+        const group = e.target;
+        if (!group.matches("details[data-sites]")) return;
+        group.querySelector(".site-page").innerHTML = group.open ? siteList(Number(group.dataset.sites), 0) : "";
+      }, true);
+
+      function bindPager(container, field, draw) {
+        container?.addEventListener("click", e => {
+          const button = e.target.closest("button[data-page]");
+          if (!button) return;
+          const group = button.closest("details[data-sites]");
+          const target = group ? group.querySelector(".site-page") : container;
+          const page = Number(button.dataset.page);
+          if (group) {
+            target.innerHTML = siteList(Number(group.dataset.sites), page);
+          } else {
+            if (container === table) clearTimeout(searchTimer);
+            state[field] = page;
+            target.innerHTML = draw();
+          }
+          const next = target.querySelector('[data-pager="' + button.dataset.pager + '"]:enabled');
+          (next || target.querySelector("button:enabled"))?.focus({ preventScroll: true });
         });
+      }
+      bindPager(table, "findingsPage", renderFindingsPage);
+      bindPager(checklist, "checklistPage", renderChecklistPage);
+      checklist?.addEventListener("change", e => {
+        const el = e.target;
+        if (!el.matches("[data-check]")) return;
+        state.checklistState[el.dataset.check] = el.checked;
+        saveChecklistState();
+        const label = el.closest("label").querySelector(".check-label");
+        label.style.textDecoration = el.checked ? "line-through" : "";
+        label.style.opacity = el.checked ? "0.6" : "";
       });
 
       // Partial live DOM updates for sliders (preserves pointer capture while dragging!)

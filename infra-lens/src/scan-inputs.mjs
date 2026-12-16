@@ -31,6 +31,10 @@ export function sourceLanguage(path) {
   return ext === "C" ? "C++" : languages.get(ext.toLowerCase());
 }
 
+export function isScriptSource(path) {
+  return /^scripts\//i.test(path) && !NON_PRODUCT_PATH_RE.test(path);
+}
+
 // A path can serve more than one purpose (e.g. setup.py, compose.yaml).
 const CONFIG_TYPES = {
   manifest: /(^|\/)(package\.json|pyproject\.toml|setup\.py|requirements[^/]*\.txt|Pipfile|go\.mod|pom\.xml|build\.gradle(\.kts)?|Cargo\.toml)$|\.(csproj|fsproj|sln)$/i,

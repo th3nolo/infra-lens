@@ -48,6 +48,14 @@ jobs:
       - name: Test native builds, evidence and report consumers
         run: node --test infra-lens/test/scan-coverage.test.mjs
 
+      - name: Test source counts, repository kinds and control evidence
+        run: node --test infra-lens/test/scan-profile.test.mjs
+
+      - name: Test offline Studio and exports with 20,000 findings
+        env:
+          CHROME_BIN: /usr/bin/google-chrome
+        run: node --test infra-lens/test/studio-scale.test.mjs
+
       - name: Validate example spec strictly
         run: node .agents/skills/infra-lens-onboarding/scripts/validate-spec.mjs infra-lens/examples/acme-saas.json --strict
 

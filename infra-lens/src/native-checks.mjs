@@ -36,18 +36,68 @@ function uncheckedAssignment(prefix, rest) {
   return access.test(after) || bufferCall.test(after);
 }
 
+// Preprocessor directives can span physical lines. Blank the whole
+// logical directive without shifting the locations of later statements.
+function withoutDirectives(text) {
+  if (!text.includes("#")) return text;
+  let continuation = false;
+  return text.split("\n").map(line => {
+    if (!continuation && !/^\s*#/.test(line)) return line;
+    continuation = /\\[ \t]*\r?$/.test(line);
+    return " ".repeat(line.length);
+  }).join("\n");
+}
+
+// At a statement boundary a type name (including a typedef) and pointer
+// qualifiers can introduce a prototype even inside a block. Leave expressions
+// such as "return ..." and "else ..." alone. This is a lexical test only.
+function declarationPrefix(prefix) {
+  if (!prefix || /\b(?:return|co_return|co_await|co_yield|throw|else|do|case|new|delete)\b/.test(prefix)) return false;
+  return /^[A-Za-z_]\w*(?:(?:::|\s+)[A-Za-z_]\w*)*[\s*]*$/.test(prefix);
+}
+
+// A namespace, linkage block, record or initializer also opens a brace.
+// Headers may be statement fragments included inside functions. Recognize
+// both parenthesized headers (including if) and branches without parentheses.
+// Once inside a body, arbitrary nested blocks inherit that context.
+function opensBody(prefix) {
+  return /\)(?:\s*(?:const\b|volatile\b|noexcept\b|override\b|final\b|&))*(?:\s*->\s*[\w:*& ]+)?$/.test(prefix)
+    || /^(?:else|do|try)$/.test(prefix)
+    || /^[A-Z_][A-Z_0-9]*$/.test(prefix);
+}
+
 export function checkNativeCalls(path, text) {
   if (!/\b(?:strcpy|strcat|sprintf|gets|system|popen|malloc|calloc|memcpy)\b/.test(text)) return [];
-  const code = text.replace(TRIVIA, (s) => s.replace(/[^\n]/g, " "));
+  const code = withoutDirectives(text.replace(TRIVIA, s =>
+    s.includes("\n") ? s.replace(/[^\n]+/g, run => " ".repeat(run.length)) : " ".repeat(s.length)));
+  const bodyOnly = /\.(?:h|hpp|hxx|hh|inl)$/i.test(path)
+    || /(?:^|[\\/])(?:include|usr[\\/]dummy-include)[\\/]/i.test(path);
   const findings = [];
   let offset = 0;
   let line = 1;
+  let depth = 0;
+  let bodyDepth = 0;
+  let boundary = 0;
+  const prefixAt = index => code.slice(Math.max(boundary, index - 256), index).trim();
   for (const match of code.matchAll(CALL)) {
+    for (; offset < match.index; offset++) {
+      const ch = code[offset];
+      if (ch === "\n") line++;
+      if (ch === "{") {
+        depth++;
+        if (bodyOnly && !bodyDepth && opensBody(prefixAt(offset))) bodyDepth = depth;
+      } else if (ch === "}") {
+        if (depth === bodyDepth) bodyDepth = 0;
+        depth = Math.max(0, depth - 1);
+      }
+      if (ch === ";" || ch === "{" || ch === "}") boundary = offset + 1;
+    }
+    if (bodyOnly && !bodyDepth) continue;
     const api = match[1];
-    const prefix = code.slice(Math.max(0, match.index - 256), match.index).split(/[;{}]/).pop()
-      .replace(/^[ \t]*#include[^\n]*/gm, "").trim();
-    if (/(?:\.|->)$|^#\s*(?:define|ifn?def)\s*$/.test(prefix)) continue;
-    if (/^(?:(?:extern|static|inline|const|unsigned|signed)\s+)*(?:char|int|void|FILE)\s*\**$/.test(prefix)) continue;
+    const prefix = prefixAt(match.index);
+    if (/(?:\.|->)$/.test(prefix)) continue;
+    if (!depth && /^[\w\s*]+$/.test(prefix)) continue;
+    if (declarationPrefix(prefix)) continue;
     let title, impact, fix;
     const open = match.index + match[0].length - 1;
     if (api === "malloc" || api === "calloc") {
@@ -69,7 +119,6 @@ export function checkNativeCalls(path, text) {
       impact = "The call does not take a destination capacity.";
       fix = "Use a size-aware operation and check the result.";
     }
-    for (; offset < match.index; offset++) if (code[offset] === "\n") line++;
     const column = match.index - code.lastIndexOf("\n", match.index - 1);
     findings.push({ title, impact, fix, evidence: { kind: "present", file: path, line, column, detail: `${api}()` } });
   }
