@@ -5,8 +5,9 @@ import { gzipSync } from "node:zlib";
 import { createBuildOverview } from "./build-overview.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const CORE_SOURCE = readFileSync(resolve(__dirname, "core.mjs"), "utf8")
-  .replace(/^export\s+(?=(?:const|function|let|var|class)\b)/gm, "");
+const CORE_SOURCE = ["assessment.mjs", "core.mjs"].map(name =>
+  readFileSync(resolve(__dirname, name), "utf8").replace(/^import .* from "\.\/assessment\.mjs";\r?$/gm, "")
+    .replace(/^export\s+(?=(?:const|function|let|var|class)\b)/gm, "")).join("\n");
 
 function escapeHtml(s) {
   return String(s ?? "")
@@ -573,6 +574,8 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     // ===== Loaded Project Spec (Mutable for runtime Import JSON) =====
     ${packed ? unpackStudioSpec.toString() : ""}
     let SPEC = ${payload};
+    let SOURCE_SPEC = SPEC;
+    SPEC = assessmentView(SOURCE_SPEC);
     let LOCALE = getLocale(SPEC);
 
     const UI_I18N = {
@@ -856,10 +859,14 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     let COST_M = SPEC.costModel || {};
     let IS_FORMULA_COST = COST_M.mode === "formula" || (Array.isArray(COST_M.lineItems) && COST_M.lineItems.length > 0);
 
+    function checklistKey() {
+      return "infra-lens-chk:" + (SPEC.project?.id || "default") +
+        (SPEC.activeAssessment ? ":" + (SPEC.scanMeta?.snapshotId || "review") + ":" + SPEC.activeAssessment.id : "");
+    }
     function loadChecklistState() {
       const base = Object.fromEntries((SPEC.checklist || []).map((c) => [c.id, Boolean(c.done)]));
       try {
-        const saved = JSON.parse(localStorage.getItem("infra-lens-chk:" + (SPEC.project?.id || "default")) || "{}");
+        const saved = JSON.parse(localStorage.getItem(checklistKey()) || "{}");
         return { ...base, ...saved };
       } catch {
         return base;
@@ -868,7 +875,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
 
     function saveChecklistState() {
       try {
-        localStorage.setItem("infra-lens-chk:" + (SPEC.project?.id || "default"), JSON.stringify(state.checklistState));
+        localStorage.setItem(checklistKey(), JSON.stringify(state.checklistState));
       } catch {}
     }
 
@@ -876,11 +883,12 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     const _initTab = _hp.get("tab") && UI_I18N.en.tabs[_hp.get("tab")] ? _hp.get("tab") : "topology";
     const _rawHashView = _hp.get("view");
     let _initView = _rawHashView && SPEC.views && SPEC.views[_rawHashView] ? _rawHashView : null;
+    const _profileEnv = SPEC.activeAssessment?.profiles?.length === 1 ? SPEC.activeAssessment.profiles[0].environment : null;
     let _initEnv = _hp.get("env") && SPEC.environments[_hp.get("env")]
       ? _hp.get("env")
       : (_initView && SPEC.views[_initView]?.parentEnv && SPEC.environments[SPEC.views[_initView].parentEnv]
         ? SPEC.views[_initView].parentEnv
-        : (SPEC.defaultEnv && SPEC.environments[SPEC.defaultEnv] ? SPEC.defaultEnv : ENV_KEYS[0]));
+        : (_profileEnv && SPEC.environments[_profileEnv] ? _profileEnv : (SPEC.defaultEnv && SPEC.environments[SPEC.defaultEnv] ? SPEC.defaultEnv : ENV_KEYS[0])));
     const _rawFlow = _hp.get("flow");
     const _validFlows = new Set([
       "all",
@@ -954,7 +962,9 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     };
 
     function reloadSpec(nextSpec) {
-      SPEC = nextSpec;
+      if (nextSpec.assessmentPlan) validatePlan(nextSpec, nextSpec.assessmentPlan);
+      SOURCE_SPEC = nextSpec;
+      SPEC = assessmentView(nextSpec);
       LOCALE = getLocale(SPEC);
       T = UI_I18N[LOCALE] || UI_I18N.en;
       ENV_KEYS = Object.keys(SPEC.environments || {});
@@ -1960,8 +1970,32 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     let currentTheme = loadTheme();
     applyTheme(currentTheme);
 
+    function profileBar() {
+      const active = SPEC.activeAssessment;
+      if (!active) return "";
+      const es = LOCALE === "es";
+      const label = es ? "Perfil de despliegue" : "Deployment profile";
+      const choices = SOURCE_SPEC.assessmentPlan.profiles.concat({ id: "all", label: es ? "Todos los perfiles" : "All profiles" });
+      const p = active.profiles.length === 1 ? active.profiles[0] : null;
+      const context = p ? [p.environment, p.role, reviewScope(p), p.exposure, p.stage].filter(Boolean).join(" · ") :
+        active.profiles.length + (es ? " perfiles · hallazgos únicos" : " profiles · unique findings");
+      const options = choices.map(c => '<option value="' + esc(c.id) + '"' + (c.id === active.id ? " selected" : "") + '>' + esc(c.label || c.id) + '</option>').join("");
+      const urgent = urgentVerifications(SPEC.findings);
+      return '<div class="row-between" style="border-top:1px solid var(--border);padding-top:10px">' +
+        '<div class="row"><label class="xs semibold" for="deployment-profile">' + label + '</label>' +
+        '<select id="deployment-profile" class="select">' + options + '</select>' +
+        '<span class="xs muted">' + esc(context) + '</span></div>' +
+        '<span id="profile-total" class="badge badge-neutral" aria-live="polite">' + SPEC.findings.length +
+        (es ? " acciones" : " actions") + ' · ' + urgent + (es ? " verificaciones urgentes" : " urgent checks") +
+        ' · ' + active.excluded.length + (es ? " fuera de la lista" : " set aside") +
+        ' · ' + active.outsideScope + (es ? " fuera del perfil" : " outside profile") + '</span></div>';
+    }
+
     function renderHeader() {
-      const fSummary = queryFindings(SPEC).summary;
+      const results = queryFindings(SPEC);
+      const fSummary = results.summary;
+      const blocking = results.decisions?.blocker ?? fSummary.critical;
+      const pending = results.decisions?.verify ?? fSummary.high;
       const activeViewObj = getView(SPEC, state.activeViewId || state.env) || {};
       const costPreview = estimateCost(SPEC, state.cost);
       const costDisplay = SPEC.project?.costSummary || (costPreview.status === "NOT_ASSESSED"
@@ -1993,8 +2027,8 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
           '</div>' +
           '<div class="row" style="gap:10px;">' +
             '<div class="metric-cluster">' +
-              '<div class="metric-item"><span class="metric-label">' + T.kpiCritical + '</span><span class="metric-val">' + (fSummary.critical > 0 ? '<span class="dot" style="background:var(--error);"></span>' : '') + fSummary.critical + '</span></div>' +
-              '<div class="metric-item"><span class="metric-label">' + T.kpiHigh + '</span><span class="metric-val">' + (fSummary.high > 0 ? '<span class="dot" style="background:var(--warning);"></span>' : '') + fSummary.high + '</span></div>' +
+              '<div class="metric-item"><span class="metric-label">' + (results.decisions ? (LOCALE === "es" ? "Bloqueos" : "Blockers") : T.kpiCritical) + '</span><span class="metric-val">' + (blocking > 0 ? '<span class="dot" style="background:var(--error);"></span>' : '') + blocking + '</span></div>' +
+              '<div class="metric-item"><span class="metric-label">' + (results.decisions ? (LOCALE === "es" ? "Por verificar" : "To verify") : T.kpiHigh) + '</span><span class="metric-val">' + (pending > 0 ? '<span class="dot" style="background:var(--warning);"></span>' : '') + pending + '</span></div>' +
               '<div class="metric-item"><span class="metric-label">' + T.kpiNodes + '</span><span class="metric-val">' + esc(nodesDisplay) + '</span></div>' +
               '<div class="metric-item"><span class="metric-label">' + T.kpiCost + '</span><span class="metric-val">' + esc(costDisplay) + '</span></div>' +
             '</div>' +
@@ -2006,6 +2040,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
             '</div>' +
           '</div>' +
         '</div>' +
+        profileBar() +
         '<div class="row-between" style="border-top:1px solid var(--border);padding-top:9px;">' +
           '<nav class="tabs" style="border-top:none;padding-top:0;">' +
             Object.entries(T.tabs).map(([k, lbl]) =>
@@ -2799,7 +2834,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
                 '<div class="subcard col" style="gap:4px;">' +
                   '<div class="row-between"><span class="badge badge-' + esc(f.sev) + '">' + esc(f.id) + ' · ' + esc(f.sev) + '</span><span class="xs muted">' + esc(f.category) + '</span></div>' +
                   '<div class="xs bold">' + esc(f.title) + '</div>' +
-                  '<div class="xs muted">' + esc(f.fix) + '</div>' +
+                  '<div class="xs muted">' + esc(f.assessment?.check || f.fix) + '</div>' +
                 '</div>'
               ).join("")
             : '<div class="xs muted">' + esc(T.noFindings) + '</div>') +
@@ -2858,7 +2893,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
                           : f.evidence && f.evidence.kind === "absent"
                             ? '<div class="xs mono muted">' + esc(f.evidence.file) + ' · absent (' + esc(String(f.evidence.scope?.fileCount ?? 0)) + ' files)</div>'
                             : '<code class="xs muted">' + esc(f.file) + '</code>';
-                        return '<div class="subcard col" style="gap:4px;"><div class="row-between"><span class="badge badge-' + esc(f.sev) + '">' + esc(f.id) + ' · ' + esc(f.sev) + '</span><span class="xs muted">' + esc(f.category) + '</span></div><div class="xs bold">' + esc(f.title) + '</div>' + evLine + '<div class="xs muted">' + esc(f.fix) + '</div></div>';
+                        return '<div class="subcard col" style="gap:4px;"><div class="row-between"><span class="badge badge-' + esc(f.sev) + '">' + esc(f.id) + ' · ' + esc(f.sev) + '</span><span class="xs muted">' + esc(f.category) + '</span></div><div class="xs bold">' + esc(f.title) + '</div>' + evLine + '<div class="xs muted">' + esc(f.assessment?.check || f.fix) + '</div></div>';
                       }).join("")
                     : '<div class="xs muted">' + T.noFindings + '</div>') +
                 '</div>') +
@@ -3213,7 +3248,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         if (state.sevFilter !== "all" && f.sev !== state.sevFilter) return false;
         if (repo !== "all" && String(f.repo || "").toLowerCase() !== repo) return false;
         if (!query) return true;
-        return [f.id, f.title, f.file, f.category, f.impact, f.fix].join(" ").toLowerCase().includes(query);
+        return [f.id, f.title, f.file, f.category, f.impact, f.fix, f.assessment?.status, f.assessment?.check, f.subject?.entry].join(" ").toLowerCase().includes(query);
       });
     }
 
@@ -3261,6 +3296,46 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         }).join("") + '</ul>';
     }
 
+    function decisionDetail(f) {
+      const a = f.assessment;
+      if (!a) return "";
+      const cite = e => e && [e.repo, e.file, e.revision].filter(Boolean).join(" · ");
+      const fields = [a.rationale, a.condition, a.mitigation, a.requirement, a.demonstrated, cite(a.evidence),
+        ...(a.counterEvidence || []).map(c => "Counterevidence · " + cite(c)), f.evidence?.detail];
+      if (f.origin?.refs?.length) {
+        for (const ref of f.origin.refs) {
+          const source = SOURCE_SPEC.findings.find(item => item.origin?.ref === ref);
+          fields.push(source ? [source.id, source.title, source.sev, source.file, ref].join(" · ") : ref);
+        }
+      }
+      if (f.decisions && Object.keys(f.decisions).length > 1) {
+        for (const [profile, d] of Object.entries(f.decisions)) fields.push(profile + " · " + d.status + " · " + d.check);
+      }
+      return '<details class="xs muted" style="margin-top:6px;overflow-wrap:anywhere"><summary style="cursor:pointer">' +
+        esc(a.status) + ' · ' + esc(f.origin?.kind || "unknown") + '</summary>' +
+        '<div class="col" style="gap:5px;margin:8px 0"><b>' + esc(a.confidence) + ' confidence · ' + esc(a.priority) +
+        ' priority</b>' + fields.filter(Boolean).map(field => '<span>' + esc(field) + '</span>').join("") + '</div></details>';
+    }
+
+    function reviewContext() {
+      const active = SPEC.activeAssessment;
+      const meta = SPEC.scanMeta;
+      if (!meta?.snapshotId && !active) return "";
+      const rows = (active?.profiles || []).map(p =>
+        '<div class="subcard col"><b>' + esc(p.id) + '</b>' +
+        Object.entries(p.origins).map(([k, origin]) => '<span class="xs">' + esc(k) + ' · ' + esc(String(p[k] ?? "—")) +
+          ' <span class="muted">(' + esc(origin) + ')</span></span>').join("") + '</div>').join("");
+      const excluded = (active?.excluded || []).map(f => '<div class="subcard">' + esc(f.id) + ' · ' + esc(f.title) +
+        decisionDetail(f) + '</div>').join("");
+      return '<details class="card" style="overflow-wrap:anywhere"><summary class="semibold" style="cursor:pointer">' +
+        (LOCALE === "es" ? "Fuentes y alcance" : "Evidence and assessment scope") + '</summary><div class="col" style="margin-top:10px">' +
+        '<span class="xs mono muted">' + esc(meta?.snapshotId || "Legacy snapshot") + '</span>' +
+        '<span class="xs mono muted">Scanner ' + esc(meta?.toolBuild || "unknown") + ' · Source ' + esc(meta?.commitSha || "unverified") + '</span>' +
+        (active?.outsideScope ? '<span class="xs muted">' + active.outsideScope +
+          (LOCALE === "es" ? " observaciones fuera de este perfil. Consulte el análisis original." : " observations outside this profile. See the original scan for the full inventory.") + '</span>' : "") +
+        (rows ? '<div class="grid-2">' + rows + '</div>' : "") + excluded + '</div></details>';
+    }
+
     function findingRow({ first: f, sites, lines, levels }, index) {
       const e = f.evidence;
       const repeat = sites?.length > 1;
@@ -3285,7 +3360,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       const id = repeat ? sites.length + " IDs" : f.id;
       return '<tr><td class="mono semibold nowrap">' + esc(id) + '</td><td>' + badges +
         '</td><td class="mono xs nowrap">' + esc(f.repo) + '</td><td class="xs nowrap">' + esc(f.category) +
-        '</td><td class="semibold">' + esc(f.title) + '</td><td>' + evidence + '</td><td class="xs">' + esc(f.fix) + '</td></tr>';
+        '</td><td class="semibold">' + esc(f.title) + decisionDetail(f) + '</td><td>' + evidence + '</td><td class="xs">' + esc(f.assessment?.check || f.fix) + '</td></tr>';
     }
 
     function renderFindingsPage() {
@@ -3335,7 +3410,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       '</tr></thead><tbody>' +
         (iam.serviceAccounts || []).map((sa) => '<tr><td class="mono semibold">' + esc(sa.name) + '</td><td>' + esc(sa.workload) + '</td><td class="xs">' + esc((sa.roles || []).join("; ")) + '</td><td class="xs">' + esc((sa.secrets || []).join(", ")) + '</td><td class="xs muted">' + esc(sa.mustNotHave) + '</td></tr>').join("") +
       '</tbody></table></div></div>';
-      return iamCards + '<div class="card col">' +
+      return reviewContext() + iamCards + '<div class="card col">' +
         '<div class="row-between">' +
           '<span class="bold">' + T.findingsTitle + '</span>' +
           '<div class="row" style="gap:6px;">' +
@@ -3792,7 +3867,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
             const inp = document.getElementById("spec-file-input");
             if (inp) inp.click();
           } else if (act === "export-spec") {
-            downloadFile((SPEC.project?.id || "infra") + "-spec.json", JSON.stringify(SPEC, null, 2), "application/json");
+            downloadFile((SPEC.project?.id || "infra") + "-spec.json", JSON.stringify(SPEC.activeAssessment ? { ...SOURCE_SPEC, assessmentPlan: { ...SOURCE_SPEC.assessmentPlan, defaultProfile: SPEC.activeAssessment.id } } : SOURCE_SPEC, null, 2), "application/json");
           } else if (act === "download-md") {
             downloadFile((SPEC.project?.id || "infra") + "-infra-analysis.md", exportMarkdown(SPEC, { fullFindings: true }), "text/markdown");
           }
@@ -3899,6 +3974,21 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       });
 
       const bindSelect = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener("change", (e) => fn(e.target.value)); };
+      bindSelect("deployment-profile", id => {
+        clearTimeout(searchTimer);
+        SPEC = assessmentView(SOURCE_SPEC, { profile: id });
+        state.findingsPage = state.checklistPage = 0;
+        state.sevFilter = state.repoFilter = "all";
+        state.searchQuery = "";
+        state.checklistState = loadChecklistState();
+        const p = SPEC.activeAssessment.profiles[0];
+        if (id !== "all" && p.environment && SPEC.environments[p.environment]) {
+          state.env = p.environment;
+          state.activeViewId = null;
+          state.selectedNode = SPEC.environments[state.env].nodes?.[0]?.id || null;
+        }
+        render();
+      });
       bindSelect("sel-comp-a", (v) => { state.compareA = v; state.compareViewA = null; state.compareViewB = null; state.compareNodeId = null; render(); });
       bindSelect("sel-comp-b", (v) => { state.compareB = v; state.compareViewA = null; state.compareViewB = null; state.compareNodeId = null; render(); });
       const table = document.getElementById("findings-page");

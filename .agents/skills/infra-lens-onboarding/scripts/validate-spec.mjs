@@ -25,8 +25,6 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 function findInfraLensDir() {
   const candidates = [
     process.env.INFRA_LENS_DIR,
-    resolve(process.cwd(), "infra-lens"),
-    resolve(process.cwd(), "../infra-lens"),
     resolve(__dirname, "../../../../infra-lens"),
   ].filter(Boolean);
   return candidates.find((dir) => existsSync(resolve(dir, "src/ui-template.mjs"))) || null;
@@ -34,7 +32,7 @@ function findInfraLensDir() {
 
 const specArg = process.argv[2];
 if (!specArg) {
-  console.error("Usage: node validate-spec.mjs <path-to-infra-spec.json> [--strict]");
+  console.error("Usage: node validate-spec.mjs <spec.json> [--strict] [--verify-source] [--source [repo=]root] [--inventory [repo=]trusted.json] [--revision [repo=]sha]");
   process.exit(2);
 }
 
@@ -403,6 +401,32 @@ if (cm && Array.isArray(cm.tiers) && cm.tiers.length > 0) {
 // 4. Findings & Severity Rubric
 const findings = spec.findings || [];
 const repoKind = String(spec.project?.kind || "").toLowerCase();
+const infraLensDir = findInfraLensDir();
+let sourceResult;
+const sourceErrors = [];
+try {
+  if (!infraLensDir) throw new Error("Cannot find bundled source verification module");
+  const verifier = await import(pathToFileURL(resolve(infraLensDir, "src/evidence-integrity.mjs")).href);
+  const structural = verifier.validateEvidence(spec);
+  structural.errors.forEach(err);
+  sourceResult = structural;
+  try {
+    const options = verifier.sourceOptions(process.argv.slice(3), specPath);
+    if (options.requireSource) {
+      sourceResult = verifier.validateEvidence(spec, options);
+      sourceErrors.push(...sourceResult.errors.filter(message => !structural.errors.includes(message)));
+    }
+  } catch (e) {
+    sourceResult = { status: "invalid" };
+    sourceErrors.push("Source verification failed: " + e.message);
+  }
+  if (spec.assessmentPlan) {
+    const { validatePlan } = await import(pathToFileURL(resolve(infraLensDir, "src/assessment.mjs")).href);
+    validatePlan(spec, spec.assessmentPlan);
+  }
+} catch (e) {
+  err("Evidence verification failed: " + e.message);
+}
 const nonServiceKind = ["cli", "library", "mcp-server", "os-kernel", "unknown"].includes(repoKind);
 if (findings.length === 0 && !nonServiceKind && !isScan) warn("spec.findings is empty.");
 for (const f of findings) {
@@ -488,7 +512,6 @@ if (!Array.isArray(spec.decisionRationale) || spec.decisionRationale.length === 
 if (!Array.isArray(spec.markdownSections) || spec.markdownSections.length === 0) warn("markdownSections is empty.");
 
 // 12. End-to-End Infra Studio Build, Standalone CSS, Engine Math & MCP Resource Check
-const infraLensDir = findInfraLensDir();
 if (infraLensDir) {
   try {
     const uiMod = await import(pathToFileURL(resolve(infraLensDir, "src/ui-template.mjs")).href);
@@ -551,6 +574,9 @@ const viewCount = Object.keys(spec.views || {}).length;
 const flowCount = Object.keys(spec.flowSteps || {}).length;
 console.log(`Validated: ${specPath}`);
 console.log(`Project:   ${spec.project?.name || "?"} (${Object.keys(spec.environments || {}).length} envs, ${viewCount} views, ${flowCount} flows, ${findings.length} findings, ${(spec.checklist || []).length} checklist items, locale=${spec.locale || "en"})`);
+console.log("Structure: " + (errors.length || (strict && warnings.length) ? "invalid" : "valid"));
+errors.push(...sourceErrors);
+console.log("Evidence:  " + (sourceResult?.status || "invalid") + " (" + (sourceResult?.verified || 0) + " checked, " + (sourceResult?.supporting || 0) + " supporting locations, " + (sourceResult?.unverified || 0) + " without independent proof)");
 console.log(`Errors:    ${errors.length}`);
 console.log(`Warnings:  ${warnings.length}`);
 

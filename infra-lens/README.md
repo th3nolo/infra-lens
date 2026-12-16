@@ -111,6 +111,10 @@ Start with `origin`, `directImpacted` and `transitiveImpacted`. Each result list
 
 Use JSON for the full result, NDJSON for one row per reached node or TSV for a flattened summary with locations and no quoted lines. Run `node --test infra-lens/test/impact-evidence.test.mjs` from the repository root to check the contract.
 
+## Assess a deployment
+
+Run `node bin/infra-lens.mjs assess --spec raw.json --plan examples/production-plan.json --out assessed.json`. The [example plan](examples/production-plan.json) is hypothetical. Replace its profiles with your own entry point, image, exposure and recovery objectives. Read `findings --spec assessed.json --profile public --json`, then compare the same scan using `--profile internal` or `--profile all`. Studio uses the same decisions offline. See the [full guide](../docs/production-assessments.md) for plan fields and source validation.
+
 ## UNIX CLI Queries (Grep / jq / Select-String Ready)
 
 Pass `--spec <path>`, set `INFRA_LENS_SPEC`, or place `./infra-spec.json` in your working directory (try any command with `examples/acme-saas.json`):
