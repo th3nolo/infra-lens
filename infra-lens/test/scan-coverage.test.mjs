@@ -435,6 +435,31 @@ test("literal Make and Kconfig fragments resolve from inventory once, including 
   run([validator, join(dir, "fragments.json"), "--strict"]);
 });
 
+test("object groups take precedence over variable name hints and includes choose one build file", (t) => {
+  const spec = scanRepository(fixture(t, {
+    Kbuild: [
+      "obj-y += net-options.o src-driver.o",
+      "net-options-y := base.o core.o",
+      "src-driver-y := core.o",
+      "ccflags-y += -include base.o",
+      "subdir-ccflags-y += -include core.o",
+      "include scripts/Makefile.rules",
+    ].join("\n"),
+    "base.c": "", "core.c": "",
+    Makefile: "all:\n",
+    "scripts/Makefile.rules": "include Makefile\n",
+    "scripts/Makefile": "include ghost.mk\n",
+  }));
+  const { edges } = spec.environments.detected;
+  assert.deepEqual(spec.evidence.unresolvedBuildReferences, []);
+  assert.deepEqual(edges.find(e => e.target === "net-options.o").definitions, ["Kbuild:2"]);
+  assert.deepEqual(edges.find(e => e.target === "src-driver.o").definitions, ["Kbuild:3"]);
+  assert.equal(edges.filter(e => e.kind === "component").length, 3);
+  assert.equal(edges.filter(e => e.kind === "include").length, 2);
+  assert.equal(edges.find(e => e.target === "Makefile").source, "Makefile");
+  assert.equal(edges.length, 7);
+});
+
 test("paged subsystem view preserves the full graph and exposes every module and reference", (t) => {
   const files = { Kbuild: "obj-y += drivers/ lib/\n", "lib/k.c": "",
     "drivers/Kbuild": "obj-y += net/ \\\n\ttarget/\n", "drivers/target/queue.c": "",

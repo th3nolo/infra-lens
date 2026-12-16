@@ -26,6 +26,7 @@ function* logicalLines(text) {
 const ASSIGNMENT = /^\s*(?:(?:override|export|private)\s+)*([\w./$(){}+-]+?)\s*(?:::=|[:+?!]?=)\s*/;
 const GROUP = /^([\w./-]+)-(?:objs|[ym]|\$\(CONFIG_\w+\))$/;
 const FLAGS = /(?:^|[-_])(?:host)?(?:cc|c|cxx|cpp|as|ld|rust)?(?:flags|opts|options)(?:$|[-_])/i;
+const GROUP_FLAGS = /^(?:subdir-|KBUILD_|USER_|host)?(?:cc|c|cxx|cpp|as|ld|rust)?(?:flags|opts|options)$/i;
 const SOURCE_LIST = /^(?:srcs?|sources?)[_-]|(?:objs?|objects?|srcs?|sources?)$|(?:^|[-_])(?:headers?|definitions?)$/i;
 const KBUILD = /^(?:obj|lib|subdir)-(?:[ym]|\$\(CONFIG_\w+\))$/;
 
@@ -94,12 +95,14 @@ export function parseBuildFile(path, text) {
       } else {
         // Object lists have arbitrary names (CORE_O, BASICS, ...). Preserve
         // the name as evidence. Option lists are not build dependencies.
-        if (FLAGS.test(key)) continue;
         const group = key.match(GROUP);
-        if (group && !/^(?:srcs?|sources?)[_-]/i.test(key)) {
+        const hasObjects = /\.o(?:\s|$)/.test(line.slice(offset));
+        // A module can be named net-options or src-driver. A real object
+        // group takes precedence over naming hints for ordinary variables.
+        if (group && hasObjects && !GROUP_FLAGS.test(group[1])) {
           kind = "component";
           object = group[1] + ".o";
-        } else if (SOURCE_LIST.test(key) || /\.o(?:\s|$)/.test(line.slice(offset))) {
+        } else if (!FLAGS.test(key) && (SOURCE_LIST.test(key) || hasObjects)) {
           kind = "assignment";
         } else continue;
         variable = key;
@@ -134,11 +137,13 @@ export function parseBuildFile(path, text) {
       if (kind !== "include" && !kind.startsWith("subdir-") &&
           !target.endsWith(".o") && !target.endsWith("/") && !NATIVE_SOURCE.test(target)) continue;
       if (variable) ref.variable = variable;
-      if (object) {
-        if (!target.endsWith(".o")) continue;
+      if (object && target.endsWith(".o")) {
         if (!declared) declarations.push({ kind: "object", name: object, variable, file });
         declared = true;
         ref.object = object;
+      } else if (object) {
+        if (!SOURCE_LIST.test(variable) || !NATIVE_SOURCE.test(target)) continue;
+        ref.kind = "assignment";
       }
       refs.push(ref);
     }

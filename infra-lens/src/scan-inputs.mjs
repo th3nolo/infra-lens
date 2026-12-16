@@ -80,7 +80,7 @@ function trackedPaths(root) {
 
 // Iterate without a call-stack depth limit. Inventory ignored subtrees by name
 // only, so each file has a disposition without reading dependencies or VCS data.
-function* walk(root, skipped, includes) {
+function* walk(root, skipped, includes, buildPaths) {
   const pending = [{ path: "", ignored: false }];
   const visited = new Set();
   const deferred = [];
@@ -145,7 +145,8 @@ function* walk(root, skipped, includes) {
   // Parsing a fragment can append more literal includes. Resolve only against
   // regular files already inventoried and read each at most once, even in cycles.
   for (const candidates of includes) {
-    const entry = candidates.map(p => fragments.get(p)).find(Boolean);
+    const path = candidates.find(p => buildPaths.has(p) || fragments.has(p));
+    const entry = fragments.get(path);
     if (!entry || entry.fragment) continue;
     entry.fragment = true;
     yield entry;
@@ -163,7 +164,8 @@ function* walk(root, skipped, includes) {
 export function scanInputs(root, analyze, { included = () => false, includes = [] } = {}) {
   const analyzed = [];
   const skipped = [];
-  for (const { path, ambiguous, tracked, fallback, fragment } of walk(root, skipped, includes)) {
+  const buildPaths = new Set();
+  for (const { path, ambiguous, tracked, fallback, fragment } of walk(root, skipped, includes, buildPaths)) {
     const language = sourceLanguage(path);
     const types = new Set();
     for (const [type, pattern] of configTypes) if (pattern.test(path)) types.add(type);
@@ -194,6 +196,7 @@ export function scanInputs(root, analyze, { included = () => false, includes = [
     const utility = helper && !explicit && !NON_PRODUCT_PATH_RE.test(path);
     const tooling = utility || TOOLING_DIRS.has(top) || NON_PRODUCT_PATH_RE.test(path) || (ambiguous && !native && !explicit);
     const product = !tooling && !CI_META_DIRS.has(top) && !types.has("ci");
+    if ((fragment || product) && types.has("build")) buildPaths.add(path);
     analyze({ path, language, types, product, tooling, utility, fragment, text: data.toString("utf8") });
     analyzed.push(path);
   }
