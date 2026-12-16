@@ -1920,7 +1920,40 @@ export function computeBlastRadius(spec, viewKey, nodeId) {
   };
 }
 
-export function exportMarkdown(spec) {
+// Preserve every finding in the spec and in explicit full exports. A
+// short report lists representative locations rather than entire files.
+function groupedFindings(findings, es) {
+  const groups = new Map();
+  for (const f of findings) {
+    const rule = f.rule?.id || f.title;
+    const id = JSON.stringify([f.sev, f.category, rule]);
+    if (!groups.has(id)) groups.set(id, { rule, sev: f.sev, count: 0, samples: [] });
+    const group = groups.get(id);
+    group.count++;
+    const ref = f.evidence?.kind === "present" && f.evidence.line
+      ? f.evidence.file + ":" + f.evidence.line : f.evidence?.file || f.file;
+    if (ref && group.samples.length < 3 && !group.samples.includes(ref)) group.samples.push(ref);
+  }
+
+  const rank = { critical: 0, high: 1, medium: 2, low: 3 };
+  const ordered = [...groups.values()].sort((a, b) =>
+    (rank[a.sev] ?? 4) - (rank[b.sev] ?? 4) || b.count - a.count);
+  const shown = ordered.slice(0, 100);
+  const cell = value => String(value ?? "").replace(/[\r\n]/g, " ").replace(/\|/g, "\\|");
+  return [
+    es ? "Para ver todos los hallazgos, usa `export-md --full-findings`."
+      : "Use `export-md --full-findings` for the complete findings table.",
+    ...(shown.length === groups.size ? [] : [es
+      ? "Se muestran 100 de " + groups.size + " grupos."
+      : "Showing 100 of " + groups.size + " groups."]),
+    "",
+    es ? "| Gravedad | Regla | Casos | Ejemplos |" : "| Severity | Rule | Count | Sample locations |",
+    "| --- | --- | ---: | --- |",
+    ...shown.map(g => ["", cell(g.sev), cell(g.rule), g.count, g.samples.map(cell).join(", "), ""].join(" | ").trim()),
+  ];
+}
+
+export function exportMarkdown(spec, { fullFindings = false } = {}) {
   const t = getT(spec);
   const lines = [];
   lines.push(t.mdTitle(spec.project?.name || "Project", spec.project?.org || ""));
@@ -1949,12 +1982,22 @@ export function exportMarkdown(spec) {
 
   lines.push(`## ${t.findingsTitle}`);
   lines.push("");
-  if (!(spec.findings || []).length) {
+  const findings = spec.findings || [];
+  const es = getLocale(spec) === "es";
+  if (findings.length && (spec.project?.coverage || findings.length > 200)) {
+    const { critical, high, medium, low } = queryFindings(spec).summary;
+    lines.push(es
+      ? `**${findings.length} hallazgos** · críticos ${critical} · altos ${high} · medios ${medium} · bajos ${low}`
+      : `**${findings.length} findings** · critical ${critical} · high ${high} · medium ${medium} · low ${low}`, "");
+  }
+  if (!findings.length) {
     lines.push("_No findings emitted for this repository kind and rule set._");
+  } else if (!fullFindings && findings.length > 200) {
+    lines.push(...groupedFindings(findings, es));
   } else {
     lines.push(`| ${t.findingsCols.join(" | ")} |`);
     lines.push(`| ${t.findingsCols.map(() => "---").join(" | ")} |`);
-    for (const f of spec.findings || []) {
+    for (const f of findings) {
       let evCell = `\`${f.file}\``;
       if (f.evidence && typeof f.evidence === "object") {
         if (f.evidence.kind === "present" && f.evidence.file && f.evidence.line) {
