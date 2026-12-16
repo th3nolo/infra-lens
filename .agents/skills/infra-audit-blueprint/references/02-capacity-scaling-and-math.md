@@ -35,7 +35,7 @@ Where:
 Choose the `costModel` structure that fits the stack (single source of truth in `src/core.mjs` — identical results in CLI, MCP, and Studio UI):
 
 - **Declarative Formula Mode (`costModel.mode = "formula"`):** Ideal for AWS Lambda/DynamoDB/SQS, Kubernetes clusters, or usage-metered stacks. Define `dimensions[]` (sliders/toggles/selects), `lineItems[]` (declarative pricing formulas), `unitMetric` (e.g., `$/1M reqs`, `$/service`, `$/1k MAU`), and `scenarios[]`.
-- **Managed Compute + DB + Queue Mode:** Ideal for container PaaS + managed relational DB + broker stacks. Put all cloud labels (`labels.*`), storage/backup rates (`storageGbRateUsd`, `backupGbRateUsd`), and `scenarios[]` directly in `costModel` (in `spec.locale`, English or Spanish) covering 3–4 realistic tiers (e.g., Starter/No-SLA, Pilot with SLA, Growth HA, Enterprise). Set `slaTier: "none" | "zonal" | "regional"` on every tier.
+- **Managed Compute + DB + Queue Mode:** Ideal for container PaaS + managed relational DB + broker stacks. Put all cloud labels (`labels.*`), storage/backup rates (`storageGbRateUsd`, `backupGbRateUsd`), and `scenarios[]` directly in `costModel` (in `spec.locale`, English or Spanish) for the relevant scenarios. Only assign a provider tier when the agreement is known. See [prices and availability](../../../../docs/assessment-evidence.md).
 
 ### Key Cost Inflection Points to Verify
 - **Serverless Request-Based vs. Instance-Based Billing (when applicable):** For long-lived streams (SSE, WebSockets, gRPC) on request-billed PaaS (e.g., Cloud Run), compute the monthly active-hour threshold where instance-based billing becomes cheaper (`activeBillingThresholdHours`; set `0` if not applicable).
@@ -56,9 +56,9 @@ For every row, state the exact `stateHeld`, `horizontalReady` status, and `block
 
 ---
 
-## 4. Progressive 4-Stage Horizontal Scaling Roadmap (`scaling.stages`)
+## 4. Scaling decisions (`scaling.stages`)
 
-Always author 4 concrete evolutionary stages (`E0` → `E3`) tailored to the audited architecture:
+Include a stage when a workload or bottleneck justifies it. This illustrative application has four possible phases.
 
 | Stage | Scope | What to Specify |
 | --- | --- | --- |
@@ -69,9 +69,9 @@ Always author 4 concrete evolutionary stages (`E0` → `E3`) tailored to the aud
 
 ---
 
-## 5. Capacity Testing Blueprint (`scaling.capacityTests`: `CT-1`..`CT-5`)
+## 5. Test plans (`scaling.capacityTests`)
 
-Define **5 falsifiable, executable load/chaos tests** with `id`, `name`, `tool` (e.g., k6, Artillery, vegeta, custom Node/Go harness), `goal`, and quantitative `threshold`:
+Choose checks for the intended workload. Give each an `id`, `name`, `goal` and `threshold`. Optionally name a `tool`. The following are examples for a service with a queue.
 
 - **`CT-1` (Edge & Ingress Flood):** Burst valid + invalid requests/webhooks (especially unauthenticated 401 paths that might hit the DB!) to measure pool saturation and verify WAF/rate-limiter cutoff.
 - **`CT-2` (Long-Lived Connections / Streaming Fan-Out):** Ramp concurrent SSE/WebSockets (`100 → 500 → 1000`), verify proxy/ALB does not buffer, verify concurrency cap, and test `SIGTERM` drain time (< cloud grace period).

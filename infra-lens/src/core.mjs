@@ -1,4 +1,5 @@
 import { assessmentView, decisionCounts, urgentVerifications } from "./assessment.mjs";
+import { reviewSections, sectionText } from "./review-scope.mjs";
 import { availabilityFor, availabilityText, costHeadline, lineCalculation, priceScenario } from "./pricing.mjs";
 
 /**
@@ -1712,6 +1713,11 @@ export function exportMarkdown(spec, { fullFindings = false, profile, env, cost 
     }
     lines.push("");
   }
+  if (spec.reviewScope) {
+    lines.push("## Review scope", "", "Intended use · " + findingCell(spec.reviewScope.role), "");
+    for (const s of reviewSections(spec)) lines.push("- " + findingCell(sectionText(s)));
+    lines.push("");
+  }
   if (spec.costModel || spec.project?.costSummary) {
     const price = estimateCost(spec, cost);
     lines.push("## Monthly cost estimate", "", "**" + findingCell(costHeadline(price)) + "**", "");
@@ -1754,7 +1760,9 @@ export function exportMarkdown(spec, { fullFindings = false, profile, env, cost 
   const byFile = native.length > 0 && (large || native.some(row => row.sites.length > 1));
   const detailed = byFile ? rows.filter(row => !row.sites).map(row => row.first) : findings;
   if (!findings.length) {
-    lines.push("_No findings emitted for this repository kind and rule set._");
+    const scope = spec.reviewScope?.sections?.findings;
+    lines.push(scope?.status === "assessed" ? "_No findings in the reviewed scope._" :
+      spec.reviewScope ? "_No findings assessment supplied._" : "_No findings emitted for this repository kind and rule set._");
   } else if (!fullFindings && large && (detailed.length || native.length > 200)) {
     lines.push(...groupedFindings(findings, es));
   } else if (detailed.length) {
@@ -1787,11 +1795,16 @@ export function exportMarkdown(spec, { fullFindings = false, profile, env, cost 
     lines.push(`| ${t.scalingCols.join(" | ")} |`);
     lines.push(`| ${t.scalingCols.map(() => "---").join(" | ")} |`);
     for (const s of spec.scaling.statelessMatrix) {
-      lines.push(`| ${s.component} | ${s.classification} | ${s.stateHeld} | ${s.horizontalReady} | ${s.blocker} |`);
+      lines.push(`| ${s.component} | ${s.classification || s.statefulness} | ${s.stateHeld || "—"} | ${s.horizontalReady || "—"} | ${s.blocker || "—"} |`);
     }
     lines.push("");
   }
 
+  if (spec.scaling?.stages?.length) {
+    lines.push("## Scaling stages", "");
+    for (const stage of spec.scaling.stages) lines.push("- " + [stage.stage, stage.target, stage.changes].filter(Boolean).map(findingCell).join(" · "));
+    lines.push("");
+  }
   if (spec.multicloud?.providers?.length) {
     lines.push(`## ${t.multicloudTitle}`);
     lines.push("");
@@ -1800,7 +1813,7 @@ export function exportMarkdown(spec, { fullFindings = false, profile, env, cost 
     for (const p of spec.multicloud.providers) {
       const dbCol = p.database || p.datastore || p.postgres || "—";
       const qCol = p.queue || p.messaging || "—";
-      lines.push(`| ${p.name} | ${p.compute} | ${p.scaleToZero} | ${dbCol} | ${qCol} | ${p.monthlyEst} |`);
+      lines.push(`| ${p.name} | ${p.compute || "—"} | ${p.scaleToZero || "—"} | ${dbCol} | ${qCol} | ${p.monthlyEst || "—"} |`);
     }
     lines.push("");
   }

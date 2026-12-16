@@ -5,7 +5,7 @@ import { gzipSync } from "node:zlib";
 import { createBuildOverview } from "./build-overview.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const CORE_SOURCE = ["assessment.mjs", "pricing.mjs", "core.mjs"].map(name =>
+const CORE_SOURCE = ["assessment.mjs", "pricing.mjs", "review-scope.mjs", "core.mjs"].map(name =>
   readFileSync(resolve(__dirname, name), "utf8").replace(/^import .* from "\.\/[\w-]+\.mjs";\r?$/gm, "")
     .replace(/^export\s+(?=(?:const|function|let|var|class)\b)/gm, "")).join("\n");
 
@@ -877,11 +877,11 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     const _rawHashView = _hp.get("view");
     let _initView = _rawHashView && SPEC.views && SPEC.views[_rawHashView] ? _rawHashView : null;
     const _profileEnv = SPEC.activeAssessment?.profiles?.length === 1 ? SPEC.activeAssessment.profiles[0].environment : null;
-    let _initEnv = _hp.get("env") && SPEC.environments[_hp.get("env")]
+    let _initEnv = _hp.get("env") && SPEC.environments?.[_hp.get("env")]
       ? _hp.get("env")
-      : (_initView && SPEC.views[_initView]?.parentEnv && SPEC.environments[SPEC.views[_initView].parentEnv]
+      : (_initView && SPEC.views[_initView]?.parentEnv && SPEC.environments?.[SPEC.views[_initView].parentEnv]
         ? SPEC.views[_initView].parentEnv
-        : (_profileEnv && SPEC.environments[_profileEnv] ? _profileEnv : (SPEC.defaultEnv && SPEC.environments[SPEC.defaultEnv] ? SPEC.defaultEnv : ENV_KEYS[0])));
+        : (_profileEnv && SPEC.environments?.[_profileEnv] ? _profileEnv : (SPEC.defaultEnv && SPEC.environments?.[SPEC.defaultEnv] ? SPEC.defaultEnv : ENV_KEYS[0])));
     const _rawFlow = _hp.get("flow");
     const _validFlows = new Set([
       "all",
@@ -898,8 +898,8 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       if (_stObj) {
         if (_stObj.isChildView && SPEC.views && SPEC.views[_stObj.viewId]) {
           _initView = _stObj.viewId;
-          if (_stObj.parentEnv && SPEC.environments[_stObj.parentEnv]) _initEnv = _stObj.parentEnv;
-        } else if (SPEC.environments[_stObj.viewId]) {
+          if (_stObj.parentEnv && SPEC.environments?.[_stObj.parentEnv]) _initEnv = _stObj.parentEnv;
+        } else if (SPEC.environments?.[_stObj.viewId]) {
           _initEnv = _stObj.viewId;
           _initView = null;
         }
@@ -910,14 +910,14 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     const _initCompareViewA = _rawCmpViewA && SPEC.views && SPEC.views[_rawCmpViewA] ? _rawCmpViewA : null;
     const _initCompareViewB = _rawCmpViewB && SPEC.views && SPEC.views[_rawCmpViewB] ? _rawCmpViewB : null;
     const _initCompareMode = _hp.get("compare") === "1" || (_hp.get("compare") !== "0" && Boolean(_initCompareViewA || _initCompareViewB));
-    const _initCompareA = _hp.get("compareA") && SPEC.environments[_hp.get("compareA")] ? _hp.get("compareA") : ENV_KEYS[0];
-    const _initCompareB = _hp.get("compareB") && SPEC.environments[_hp.get("compareB")] ? _hp.get("compareB") : ENV_KEYS[ENV_KEYS.length - 1];
+    const _initCompareA = _hp.get("compareA") && SPEC.environments?.[_hp.get("compareA")] ? _hp.get("compareA") : ENV_KEYS[0];
+    const _initCompareB = _hp.get("compareB") && SPEC.environments?.[_hp.get("compareB")] ? _hp.get("compareB") : ENV_KEYS[ENV_KEYS.length - 1];
     const _initViewObj = getView(SPEC, _initView || _initEnv);
     const _initSelectedNode = _initView
       ? (_initViewObj?.nodes?.find((n) => !n.external)?.id || _initViewObj?.nodes?.[0]?.id || null)
-      : (SPEC.defaultNode && (SPEC.environments[_initEnv]?.nodes || []).some((n) => n.id === SPEC.defaultNode)
+      : (SPEC.defaultNode && (SPEC.environments?.[_initEnv]?.nodes || []).some((n) => n.id === SPEC.defaultNode)
         ? SPEC.defaultNode
-        : (SPEC.environments[_initEnv]?.nodes?.[0]?.id || null));
+        : (SPEC.environments?.[_initEnv]?.nodes?.[0]?.id || null));
     const _rawBlast = _hp.get("blast");
     const _initBlastValid = Boolean(_rawBlast && (_initViewObj?.nodes || []).some((n) => n.id === _rawBlast));
     const _initBlastMode = _initBlastValid && !_initCompareMode;
@@ -964,9 +964,9 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       CM = normalizeCapacityModel(SPEC);
       COST_M = SPEC.costModel || {};
       IS_FORMULA_COST = COST_M.mode === "formula" || (Array.isArray(COST_M.lineItems) && COST_M.lineItems.length > 0);
-      state.env = SPEC.defaultEnv && SPEC.environments[SPEC.defaultEnv] ? SPEC.defaultEnv : ENV_KEYS[0];
+      state.env = SPEC.defaultEnv && SPEC.environments?.[SPEC.defaultEnv] ? SPEC.defaultEnv : ENV_KEYS[0];
       state.activeViewId = null;
-      state.selectedNode = SPEC.defaultNode || (SPEC.environments[state.env]?.nodes?.[0]?.id || null);
+      state.selectedNode = SPEC.defaultNode || (SPEC.environments?.[state.env]?.nodes?.[0]?.id || null);
       state.blastMode = false;
       state.blastNodeId = null;
       state.compareA = ENV_KEYS[0];
@@ -2049,10 +2049,10 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       const costDisplay = costHeadline(costPreview);
       const cmpAObj = state.compareViewA || state.compareViewB
         ? (state.compareViewA ? getView(SPEC, state.compareViewA) : { nodes: [] })
-        : (SPEC.environments[state.compareA] || {});
+        : (SPEC.environments?.[state.compareA] || {});
       const cmpBObj = state.compareViewA || state.compareViewB
         ? (state.compareViewB ? getView(SPEC, state.compareViewB) : { nodes: [] })
-        : (SPEC.environments[state.compareB] || {});
+        : (SPEC.environments?.[state.compareB] || {});
       const nodesDisplay = (state.compareMode && ENV_KEYS.length > 1)
         ? ((cmpAObj?.nodes || []).length + " → " + (cmpBObj?.nodes || []).length)
         : String((activeViewObj.nodes || []).length);
@@ -2170,8 +2170,8 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       }
       const level = (vB && vB.level) || (vA && vA.level) || "L3";
       const parentNodeId = state.compareNodeId || (vB && vB.parentNodeId) || (vA && vA.parentNodeId) || "";
-      const parentNodeObj = (SPEC.environments[state.compareB]?.nodes || []).find((n) => n.id === parentNodeId)
-        || (SPEC.environments[state.compareA]?.nodes || []).find((n) => n.id === parentNodeId);
+      const parentNodeObj = (SPEC.environments?.[state.compareB]?.nodes || []).find((n) => n.id === parentNodeId)
+        || (SPEC.environments?.[state.compareA]?.nodes || []).find((n) => n.id === parentNodeId);
       const parentLabel = (parentNodeObj && parentNodeObj.label) || (vB && vB.title) || (vA && vA.title) || parentNodeId || "Internals";
       const fromName = (vA && vA.title) || (state.compareViewA || T.noChildView);
       const toName = (vB && vB.title) || (state.compareViewB || T.noChildView);
@@ -2211,8 +2211,8 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       state.activeFlowStep = stObj.step;
       if (stObj.isChildView && SPEC.views && SPEC.views[stObj.viewId]) {
         state.activeViewId = stObj.viewId;
-        if (stObj.parentEnv && SPEC.environments[stObj.parentEnv]) state.env = stObj.parentEnv;
-      } else if (SPEC.environments[stObj.viewId]) {
+        if (stObj.parentEnv && SPEC.environments?.[stObj.parentEnv]) state.env = stObj.parentEnv;
+      } else if (SPEC.environments?.[stObj.viewId]) {
         state.env = stObj.viewId;
         state.activeViewId = null;
       }
@@ -2228,7 +2228,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     function drillIntoView(viewId) {
       if (!viewId || !SPEC.views || !SPEC.views[viewId]) return;
       const v = SPEC.views[viewId];
-      if (v.parentEnv && SPEC.environments[v.parentEnv]) state.env = v.parentEnv;
+      if (v.parentEnv && SPEC.environments?.[v.parentEnv]) state.env = v.parentEnv;
       state.activeViewId = viewId;
       state.blastMode = false;
       state.blastNodeId = null;
@@ -2256,14 +2256,14 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
           if (prev.kind === "environment") {
             state.env = prev.viewId;
             state.activeViewId = null;
-            state.selectedNode = cur.nodeId || (SPEC.environments[prev.viewId]?.nodes?.[0]?.id || null);
+            state.selectedNode = cur.nodeId || (SPEC.environments?.[prev.viewId]?.nodes?.[0]?.id || null);
           } else {
             state.activeViewId = prev.viewId;
             state.selectedNode = cur.nodeId || (SPEC.views[prev.viewId]?.nodes?.[0]?.id || null);
           }
         } else {
           state.activeViewId = null;
-          state.selectedNode = SPEC.environments[state.env]?.nodes?.[0]?.id || null;
+          state.selectedNode = SPEC.environments?.[state.env]?.nodes?.[0]?.id || null;
         }
         state.zoom = 1;
         render();
@@ -2276,7 +2276,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     function buildPage() {
       if (!SPEC.project?.coverage || state.compareMode || state.activeViewId) return null;
       // getView returns a fresh wrapper. Key navigation by the stable source environment.
-      const env = SPEC.environments[state.env];
+      const env = SPEC.environments?.[state.env];
       if (!buildIndexes.has(env)) buildIndexes.set(env, createBuildOverview(env, SPEC.project.name, LOCALE));
       const index = buildIndexes.get(env);
       if (!index) return null;
@@ -2357,7 +2357,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     }
 
     function openBuildEntry(key) {
-      const index = buildIndexes.get(SPEC.environments[state.env]);
+      const index = buildIndexes.get(SPEC.environments?.[state.env]);
       const entry = index?.byKey.get(key);
       if (!entry) return;
       state.buildOptions = { focus: key };
@@ -2372,8 +2372,9 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     }
 
     function renderTopologyTab() {
+      if (!ENV_KEYS.length) return sectionOmissions("topology");
       const currentViewKey = state.activeViewId || state.env;
-      const activeView = getView(SPEC, currentViewKey) || SPEC.environments[state.env] || {};
+      const activeView = getView(SPEC, currentViewKey) || SPEC.environments?.[state.env] || {};
       if (SPEC.project?.coverage && !activeView.nodes?.length) {
         return '<div class="card">' + (LOCALE === "es" ? "No se detectaron componentes." : "No components detected.") + '</div>';
       }
@@ -2416,13 +2417,13 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
             (ENV_KEYS.length > 1 ? '<button class="btn btn-sm' + (state.compareMode ? " active" : "") + '" data-action="set-compare" data-val="true">' + T.modeCompare + '</button>' : '') +
           '</div>' +
           (!state.compareMode
-            ? '<div class="toolbar-group">' + ENV_KEYS.map((k) => '<button class="btn btn-sm' + (state.env === k ? " active" : "") + '" data-action="set-env" data-val="' + esc(k) + '">' + esc(SPEC.environments[k].shortName || SPEC.environments[k].name || k) + '</button>').join("") + '</div>'
+            ? '<div class="toolbar-group">' + ENV_KEYS.map((k) => '<button class="btn btn-sm' + (state.env === k ? " active" : "") + '" data-action="set-env" data-val="' + esc(k) + '">' + esc(SPEC.environments?.[k].shortName || SPEC.environments?.[k].name || k) + '</button>').join("") + '</div>'
             : '<div class="row" style="gap:5px;">' +
                 '<span class="cmp-pill">A</span>' +
-                '<select class="select select-sm" id="sel-comp-a">' + ENV_KEYS.map((k) => '<option value="' + esc(k) + '"' + (state.compareA === k ? " selected" : "") + '>' + esc(SPEC.environments[k].shortName || k) + '</option>').join("") + '</select>' +
+                '<select class="select select-sm" id="sel-comp-a">' + ENV_KEYS.map((k) => '<option value="' + esc(k) + '"' + (state.compareA === k ? " selected" : "") + '>' + esc(SPEC.environments?.[k].shortName || k) + '</option>').join("") + '</select>' +
                 '<button class="btn btn-sm btn-icon" data-action="swap-compare" title="Swap A ⇄ B">⇄</button>' +
                 '<span class="cmp-pill">B</span>' +
-                '<select class="select select-sm" id="sel-comp-b">' + ENV_KEYS.map((k) => '<option value="' + esc(k) + '"' + (state.compareB === k ? " selected" : "") + '>' + esc(SPEC.environments[k].shortName || k) + '</option>').join("") + '</select>' +
+                '<select class="select select-sm" id="sel-comp-b">' + ENV_KEYS.map((k) => '<option value="' + esc(k) + '"' + (state.compareB === k ? " selected" : "") + '>' + esc(SPEC.environments?.[k].shortName || k) + '</option>').join("") + '</select>' +
               '</div>'
           ) +
         '</div>' +
@@ -3189,6 +3190,12 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       '</div>';
     }
 
+    function sectionOmissions(...keys) {
+      if (!SPEC.reviewScope) return renderUnassessed();
+      return reviewSections(SPEC).filter(s => keys.includes(s.key) && !s.supplied)
+        .map(s => '<div class="card sm muted" data-omitted="' + s.key + '">' + esc(sectionText(s)) + '</div>').join("");
+    }
+
     function renderUnassessed() {
       const message = LOCALE === "es"
         ? "Sin evaluar. El escaneo no aporta evidencia suficiente para esta sección."
@@ -3226,9 +3233,10 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
 
       const capacity = CM.tiers.length ? renderCapacitySimulatorCard() : "";
       const costs = SPEC.costModel ? renderCostEstimatorCard() : "";
-      const scaling = SPEC.scaling ? matrixHtml + stagesHtml : "";
-      if (!capacity && !costs && !scaling) return renderUnassessed();
-      return '<div class="grid-2">' + capacity + costs + '</div>' + scaling;
+      const scaling = SPEC.scaling ? (sc.statelessMatrix?.length ? matrixHtml : "") + stagesHtml : "";
+      const omissions = SPEC.reviewScope ? sectionOmissions("capacityModel", "costModel", "scaling") : "";
+      if (!capacity && !costs && !scaling) return omissions || renderUnassessed();
+      return '<div class="grid-2">' + capacity + costs + '</div>' + scaling + omissions;
     }
 
     function renderMultiCloudTab() {
@@ -3237,12 +3245,12 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       const sh = SPEC.selfHosted || {};
 
       const mcCard = '<div class="card col">' +
-        '<div class="bold">' + T.scaleToZeroTitle + '</div>' +
-        (s2z.headline ? '<div class="status-strip" style="--strip-accent:var(--success);"><span class="dot" style="background:var(--success);"></span><div>' + esc(s2z.headline) + '</div></div>' : '') +
+        (s2z.headline ? '<div class="bold">' + T.scaleToZeroTitle + '</div>' +
+        '<div class="status-strip" style="--strip-accent:var(--success);"><span class="dot" style="background:var(--success);"></span><div>' + esc(s2z.headline) + '</div></div>' +
         '<div class="grid-2">' +
           '<div class="subcard col"><div class="semibold sm" style="color:var(--success-fg);">' + T.canZero + '</div><ul class="xs" style="margin:0 0 0 18px;">' + (s2z.canScaleToZero || []).map((x) => '<li>' + esc(x) + '</li>').join("") + '</ul></div>' +
           '<div class="subcard col"><div class="semibold sm" style="color:var(--warning-fg);">' + T.cannotZero + '</div><ul class="xs" style="margin:0 0 0 18px;">' + (s2z.cannotScaleToZero || []).map((x) => '<li>' + esc(x) + '</li>').join("") + '</ul></div>' +
-        '</div>' +
+        '</div>' : '') +
         '<div class="table-wrap"><table><thead><tr>' + CORE_I18N[LOCALE].multicloudCols.map((c) => '<th>' + esc(c) + '</th>').join("") + '</tr></thead><tbody>' +
           (mc.providers || []).map((p) => '<tr><td class="semibold">' + esc(p.name) + '</td><td>' + esc(p.compute) + '</td><td>' + esc(p.scaleToZero) + '</td><td>' + esc(p.database || p.datastore || p.postgres || "—") + '</td><td>' + esc(p.queue || p.messaging || "—") + '</td><td class="mono bold nowrap">' + esc(p.monthlyEst) + '</td></tr>').join("") +
         '</tbody></table></div>' +
@@ -3268,8 +3276,8 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
             '</div>' +
           '</div>';
 
-      if (!SPEC.project?.coverage) return mcCard + shCard;
-      return ((SPEC.multicloud ? mcCard : "") + (SPEC.selfHosted ? shCard : "")) || renderUnassessed();
+      const omissions = SPEC.reviewScope ? sectionOmissions("multicloud", "selfHosted") : "";
+      return ((SPEC.multicloud ? mcCard : "") + (SPEC.selfHosted ? shCard : "") + omissions) || renderUnassessed();
     }
 
     const PAGE_ROWS = 200;
@@ -3401,6 +3409,10 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
 
     function renderFindingsPage() {
       const selected = selectedFindings();
+      if (!SPEC.findings?.length && SPEC.reviewScope) {
+        return SPEC.reviewScope.sections?.findings?.status === "assessed"
+          ? '<div class="subcard sm">No findings in the reviewed scope.</div>' : sectionOmissions("findings");
+      }
       const rows = groupNativeFindings(selected);
       const data = resultPage(rows, state.findingsPage);
       visibleFindings = data.items;
@@ -3433,9 +3445,9 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       const findingRepos = [...new Set((SPEC.findings || []).map((f) => f.repo).filter(Boolean))];
       const repos = findingRepos.length ? findingRepos : [...new Set((SPEC.project?.repos || []).map((r) => r.name).filter(Boolean))];
 
-      const iamCards = SPEC.project?.coverage && !SPEC.iamAndNetwork ? renderUnassessed() : '<div class="grid-2">' +
+      const iamCards = !SPEC.iamAndNetwork ? sectionOmissions("iamAndNetwork") : '<div class="grid-2">' +
         '<div class="card col">' +
-          '<div class="row-between"><span class="bold">' + T.ilbTitle + '</span><span class="badge ' + (ilb.neededNow ? "badge-warn" : "badge-ok") + '">' + (ilb.neededNow ? T.ilbNeeded : T.ilbNotNeeded) + '</span></div>' +
+          '<div class="row-between"><span class="bold">' + T.ilbTitle + '</span><span class="badge ' + (ilb.neededNow == null ? "badge-neutral" : ilb.neededNow ? "badge-warn" : "badge-ok") + '">' + (ilb.neededNow == null ? "Unknown" : ilb.neededNow ? T.ilbNeeded : T.ilbNotNeeded) + '</span></div>' +
           '<div class="sm">' + esc(ilb.summary || "") + '</div>' +
           '<ul class="xs muted" style="margin:0 0 0 18px;">' + (ilb.reasons || []).map((r) => '<li>' + esc(r) + '</li>').join("") + '</ul>' +
         '</div>' +
@@ -3466,7 +3478,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     }
 
     function renderComplianceTab() {
-      if (SPEC.project?.coverage && !SPEC.compliance) return renderUnassessed();
+      if (!SPEC.compliance) return sectionOmissions("compliance");
       const c = SPEC.compliance || {};
       if (c.notApplicable) {
         return '<div class="card col"><div class="row-between"><span class="bold">' + T.gdprTitle + '</span><span class="badge badge-low">' + T.notApplicableLabel + '</span></div><div class="sm muted">' + esc(c.notApplicable) + '</div></div>';
@@ -3501,17 +3513,17 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       const cliCheatsheet = [
         "# UNIX CLI (grep / jq / Select-String friendly)",
         "node infra-lens/bin/infra-lens.mjs findings --spec infra-spec.json --sev critical",
-        "node infra-lens/bin/infra-lens.mjs capacity --spec infra-spec.json --maxInstances 2 --apiPool 5",
-        "node infra-lens/bin/infra-lens.mjs cost --spec infra-spec.json --scenario " + (state.cost.scenario || "<scenario>"),
-        "node infra-lens/bin/infra-lens.mjs internals --spec infra-spec.json --env " + (sampleDrill ? sampleDrill.env : ENV_KEYS[0]) + " --node " + (sampleDrill ? sampleDrill.nodeId : "api"),
-        "node infra-lens/bin/infra-lens.mjs flow --spec infra-spec.json --flow " + (flowStepKeys[0] || "web"),
-        "node infra-lens/bin/infra-lens.mjs diff --spec infra-spec.json --from " + ENV_KEYS[0] + " --to " + ENV_KEYS[ENV_KEYS.length - 1],
+        CM.tiers.length ? "node infra-lens/bin/infra-lens.mjs capacity --spec infra-spec.json --maxInstances 2 --apiPool 5" : null,
+        SPEC.costModel ? "node infra-lens/bin/infra-lens.mjs cost --spec infra-spec.json --scenario " + (state.cost.scenario || "<scenario>") : null,
+        sampleDrill ? "node infra-lens/bin/infra-lens.mjs internals --spec infra-spec.json --env " + sampleDrill.env + " --node " + sampleDrill.nodeId : null,
+        flowStepKeys.length ? "node infra-lens/bin/infra-lens.mjs flow --spec infra-spec.json --flow " + flowStepKeys[0] : null,
+        envCount > 1 ? "node infra-lens/bin/infra-lens.mjs diff --spec infra-spec.json --from " + ENV_KEYS[0] + " --to " + ENV_KEYS[ENV_KEYS.length - 1] : null,
         (viewKeys.length >= 2
           ? "node infra-lens/bin/infra-lens.mjs diff --spec infra-spec.json --fromView " + viewKeys[0] + " --toView " + viewKeys[1]
           : null),
-        "node infra-lens/bin/infra-lens.mjs blast-radius --spec infra-spec.json --env " + ENV_KEYS[0] + " --node " + (SPEC.environments[ENV_KEYS[0]]?.nodes?.[0]?.id || "api"),
-        "node infra-lens/bin/infra-lens.mjs layout --spec infra-spec.json --out infra-spec.json",
-        "node infra-lens/bin/infra-lens.mjs export-mermaid --spec infra-spec.json --env " + ENV_KEYS[0],
+        envCount ? "node infra-lens/bin/infra-lens.mjs blast-radius --spec infra-spec.json --env " + ENV_KEYS[0] + " --node " + (SPEC.environments?.[ENV_KEYS[0]]?.nodes?.[0]?.id || "api") : null,
+        envCount ? "node infra-lens/bin/infra-lens.mjs layout --spec infra-spec.json --out infra-spec.json" : null,
+        envCount ? "node infra-lens/bin/infra-lens.mjs export-mermaid --spec infra-spec.json --env " + ENV_KEYS[0] : null,
         "node infra-lens/bin/infra-lens.mjs scan . --save && node infra-lens/bin/infra-lens.mjs changes",
         "node infra-lens/bin/infra-lens.mjs tickets --spec infra-spec.json --format jira-csv --out tickets.csv",
         "",
@@ -3701,7 +3713,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
             state.buildOptions = {};
             state.env = val;
             state.activeViewId = null;
-            const envNodes = SPEC.environments[val]?.nodes || [];
+            const envNodes = SPEC.environments?.[val]?.nodes || [];
             if (state.blastMode && state.blastNodeId && envNodes.some((n) => n.id === state.blastNodeId)) {
               state.selectedNode = state.blastNodeId;
             } else {
@@ -3716,10 +3728,10 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
           } else if (act === "drill-crumb") {
             const kind = el.dataset.kind;
             const vId = el.dataset.view;
-            if (kind === "environment" && SPEC.environments[vId]) {
+            if (kind === "environment" && SPEC.environments?.[vId]) {
               state.env = vId;
               state.activeViewId = null;
-              state.selectedNode = SPEC.environments[vId]?.nodes?.[0]?.id || null;
+              state.selectedNode = SPEC.environments?.[vId]?.nodes?.[0]?.id || null;
               state.zoom = 1;
               render();
             } else if (SPEC.views && SPEC.views[vId]) {
@@ -3776,8 +3788,8 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
                 const s0 = wt.steps[0];
                 if (s0.isChildView && SPEC.views && SPEC.views[s0.viewId]) {
                   state.activeViewId = s0.viewId;
-                  if (s0.parentEnv && SPEC.environments[s0.parentEnv]) state.env = s0.parentEnv;
-                } else if (SPEC.environments[s0.viewId]) {
+                  if (s0.parentEnv && SPEC.environments?.[s0.parentEnv]) state.env = s0.parentEnv;
+                } else if (SPEC.environments?.[s0.viewId]) {
                   state.env = s0.viewId;
                   state.activeViewId = null;
                 }
@@ -3906,7 +3918,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
           reader.onload = () => {
             try {
               const parsed = JSON.parse(String(reader.result || "{}"));
-              if (!parsed.environments || !parsed.project) throw new Error("Missing project or environments");
+              if (!parsed.project || (!parsed.environments && !parsed.reviewScope)) throw new Error("Missing project, topology or review scope");
               reloadSpec(parsed);
               showToast((LOCALE === "es" ? "Spec cargado: " : "Loaded spec: ") + parsed.project.name);
             } catch (err) {
@@ -4005,10 +4017,10 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         state.searchQuery = "";
         state.checklistState = loadChecklistState();
         const p = SPEC.activeAssessment.profiles[0];
-        if (id !== "all" && p.environment && SPEC.environments[p.environment]) {
+        if (id !== "all" && p.environment && SPEC.environments?.[p.environment]) {
           state.env = p.environment;
           state.activeViewId = null;
-          state.selectedNode = SPEC.environments[state.env].nodes?.[0]?.id || null;
+          state.selectedNode = SPEC.environments?.[state.env].nodes?.[0]?.id || null;
         }
         render();
       });

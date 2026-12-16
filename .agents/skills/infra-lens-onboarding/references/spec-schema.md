@@ -1,13 +1,25 @@
-# Canonical `infra-spec.json` Schema Contract (v2.2)
+# Canonical `infra-spec.json` Schema Contract (v2.3)
 
-Every project audited with `infra-lens` is represented by a single portable JSON file (`infra-spec.json`). The offline visual Studio, Markdown exporter, UNIX CLI, local MCP server, and `mcpfs` resource catalog all execute the exact same pure core (`src/core.mjs`) over this contract. `v2.2` is 100% backwards-compatible with `v2.0` and `v2.1` (`views`, `childViewId`, `external`, and `flowSteps` are all optional, and authors may omit node `x/y/w/h` and edge `pts/lx/ly` during authoring and materialize clean coordinates with `infra-lens layout`).
+Every project audited with `infra-lens` is represented by a single portable JSON file (`infra-spec.json`). The offline visual Studio, Markdown exporter, UNIX CLI, local MCP server, and `mcpfs` resource catalog all execute the exact same pure core (`src/core.mjs`) over this contract. Older 2.x reports can still be read. The full example below lists available sections. Only include the ones in scope.
+
+## Focused reviews
+
+Use `reviewScope.role` to state the intended use. In `reviewScope.sections`, the keys are `topology`, `findings`, `capacityModel`, `costModel`, `scaling`, `multicloud`, `iamAndNetwork`, `compliance` and `selfHosted`. Use one of these states per section.
+
+- `{"status":"assessed","evidence":"Job contract §4"}` requires the section data and a reference. An assessed `findings: []` records an actual review with no findings.
+- `{"status":"inapplicable","reason":"The host owns deployment"}` explains an exclusion.
+- `{"status":"unknown","reason":"No operator input yet"}` records a gap. Missing sections default to unknown.
+
+Omit results for exclusions and gaps. An authored review may omit environments and their defaults if topology is explicitly excluded or unknown. Raw scans retain `detected`, coverage and provenance. Existing self-hosting and compliance exclusions can use their legacy `notApplicable` reason. Set `reviewScope.compareProviders: true` when a comparison is required. It needs at least two distinct provider IDs.
+
+See the [library review](../../../../infra-lens/examples/library-review.json), [batch review](../../../../infra-lens/examples/batch-review.json) and [validation examples](../../../../docs/assessment-evidence.md). The latter cover `costModel.estimates`, `agreement`, `serviceObjective` and `measuredAvailability`. `project.costSummary` is historical narrative only.
 
 ## Top-Level Structure
 
 ```json
 {
-  "schemaVersion": "2.2.0",
-  "specVersion": "2.2",
+  "schemaVersion": "2.3.0",
+  "specVersion": "2.3",
   "locale": "en",
   "project": {
     "id": "kebab-case-id",
@@ -135,8 +147,8 @@ Defines ordered step-by-step interactive flow playback across both L2 environmen
 
 ### `scaling`
 - `statelessMatrix[]`: `{ component, classification, statefulness: "stateless"|"nearly-stateless"|"stateful", stateHeld, horizontalReady, blocker }`.
-- `stages[]`: Progressive stages (`E0`..`E3`) `{ stage, name?, target, changes }`.
-- `capacityTests[]`: `{ id, name, tool?, goal?, target?, threshold? }`.
+- `stages[]`: Relevant steps `{ stage, name?, target, changes }`.
+- `capacityTests[]`: `{ id, name, tool?, goal, threshold }`.
 
 ### `multicloud`
 - `scaleToZeroVerdict`: `{ headline, canScaleToZero[], cannotScaleToZero[], tip }`.

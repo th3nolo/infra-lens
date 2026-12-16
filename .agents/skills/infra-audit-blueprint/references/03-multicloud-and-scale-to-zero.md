@@ -21,7 +21,7 @@ Always include a concrete `tip` on the billing-mode crossover (e.g., when to fli
 
 ## 2. Multi-Cloud Matrix (`multicloud.providers[]`)
 
-Compare **4 realistic deployment targets** using consistent criteria so leadership can evaluate portability, lock-in, and operational cost for the team's actual headcount:
+Document the selected deployment target. When a comparison is requested, set `reviewScope.compareProviders` and compare distinct options using the same workload, time period and operational constraints. The following targets are examples.
 
 | Provider ID | Scope | Key Services to Map |
 | --- | --- | --- |

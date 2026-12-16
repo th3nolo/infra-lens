@@ -2,6 +2,17 @@
 
 An adoption review answers a question about a specific use. Keep the source scan intact and add the operator's requirements with a [deployment plan](production-assessments.md). A section can be left open when the evidence is missing.
 
+## Scope and omissions
+
+A [library](../infra-lens/examples/library-review.json) has no deployment of its own. Its interface review found zero issues. A [scheduled worker](../infra-lens/examples/batch-review.json) has a single approved host and a restore objective. Its code review is pending. Both pass strict validation. Studio and Markdown display the reasons for missing sections and distinguish the two findings outcomes.
+
+```sh
+node .agents/skills/infra-lens-onboarding/scripts/validate-spec.mjs infra-lens/examples/library-review.json --strict
+node .agents/skills/infra-lens-onboarding/scripts/validate-spec.mjs infra-lens/examples/batch-review.json --strict
+```
+
+Use the [section contract](../.agents/skills/infra-lens-onboarding/references/spec-schema.md#focused-reviews) for partial reviews. An explicit comparison requires distinct options. Structural validation checks required fields, identifiers and references. Independent source verification is a separate step.
+
 ## Prices and availability
 
 `cost` and `export-md` accept the same scenario, tier and cost inputs. Studio applies an edit to the selected preset, marks the estimate as adjusted and starts from the original values on reset or a preset change. **Export estimate JSON** saves the effective inputs and breakdown. **Export spec** preserves the underlying model. The old `project.costSummary` is narrative context only.

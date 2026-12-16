@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { renderStudioHtml } from "../src/ui-template.mjs";
@@ -128,4 +128,33 @@ test("formula controls and reset use the same preset defaults as the CLI", brows
     return [...values, headline()];
   });
   assert.deepEqual(labels, [{ jobs: 6 }, {}, { scenario: "batch" }].map(p => costHeadline(estimateCost(spec, p))));
+});
+
+test("focused reviews explain omissions across all six tabs without inventing a runtime", browser, t => {
+  for (const name of ["library", "batch"]) {
+    const spec = JSON.parse(readFileSync(new URL("../examples/" + name + "-review.json", import.meta.url), "utf8"));
+    const tabs = studio(t, spec, (one, downloads) => {
+      const result = {};
+      for (const tab of ["topology", "capacity", "multicloud", "iam", "compliance", "markdown"]) {
+        one('[data-tab="' + tab + '"]').click();
+        result[tab] = one("#app").textContent;
+      }
+      one('[data-action="download-md"]').click();
+      result.download = downloads["text/markdown"];
+      return result;
+    });
+    assert.equal(tabs.download, exportMarkdown(spec, { fullFindings: true }));
+    assert.ok(tabs.topology.includes(spec.reviewScope.sections.topology.reason));
+    assert.match(tabs.capacity, /Cost estimate · Not assessed/);
+    assert.match(tabs.compliance, /Compliance · Not assessed/);
+    assert.doesNotMatch(Object.values(tabs).join(" "), /undefined|\[object Object\]|Standard Tier|Zonal SLA|USD 0|--env /);
+    if (name === "library") {
+      assert.match(tabs.iam, /No findings in the reviewed scope/);
+      assert.match(tabs.multicloud, /Hosting options · Not assessed/);
+    } else {
+      assert.match(tabs.iam, /The code review is pending/);
+      assert.match(tabs.multicloud, /Internal platform/);
+      assert.match(tabs.capacity, /Restore one partition/);
+    }
+  }
 });

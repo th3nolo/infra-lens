@@ -1,0 +1,31 @@
+{
+  "schemaVersion": "2.3.0",
+  "specVersion": "2.3",
+  "project": {
+    "id": "codec-review",
+    "name": "Codec library",
+    "kind": "library"
+  },
+  "reviewScope": {
+    "role": "library",
+    "sections": {
+      "topology": {
+        "status": "inapplicable",
+        "reason": "The consuming application owns the runtime."
+      },
+      "findings": {
+        "status": "assessed",
+        "evidence": "Example review of the public codec interface in src/codec.ts."
+      },
+      "scaling": {
+        "status": "inapplicable",
+        "reason": "The library has no independent workers."
+      },
+      "costModel": {
+        "status": "unknown",
+        "reason": "The consuming application's workload has not been supplied."
+      }
+    }
+  },
+  "findings": []
+}
