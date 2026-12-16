@@ -149,6 +149,8 @@ node infra-lens/bin/infra-lens.mjs findings --spec assessed.json --profile publi
 node infra-lens/bin/infra-lens.mjs build-ui --spec assessed.json --out assessed.html
 ```
 
+To replay the [eight-project regression suite](scripts/oss-regression/README.md) from a source checkout, run `pnpm run test:oss`. It fetches pinned Git objects and checks scans, source evidence and deployment decisions. Subsequent runs can use `pnpm run test:oss:offline`.
+
 ### Query, simulate, and export
 
 Set `INFRA_LENS_SPEC` once (or pass `--spec <path>`) to keep pipelines short:
@@ -348,6 +350,7 @@ Two reusable skills ship under [`.agents/skills/`](.agents/skills) for Antigravi
 │   └── workflows/                     # CI and GitHub Pages workflows
 ├── assets/                            # Logo and Studio screenshots
 ├── docs/mcp-scope.md                  # MCP scope decision record
+├── scripts/oss-regression/            # Pinned open-source projects and expected decisions
 ├── scripts/verify-coverage.mjs        # Scan coverage verification script
 └── infra-lens/
     ├── bin/infra-lens.mjs             # CLI and stdio MCP entrypoint

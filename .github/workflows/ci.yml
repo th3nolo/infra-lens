@@ -10,6 +10,21 @@ permissions:
   contents: read
 
 jobs:
+  oss-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Fetch and verify pinned Git trees for eight open-source projects
+        run: node scripts/oss-regression/fetch.mjs
+      - name: Check scans, evidence and deployment decisions offline
+        run: node --test scripts/oss-regression/regression.mjs
+
   verify:
     runs-on: ubuntu-latest
     steps:
