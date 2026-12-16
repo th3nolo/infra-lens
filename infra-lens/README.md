@@ -38,7 +38,13 @@ node bin/infra-lens.mjs export-md --spec specs/my-project.json --out dist/my-pro
 
 Names such as `target`, `build` and `vendor` can also identify source directories. When the scan root has a Git index, the scanner uses `git ls-files` to distinguish tracked inputs from generated output. A build file can also identify a specific native input. Without an index, the scanner looks for literal references, local build files and nested Kbuild or Kconfig trees. It skips common CMake and Cargo output trees. This fallback is a heuristic. Check the skip reasons when scanning a source archive.
 
-`project.languageStats` counts product sources by language. The stack shows languages with at least 1% of those files. Tooling, documentation, tests and CI metadata stay out of those counts. Helper packages in `util/` and `utils/` at project roots remain in `project.repos` with `tooling: true`. Their dependencies cannot establish a production service or queue. Explicit workspace membership and native build references can identify product inputs in those directories. A root manifest can classify the repository. A nested manifest must cover at least 10% of the product sources. Smaller packages can still appear in the diagram. If there is no qualifying signal or leading language, the kind is `unknown`.
+`project.languageStatsAll` counts every analyzed source by language. Its total excludes build files, manifests and configuration files without a source extension. Compare it to the source paths in `project.coverage.analyzed`.
+
+`project.languageStats` supplies the stack. A language appears in the stack when it accounts for at least 1% of that set. `project.languageStatsScope` usually reads `product`. When a repository has no product sources, top-level scripts can supply the stack if the repository has a root manifest or the scripts are its only sources. The scope then reads `scripts`. Tests and tooling cannot establish a service or a configured control.
+
+Helper packages in `util/` and `utils/` at project roots remain in `project.repos` with `tooling: true`. Their dependencies cannot establish a production service or queue. Explicit workspace membership and native build references can identify product inputs in those directories. A root manifest can classify the repository. A nested manifest must cover at least 10% of the product sources. Smaller packages can still appear in the diagram. If there is no qualifying signal or leading language, the kind is `unknown`.
+
+The `os-kernel` kind requires a root Makefile with numeric `VERSION`, `PATCHLEVEL` and `SUBLEVEL` plus a root Kbuild or Kconfig, or sources in all three directories `arch/`, `kernel/` and `include/linux/`. A Kconfig subtree can remain `unknown` on its own. The kernel kind skips service rules. The CLI and MCP scanner also accept an explicit kind override.
 
 For native builds, each source directory is a module. A build-only directory needs a declaration or reference. Edges record the rule, target and physical `file:line`. An `assignment` edge preserves the name of an object or source list. A `component` edge links an object group such as `disk-y` to its members. References to `disk.o` carry the group's declaration lines in `definitions`. A loop means the reference stays inside a module. Check `evidence.unresolvedBuildReferences` for literal targets the scanner could not link. It does not evaluate conditions, expand arbitrary variables or execute recipes. Native call findings are local review prompts. The scanner cannot prove reachability, allocation safety or buffer sizes across functions.
 
@@ -48,7 +54,18 @@ Studio opens a directory overview when a scanned native graph exceeds 16 nodes, 
 
 `evidence.files` lists the paths behind deployment, infrastructure, datastore, server and CI signals. Service internals require a server signal in source code and show only detected source groups. A directory name suggests a role and cannot establish a runtime call sequence. Missing capacity and cost models return `NOT_ASSESSED` for scans. The example spec still provides explicit models.
 
-Run `node scripts/verify-coverage.mjs` from the repository root to check the native fixture and the 600-source, 61-YAML fixture. Run `node --test infra-lens/test/scan-coverage.test.mjs` for parser, graph, validation and export regressions.
+`evidence.controls` distinguishes configured uses of observability, key management and rate limiting from declarations and missing evidence. A recognized call or resource records its file, line, column and a short matching expression. `Detected` means the scanner found configuration in source. It cannot verify live operation. `Declared only` indicates an import, dependency or local declaration. `Not detected` can also mean the scanner missed an unfamiliar API. Review citations before sharing a report.
+
+Native review prompts exclude preprocessor directives, bare prototypes and header declarations outside a body. Their current severity stays at `medium`. The report shows the actual distribution across severities.
+
+### Reading a large report
+
+- Studio embeds the complete spec in a single offline HTML file. Above 1 MiB of compact JSON it uses gzip and the browser's built-in `DecompressionStream`. For older browsers, generate a plain file with `build-ui --no-compress`. The CLI warns above 10 MiB of uncompressed JSON.
+- Findings and checklist items have separate pages of 200 rows. Jira, Linear and Markdown ticket exports include every match for the active search, severity and repository, across all pages.
+- Above 200 findings, `export-md` and the report preview group findings by severity, category and rule or title. They show up to 100 groups with three sample locations each. Use `export-md --full-findings` for every row. Studio's full Markdown downloads and the JSON spec preserve the complete findings list.
+- The module summary shows up to 20 entries. Open the directory view or inspect `project.repos` for the full inventory.
+
+Run `node scripts/verify-coverage.mjs` from the repository root to check the native fixture and the 600-source, 61-YAML fixture. Run `node --test infra-lens/test/scan-coverage.test.mjs` for parser, graph, validation and export regressions. Run `node --test infra-lens/test/scan-profile.test.mjs` for source accounting and controls. For the large offline report tests, set `CHROME_BIN` to a dedicated test Chromium executable and run `node --test infra-lens/test/studio-scale.test.mjs`. Without that setting the browser test is skipped.
 
 ## UNIX CLI Queries (Grep / jq / Select-String Ready)
 
