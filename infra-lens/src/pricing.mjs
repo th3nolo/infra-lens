@@ -246,6 +246,10 @@ export function pricingErrors(spec, estimate) {
   }
   const m = spec.costModel;
   if (!m) return errors;
+  if (m.linkInstanceCounts != null && (typeof m.linkInstanceCounts !== "boolean" || m.linkInstanceCounts &&
+      (!cm || (cm.kind && cm.kind !== "connection-pool") || m.mode === "formula" || m.lineItems?.length))) {
+    errors.push("linkInstanceCounts requires managed prices and a connection-pool capacity model.");
+  }
   const ids = new Set();
   const dims = new Set();
   for (const d of m.dimensions || []) {

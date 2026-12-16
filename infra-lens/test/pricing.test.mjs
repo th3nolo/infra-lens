@@ -106,3 +106,11 @@ test("cost filters skip unknown terms, preserve component scope and flag contrad
   assert.equal(estimateCost(spec, { scenario: "growth" }).slaTier, "none");
   strict(t, spec, /contradictory SLA/);
 });
+
+test("shared instance controls require a fixed connection pool and managed billing", () => {
+  const spec = example();
+  spec.capacityModel.kind = "serverless-concurrency";
+  assert.match(pricingErrors(spec, estimateCost).join(), /linkInstanceCounts/);
+  delete spec.costModel.linkInstanceCounts;
+  assert.deepEqual(pricingErrors(spec, estimateCost), []);
+});

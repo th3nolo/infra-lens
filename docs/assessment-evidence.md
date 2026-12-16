@@ -22,6 +22,8 @@ node infra-lens/bin/infra-lens.mjs cost --spec infra-lens/examples/acme-saas.jso
 node infra-lens/bin/infra-lens.mjs export-md --spec infra-lens/examples/acme-saas.json --scenario pilot --api-instances 3
 ```
 
+Set `costModel.linkInstanceCounts` to `true` when fixed API and worker counts drive both the connection-pool model and managed billing. In Studio the two panels then share counts on first load, edits, preset changes and reset. Leave it off for a variable fleet where a peak limit and a billed quantity can differ.
+
 The pilot estimate changes from USD 231 to USD 269 per month when adding the third USD 38 instance. Rates are in USD. Each line rounds to the nearest whole dollar, with half dollars rounded up. The managed API rate rounds per instance before multiplication. Formula terms subtract free units before multiplying by quantity and rate. List workload and rate assumptions in `costModel.assumptions`. Specify zero for a known free component. A missing active rate leaves `totalMonthlyUsd` and `unitCostUsd` null with an `INCOMPLETE` result. The known subtotal excludes unpriced lines. A missing model yields `NOT_ASSESSED`.
 
 For a checked amount or range, add entries like this to `costModel.estimates`. Each entry covers the original named scenario. Use either `total` or both inclusive endpoints.

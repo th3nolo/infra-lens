@@ -97,7 +97,7 @@ Replaces legacy `pgSimulatorDefaults` (legacy specs remain 100% supported via au
 ```
 
 ### Option B: Managed Compute + Datastore + Queue Mode (Containers / PaaS + Managed DB)
-All rates and component labels live in `costModel` (zero hardcoded provider names in engine):
+The managed model reads component labels and rates from `costModel`. Set `linkInstanceCounts: true` only when API and worker counts are shared by the connection-pool model and fixed monthly billing. A deployment that bills for different quantities can leave this unset.
 - Rates: `activeBillingThresholdHours` (`0` disables active-hour billing toggle), `apiIdleMonthlyUsd`, `apiActiveSlopeUsd`, `apiInstanceBillingMonthlyUsd`, `apiDoubleCpuMultiplier`, `workerHalfCpuMonthlyUsd`, `workerOneCpuMonthlyUsd`, `storageGbRateUsd`, `storageHaGbRateUsd`, `backupGbRateUsd`, `queueMonthlyUsd`, `queueHaMonthlyUsd`, `edgeMonthlyUsd`, `wafMonthlyUsd`, `frontendCdnMonthlyUsd`, `frontendContainerMonthlyUsd`, `securityMonthlyUsd`, `obsBaseMonthlyUsd`, `obsPerUnitMonthlyUsd`, `stagingZeroMonthlyUsd`, `stagingEnvMonthlyUsd`.
 - `labels`: `dbName`, `apiName`, `workerName`, `queueBaseName`, `queueHaName`, `queueBaseOption`, `queueHaOption`, `edgeName`, `wafLabel`, `frontendCdnLabel`, `frontendCdnName`, `frontendContainerName`, `obsLabel`, `obsName`, `securityName`, `stagingLabel`, `stagingOffOption`, `unitMetricLabel`.
 - `scenarios[]`: `{ id, label, tone? ("critical"), tier, apiInstances, apiCpu, workerInstances, workerVcpu, activeHours, storageGb, unitCount, queueMode, stagingMode, cdnFrontend, wafEnabled, observabilityEnabled }`.

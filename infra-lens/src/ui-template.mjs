@@ -952,8 +952,9 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       buildOptions: _initBlastNodeId ? { focus: _initBlastNodeId } : {},
       checklistState: loadChecklistState(),
       cap: { ...(CM.current || {}), tier: CM.current?.tier || CM.tiers[0]?.id },
-      cost: initCostState(),
+      cost: {},
     };
+    applyCostScenario();
 
     function reloadSpec(nextSpec) {
       if (nextSpec.assessmentPlan) validatePlan(nextSpec, nextSpec.assessmentPlan);
@@ -987,14 +988,29 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       state.buildOptions = {};
       state.checklistState = loadChecklistState();
       state.cap = { ...(CM.current || {}), tier: CM.current?.tier || CM.tiers[0]?.id };
-      state.cost = initCostState();
+      applyCostScenario();
       document.documentElement.lang = LOCALE;
       render();
     }
 
-    function initCostState(scenario) {
+    function linkedCounts() {
+      return COST_M.linkInstanceCounts === true && !IS_FORMULA_COST && CM.kind === "connection-pool";
+    }
+
+    function applyCostScenario(scenario) {
       const res = estimateCost(SPEC, { scenario });
-      return { ...res.inputs, scenario: res.scenario, tier: res.tier };
+      state.cost = { ...res.inputs, scenario: res.scenario, tier: res.tier };
+      if (res.tier) state.cap.tier = res.tier;
+      if (linkedCounts()) {
+        state.cap.maxInstances = state.cost.apiInstances;
+        state.cap.workerInstances = state.cost.workerInstances;
+      }
+      const preset = COST_M.scenarios?.find(s => s.id === res.scenario);
+      if (preset && !IS_FORMULA_COST) {
+        for (const [from, to] of [["api", "apiPool"], ["worker", "workerPool"], ["job", "jobPool"]]) {
+          if (preset[from] !== undefined) state.cap[to] = Number(preset[from]);
+        }
+      }
     }
 
     function esc(s) {
@@ -3022,8 +3038,8 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       let legendHtml = "";
       if (res.kind === "connection-pool" && res.breakdown) {
         const segs = [
-          { lbl: "API ×2", val: res.breakdown.apiRollingConnections || 0, color: "var(--chart-1)" },
-          { lbl: "Worker ×2", val: res.breakdown.workerRollingConnections || 0, color: "var(--chart-3)" },
+          { lbl: "API ×" + res.inputs.rollingMultiplier, val: res.breakdown.apiRollingConnections || 0, color: "var(--chart-1)" },
+          { lbl: "Worker ×" + res.inputs.rollingMultiplier, val: res.breakdown.workerRollingConnections || 0, color: "var(--chart-3)" },
           { lbl: "Job", val: res.breakdown.jobConnections || 0, color: "var(--chart-2)" },
         ].filter((s) => s.val > 0);
         segHtml = segs.map((s) => '<div class="bar-fill" style="width:' + ((s.val / denom) * 100).toFixed(1) + '%;background:' + s.color + ';" title="' + s.lbl + ': ' + s.val + '"></div>').join("");
@@ -3089,7 +3105,8 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
 
       return '<div class="card col">' +
         '<div class="row-between">' +
-          '<div><div class="bold">' + esc(CM.title) + '</div><div class="xs muted">' + (es ? "Modelo · " : "Model · ") + esc(CM.subtitle) + '</div></div>' +
+          '<div><div class="bold">' + esc(CM.title) + '</div><div class="xs muted">' + (es ? "Modelo · " : "Model · ") + esc(CM.subtitle) +
+            (linkedCounts() ? (es ? " · Instancias compartidas con el presupuesto" : " · Instance counts linked to pricing") : "") + '</div></div>' +
           '<div class="row">' +
             '<button class="btn btn-sm" data-action="cap-preset" data-val="current">' + T.capResetCurrent + '</button>' +
             '<button class="btn btn-sm btn-primary" data-action="cap-preset" data-val="recommended">' + T.capApplyRec + '</button>' +
@@ -3102,6 +3119,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     }
 
     function sliderRow(id, label, val, min, max, step, unit) {
+      if (Number.isFinite(val)) max = Math.max(val, max);
       return '<div class="col" style="gap:3px;">' +
         '<div class="row-between xs"><span class="muted">' + esc(label) + '</span><span class="mono bold" data-val-for="' + id + '" data-unit="' + esc(unit || "") + '">' + esc(val) + ' ' + esc(unit || "") + '</span></div>' +
         '<input type="range" id="' + id + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + esc(val) + '" />' +
@@ -3152,8 +3170,8 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         const L = COST_M.labels || {};
         controlsHtml = '<div class="grid-2" style="gap:10px;">' +
           '<div class="col" style="gap:8px;">' +
-            sliderRow("cost-api-inst", (L.apiName || "API") + (es ? " Instancias" : " Instances"), state.cost.apiInstances, 1, 10, 1, "inst") +
-            sliderRow("cost-worker-inst", (L.workerName || "Worker") + (es ? " Instancias" : " Instances"), state.cost.workerInstances, 0, 8, 1, "inst") +
+            sliderRow("cost-api-inst", (L.apiName || "API") + (es ? " Instancias" : " Instances"), state.cost.apiInstances, 1, 12, 1, "inst") +
+            sliderRow("cost-worker-inst", (L.workerName || "Worker") + (es ? " Instancias" : " Instances"), state.cost.workerInstances, 0, 12, 1, "inst") +
             (Number(COST_M.activeBillingThresholdHours ?? COST_M.sseInstanceBillingThresholdHours ?? 0) > 0
               ? sliderRow("cost-hours", es ? "Horas Activas / Streaming" : "Active / Streaming Hours", state.cost.activeHours, 0, 730, 10, "h/mo")
               : '') +
@@ -3883,24 +3901,13 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
             const src = val === "recommended" ? CM.recommended : CM.current;
             state.cap = { ...state.cap, ...src };
             if (src.tier) state.cost.tier = src.tier;
-            render();
-          } else if (act === "cost-scenario") {
-            const sc = (COST_M.scenarios || []).find((s) => s.id === val);
-            state.cost = initCostState(val);
-            if (sc) {
-              if (sc.tier) state.cap.tier = sc.tier;
-              if (!IS_FORMULA_COST) {
-                state.cap.maxInstances = state.cost.apiInstances;
-                state.cap.workerInstances = state.cost.workerInstances;
-                if (sc.api !== undefined) state.cap.apiPool = Number(sc.api);
-                if (sc.worker !== undefined) state.cap.workerPool = Number(sc.worker);
-                if (sc.job !== undefined) state.cap.jobPool = Number(sc.job);
-              }
-              render();
+            if (linkedCounts()) {
+              state.cost.apiInstances = state.cap.maxInstances;
+              state.cost.workerInstances = state.cap.workerInstances;
             }
-          } else if (act === "cost-reset") {
-            state.cost = initCostState(state.cost.scenario);
-            if (state.cost.tier) state.cap.tier = state.cost.tier;
+            render();
+          } else if (act === "cost-scenario" || act === "cost-reset") {
+            applyCostScenario(act === "cost-reset" ? state.cost.scenario : val);
             render();
           } else if (act === "export-cost") {
             downloadFile((SPEC.project?.id || "infra") + "-estimate.json",
@@ -4132,8 +4139,6 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
           updateCapLive();
         });
       };
-      bindCapRange("cap-inst", (v) => { state.cap.maxInstances = v; });
-      bindCapRange("cap-winst", (v) => { state.cap.workerInstances = v; });
       bindCapRange("cap-api", (v) => { state.cap.apiPool = v; });
       bindCapRange("cap-worker", (v) => { state.cap.workerPool = v; });
       bindCapRange("cap-job", (v) => { state.cap.jobPool = v; });
@@ -4158,8 +4163,32 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
           updateCostLive();
         });
       };
-      bindCostRange("cost-api-inst", (v) => { state.cost.apiInstances = v; });
-      bindCostRange("cost-worker-inst", (v) => { state.cost.workerInstances = v; });
+      // A modeled peak and a billed quantity can differ. Link them only for an explicitly shared fleet.
+      function bindCounts(capId, capKey, costId, costKey) {
+        function mirror(id, value) {
+          const slider = document.getElementById(id);
+          if (!slider) return;
+          slider.max = Math.max(Number(slider.max), value);
+          slider.value = value;
+          updateValLabel(id, value);
+        }
+        bindCapRange(capId, v => {
+          state.cap[capKey] = v;
+          if (!linkedCounts()) return;
+          state.cost[costKey] = v;
+          mirror(costId, v);
+          updateCostLive();
+        });
+        bindCostRange(costId, v => {
+          state.cost[costKey] = v;
+          if (!linkedCounts()) return;
+          state.cap[capKey] = v;
+          mirror(capId, v);
+          updateCapLive();
+        });
+      }
+      bindCounts("cap-inst", "maxInstances", "cost-api-inst", "apiInstances");
+      bindCounts("cap-winst", "workerInstances", "cost-worker-inst", "workerInstances");
       bindCostRange("cost-hours", (v) => { state.cost.activeHours = v; });
       bindCostRange("cost-storage", (v) => { state.cost.storageGb = v; });
       bindCostRange("cost-units", (v) => { state.cost.unitCount = v; });

@@ -234,3 +234,38 @@ test("Studio keeps a stale run, an unverified suggestion and a checked playbook 
   assert.equal(files.csv, generateTickets(spec, { format: "linear-csv" }));
   assert.equal(files.md, exportMarkdown(spec, { fullFindings: true }));
 });
+
+test("only a fixed fleet links price and capacity counts on load, edits and reset", browser, t => {
+  for (const linkInstanceCounts of [true, false]) {
+    const spec = example();
+    spec.costModel.linkInstanceCounts = linkInstanceCounts;
+    spec.capacityModel.rollingMultiplier = 3;
+    const seen = studio(t, spec, one => {
+      const rows = [];
+      const capture = () => rows.push([Number(one("#cap-inst").value), Number(one("#cost-api-inst").value),
+        Number(one("#cost-headline").textContent.match(/USD (\d+)/)[1]), one("#cap-result-box").textContent]);
+      const change = (id, n) => {
+        const el = one(id);
+        el.value = n;
+        el.dispatchEvent(new Event("input"));
+      };
+      capture();
+      change("#cap-inst", 3);
+      capture();
+      change("#cost-api-inst", 4);
+      capture();
+      one('[data-action="cost-reset"]').click();
+      capture();
+      one('[data-action="cap-preset"][data-val="recommended"]').click();
+      capture();
+      return rows;
+    });
+    assert.deepEqual(seen.map(row => row.slice(0, 3)), linkInstanceCounts ?
+      [[1, 1, 137], [3, 3, 213], [4, 4, 251], [1, 1, 137], [2, 2, 203]] :
+      [[2, 1, 137], [3, 1, 137], [3, 4, 251], [3, 1, 137], [2, 1, 165]]);
+    for (const [, , , label] of seen) {
+      assert.match(label, /API ×3/);
+      assert.doesNotMatch(label, /will fail/);
+    }
+  }
+});
