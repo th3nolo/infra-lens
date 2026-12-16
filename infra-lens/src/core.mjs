@@ -272,7 +272,7 @@ export function simulateCapacity(spec, params = {}) {
   const activeTier = tier || cm.tiers[0];
   const limit = Number(activeTier.maxCapacity ?? activeTier.maxConnections ?? 100);
   const reserve = Number(cm.adminReserve ?? 0);
-  const effectiveLimit = Math.max(1, limit - reserve);
+  const effectiveLimit = Math.max(0, limit - reserve);
 
   if (cm.kind === "serverless-concurrency") {
     const rps = Number(params.rps ?? defaults.rps ?? 100);
@@ -470,7 +470,7 @@ export function queryScaling(spec, { tier, env, profile } = {}) {
   const { activeAssessment, scaling = {} } = assessmentView(spec, { profile, env });
   const cm = spec.capacityModel || spec.pgSimulatorDefaults;
   const selected = {
-    tier: tier || cm?.current?.tier || cm?.tiers?.[0]?.id || null,
+    tier: tier || (spec.costModel && estimateCost(spec).tier) || cm?.current?.tier || cm?.tiers?.[0]?.id || null,
     environment: env || activeAssessment?.environment ||
       (activeAssessment?.profiles?.length === 1 ? activeAssessment.profiles[0].environment : null),
   };
@@ -1833,7 +1833,7 @@ export function exportMarkdown(spec, { fullFindings = false, profile, env, cost 
     for (const stage of spec.scaling.stages) lines.push("- " + [stage.stage, stage.target, stage.changes].filter(Boolean).map(findingCell).join(" · "));
     lines.push("");
   }
-  const scaling = queryScaling(spec, { tier: tier || cost.tier || (cost.scenario || cost.sla != null ? price.tier : null), env });
+  const scaling = queryScaling(spec, { tier: tier || price.tier || cost.tier, env });
   if (scaling.estimates.length) {
     lines.push("## Assumptions and models", "");
     for (const item of scaling.estimates) lines.push("- " + findingCell(item.id) + " · " + findingCell(item.summary));

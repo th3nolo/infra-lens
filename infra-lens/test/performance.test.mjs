@@ -102,3 +102,21 @@ test("CLI, MCP tool, resource and Markdown use the same selected scope", t => {
   }
   assert.equal(JSON.parse(cli("scale", "--spec", path, "--env", "prod")).capacityTests[0].status, "mismatch");
 });
+
+test("the default priced tier scopes results even when the capacity baseline differs", () => {
+  const spec = performanceExample();
+  spec.costModel.scenarios.shift();
+  const scaling = queryScaling(spec);
+  assert.equal(scaling.selected.tier, "standard");
+  assert.equal(scaling.capacityTests[0].status, "mismatch");
+  assert.match(exportMarkdown(spec), /mismatch.*selected tier standard/);
+  assert.equal(queryScaling(spec, { tier: "small" }).capacityTests[0].status, "pass");
+  delete spec.costModel;
+  assert.equal(queryScaling(spec).selected.tier, "small");
+});
+
+test("fractional CPU ceilings remain fractional after the reserve", () => {
+  const spec = { capacityModel: { kind: "k8s-replicas", adminReserve: 0.25,
+    tiers: [{ id: "small", maxCapacity: 0.75 }], current: { tier: "small" } } };
+  assert.equal(simulateCapacity(spec).effectiveLimit, 0.5);
+});

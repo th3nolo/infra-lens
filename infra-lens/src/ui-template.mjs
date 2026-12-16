@@ -1002,8 +1002,8 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       state.cost = { ...res.inputs, scenario: res.scenario, tier: res.tier };
       if (res.tier) state.cap.tier = res.tier;
       if (linkedCounts()) {
-        state.cap.maxInstances = state.cost.apiInstances;
-        state.cap.workerInstances = state.cost.workerInstances;
+        if (Number.isSafeInteger(state.cost.apiInstances)) state.cap.maxInstances = state.cost.apiInstances;
+        if (Number.isSafeInteger(state.cost.workerInstances)) state.cap.workerInstances = state.cost.workerInstances;
       }
       const preset = COST_M.scenarios?.find(s => s.id === res.scenario);
       if (preset && !IS_FORMULA_COST) {
@@ -3119,9 +3119,12 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     }
 
     function sliderRow(id, label, val, min, max, step, unit) {
-      if (Number.isFinite(val)) max = Math.max(val, max);
+      if (Number.isFinite(val)) {
+        min = Math.min(val, min);
+        max = Math.max(val, max);
+      }
       return '<div class="col" style="gap:3px;">' +
-        '<div class="row-between xs"><span class="muted">' + esc(label) + '</span><span class="mono bold" data-val-for="' + id + '" data-unit="' + esc(unit || "") + '">' + esc(val) + ' ' + esc(unit || "") + '</span></div>' +
+        '<div class="row-between xs"><span class="muted">' + esc(label) + '</span><span class="mono bold" data-val-for="' + id + '" data-unit="' + esc(unit || "") + '">' + esc(val ?? "?") + ' ' + esc(unit || "") + '</span></div>' +
         '<input type="range" id="' + id + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + esc(val) + '" />' +
       '</div>';
     }

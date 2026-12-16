@@ -222,6 +222,7 @@ export const TOOL_DEFINITIONS = [
         workerVcpu: { type: "number", description: "vCPU per worker instance" },
         activeHours: { type: "number", description: "Active hours/month for request vs instance billing (alias: sseHours)" },
         sseHours: { type: "number", description: "Alias for activeHours (long-lived streaming hours/month)" },
+        concurrentStreams: { type: "number", description: "Concurrent streams in this scenario" },
         storageGb: { type: "number", description: "Database storage in GB" },
         unitCount: { type: "number", description: "Business scale units (orgs, tenants, 1M reqs, services)" },
         queueMode: { type: "string", description: "Queue/cache mode (e.g. none, base, pico, ha)" },

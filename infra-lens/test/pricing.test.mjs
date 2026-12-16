@@ -1,4 +1,5 @@
 import test from "node:test";
+import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { classifySlaTier, dispatchTool, estimateCost, exportMarkdown, normalizeCapacityModel, simulateCapacity } from "../src/engine.mjs";
 import { availabilityFor, costHeadline, pricingErrors } from "../src/pricing.mjs";
@@ -113,4 +114,40 @@ test("shared instance controls require a fixed connection pool and managed billi
   assert.match(pricingErrors(spec, estimateCost).join(), /linkInstanceCounts/);
   delete spec.costModel.linkInstanceCounts;
   assert.deepEqual(pricingErrors(spec, estimateCost), []);
+});
+
+test("invalid controls and explicit unknowns cannot revert to the preset price", t => {
+  const spec = example();
+  for (const values of [
+    { apiInstances: null }, { workerInstances: -1 }, { apiInstances: 1.5 }, { unitCount: null },
+    { wafEnabled: "unknown" }, { queueMode: "unrecognized" }, { stagingMode: "sometimes" },
+    { storageGb: null }, { apiInstances: 0, concurrentStreams: 10 },
+  ]) {
+    const result = estimateCost(spec, values);
+    assert.equal(result.status, "INCOMPLETE", JSON.stringify(values));
+    assert.equal(result.totalMonthlyUsd, null);
+    assert.equal(result.unitCostUsd, null);
+    assert.ok(result.missing.length);
+  }
+  const workerOnly = estimateCost(spec, { apiInstances: 0 });
+  assert.equal(workerOnly.totalMonthlyUsd, 99);
+  assert.equal(workerOnly.streamsPerInst, null);
+  assert.equal(workerOnly.recommendedConcurrency, null);
+  spec.costModel.scenarios[0].queueMode = "other";
+  strict(t, spec, /Incomplete estimate for starter/);
+  const invalid = spawnSync(process.execPath, ["infra-lens/bin/infra-lens.mjs", "cost", "--spec", examplePath,
+    "--api-instances", "unpriced"], { encoding: "utf8", windowsHide: true });
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /numeric price input/);
+});
+
+test("aliases override the selected preset and an incomplete agreement stays unknown", () => {
+  const spec = example();
+  const options = { scenario: "growth" };
+  assert.deepEqual(estimateCost(spec, { ...options, inst: 4, staging: false, gcsFrontend: false }),
+    estimateCost(spec, { ...options, apiInstances: 4, stagingMode: "off", cdnFrontend: false }));
+  spec.capacityModel.tiers[1].agreement = { tier: "zonal", component: "DB" };
+  assert.equal(estimateCost(spec, { scenario: "pilot" }).slaTier, "unknown");
+  assert.equal(estimateCost(spec, { scenario: "pilot", sla: true }).tier, "ha");
+  assert.match(pricingErrors(spec, estimateCost).join(), /component and source/);
 });

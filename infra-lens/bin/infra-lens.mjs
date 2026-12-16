@@ -78,11 +78,19 @@ function costOptions(spec, merged) {
   const costParams = {};
   if (merged.scenario) costParams.scenario = merged.scenario;
   if (merged.tier) costParams.tier = merged.tier;
+  const boolean = value => {
+    const parsed = parseBoolFlag(value, undefined);
+    if (parsed === undefined) throw Error("Expected a boolean price input.");
+    return parsed;
+  };
   if (merged["no-sla"]) costParams.sla = false;
-  else if (merged.sla !== undefined) costParams.sla = parseBoolFlag(merged.sla, true);
+  else if (merged.sla !== undefined) costParams.sla = boolean(merged.sla);
   const pickNum = (...vals) => {
     for (const v of vals) {
-      if (v !== undefined && v !== null && v !== "") return parseNumFlag(v);
+      if (v === undefined) continue;
+      const n = parseNumFlag(v);
+      if (typeof v === "boolean" || n === undefined || n < 0) throw Error("Expected a non-negative numeric price input.");
+      return n;
     }
     return undefined;
   };
@@ -96,22 +104,24 @@ function costOptions(spec, merged) {
   if (workerVcpuVal !== undefined) costParams.workerVcpu = workerVcpuVal;
   const activeHoursVal = pickNum(merged.activeHours, merged["active-hours"], merged.sseHours, merged["sse-hours"]);
   if (activeHoursVal !== undefined) costParams.activeHours = activeHoursVal;
+  const streams = pickNum(merged.concurrentStreams, merged["concurrent-streams"], merged.streams);
+  if (streams !== undefined) costParams.concurrentStreams = streams;
   const storageGbVal = pickNum(merged.storageGb, merged["storage-gb"], merged.ssd);
   if (storageGbVal !== undefined) costParams.storageGb = storageGbVal;
   const unitCountVal = pickNum(merged.unitCount, merged["unit-count"], merged.orgs);
   if (unitCountVal !== undefined) costParams.unitCount = unitCountVal;
   if (merged.queueMode ?? merged["queue-mode"] ?? merged.valkey) costParams.queueMode = merged.queueMode ?? merged["queue-mode"] ?? merged.valkey;
   if (merged.stagingMode ?? merged["staging-mode"]) costParams.stagingMode = merged.stagingMode ?? merged["staging-mode"];
-  else if (merged.staging !== undefined) costParams.staging = parseBoolFlag(merged.staging, false);
+  else if (merged.staging !== undefined) costParams.staging = boolean(merged.staging);
   if (merged["no-gcs"] || merged["no-cdn"]) costParams.cdnFrontend = false;
-  else if (merged.cdnFrontend !== undefined) costParams.cdnFrontend = parseBoolFlag(merged.cdnFrontend, true);
-  else if (merged.gcsFrontend !== undefined) costParams.cdnFrontend = parseBoolFlag(merged.gcsFrontend, true);
-  if (merged.wafEnabled !== undefined || merged.waf !== undefined) costParams.wafEnabled = parseBoolFlag(merged.wafEnabled ?? merged.waf, false);
-  if (merged.observabilityEnabled !== undefined || merged.obs !== undefined) costParams.observabilityEnabled = parseBoolFlag(merged.observabilityEnabled ?? merged.obs, true);
+  else if (merged.cdnFrontend !== undefined) costParams.cdnFrontend = boolean(merged.cdnFrontend);
+  else if (merged.gcsFrontend !== undefined) costParams.cdnFrontend = boolean(merged.gcsFrontend);
+  if (merged.wafEnabled !== undefined || merged.waf !== undefined) costParams.wafEnabled = boolean(merged.wafEnabled ?? merged.waf);
+  if (merged.observabilityEnabled !== undefined || merged.obs !== undefined) costParams.observabilityEnabled = boolean(merged.observabilityEnabled ?? merged.obs);
   // Forward arbitrary formula dimensions from JSON or flags
   for (const dim of spec.costModel?.dimensions || []) {
     if (merged[dim.id] !== undefined && costParams[dim.id] === undefined) {
-      costParams[dim.id] = dim.type === "slider" || dim.type === "number" ? parseNumFlag(merged[dim.id]) : dim.type === "toggle" ? parseBoolFlag(merged[dim.id], dim.default) : merged[dim.id];
+      costParams[dim.id] = dim.type === "slider" || dim.type === "number" ? pickNum(merged[dim.id]) : dim.type === "toggle" ? boolean(merged[dim.id]) : merged[dim.id];
     }
   }
   return costParams;

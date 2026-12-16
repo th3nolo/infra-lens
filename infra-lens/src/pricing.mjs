@@ -12,7 +12,8 @@ export function availabilityFor(tier = {}) {
   const conflict = new Set(explicit).size > 1 || (denied &&
     (tier.hasSla === true || explicit.some(v => v === "zonal" || v === "regional")));
   const declared = explicit[0] || (tier.slaTier == null && !agreement && /^(zonal|regional) SLA$/i.exec(legacy)?.[1].toLowerCase());
-  const level = denied ? "none" : !conflict && coverageTiers.includes(declared) ? declared : "unknown";
+  const scoped = !agreement || (priceText(agreement.source) && priceText(agreement.component));
+  const level = denied ? "none" : scoped && !conflict && coverageTiers.includes(declared) ? declared : "unknown";
   return {
     ha: typeof tier.ha === "boolean" ? tier.ha : null,
     provider: { tier: level, component: agreement?.component || tier.label || tier.id || null, source: agreement?.source || null },
@@ -65,7 +66,7 @@ function formulaInputs(m, args) {
 function managedInputs(m, rec, p) {
   const [count, cpu] = String(p.wSel || "").split(":").map(Number);
   const legacyWorker = String(p.wSel || "").includes(":");
-  return {
+  const values = {
     apiInstances: p.apiInstances ?? p.inst ?? p.maxInstances ?? rec.maxInstances ?? 1,
     apiCpu: p.apiCpu ?? 1,
     workerInstances: p.workerInstances ?? (legacyWorker ? count : rec.workerInstances ?? 1),
@@ -80,6 +81,26 @@ function managedInputs(m, rec, p) {
     wafEnabled: p.wafEnabled ?? p.armor ?? false,
     observabilityEnabled: p.observabilityEnabled ?? p.obs ?? true,
   };
+  // A missing optional field can use the model default. An explicit null records an unknown.
+  for (const key of Object.keys(values)) if (p[key] === null) values[key] = null;
+  return values;
+}
+
+function managedGaps(p) {
+  const gaps = [];
+  for (const field of ["apiInstances", "workerInstances", "concurrentStreams"]) {
+    if (!Number.isSafeInteger(p[field]) || p[field] < 0) gaps.push(field);
+  }
+  for (const field of ["storageGb", "unitCount", "activeHours"]) {
+    if (!priceNumber(p[field])) gaps.push(field);
+  }
+  for (const field of ["cdnFrontend", "wafEnabled", "observabilityEnabled"]) {
+    if (typeof p[field] !== "boolean") gaps.push(field);
+  }
+  if (p.apiInstances === 0 && p.concurrentStreams > 0) gaps.push("Streams require an API instance");
+  if (!["none", "base", "pico", "ha"].includes(p.queueMode)) gaps.push("queueMode");
+  if (!["off", "zero", "on"].includes(p.stagingMode)) gaps.push("stagingMode");
+  return gaps;
 }
 
 // Retain unpriced items. A known subtotal is never a complete estimate.
@@ -154,14 +175,16 @@ function managedCost(m, p, tier, t) {
     lines.push(costLine(id, component, terms, detail, "var(--chart-" + (lines.length % 6 + 1) + ")"));
   }
   add("db", L.dbName || t.defaultDbName, db, tier?.label || "Unknown tier");
-  add("api", L.apiName || t.defaultApiName, [term("Instances", p.apiInstances, apiRate)],
+  if (p.apiInstances !== 0) add("api", L.apiName || t.defaultApiName, [term("Instances", p.apiInstances, apiRate)],
     p.apiCpu + " vCPU · " + (fixed ? t.billingInstance : p.activeHours + " active hours / 730 · " + t.billingRequest));
   if (p.workerInstances !== 0) add("worker", L.workerName || t.defaultWorkerName,
     [term("Instances", p.workerInstances, workerRate)], p.workerVcpu + " vCPU");
   if (p.queueMode !== "none") {
     const ha = p.queueMode === "ha";
+    const rate = ha ? m.queueHaMonthlyUsd ?? m.valkeyHaMonthlyUsd :
+      ["base", "pico"].includes(p.queueMode) ? m.queueMonthlyUsd ?? m.valkeyMonthlyUsd : null;
     add("queue", ha ? L.queueHaName || t.defaultQueueHaName : L.queueBaseName || t.defaultQueueBaseName,
-      [term(p.queueMode, 1, ha ? m.queueHaMonthlyUsd ?? m.valkeyHaMonthlyUsd : m.queueMonthlyUsd ?? m.valkeyMonthlyUsd)]);
+      [term(p.queueMode || "Unknown queue", 1, rate)]);
   }
   const edge = [term("Edge", 1, m.edgeMonthlyUsd ?? m.albMonthlyUsd)];
   if (p.wafEnabled) edge.push(term(L.wafLabel || t.defaultWafName, 1, m.wafMonthlyUsd));
@@ -174,13 +197,13 @@ function managedCost(m, p, tier, t) {
   add("security", L.securityName || t.defaultSecurityName, [term("Base", 1, m.securityMonthlyUsd ?? m.kmsSecretsRegistryMonthlyUsd)]);
   if (p.stagingMode !== "off") add("staging", L.stagingLabel || t.defaultStagingName,
     [term(p.stagingMode, 1, p.stagingMode === "on" ? m.stagingEnvMonthlyUsd : p.stagingMode === "zero" ? m.stagingZeroMonthlyUsd : null)]);
-  const streams = Math.ceil(p.concurrentStreams / p.apiInstances);
+  const streams = p.apiInstances > 0 && priceNumber(p.concurrentStreams) ? Math.ceil(p.concurrentStreams / p.apiInstances) : null;
   return {
     ...p, lineItems: lines, billingModeApi: fixed ? "instance-based" : "request-based",
     activeHoursPerMonth: p.activeHours, sseHoursPerMonth: p.activeHours,
     activeBillingThresholdHours: threshold, sseBillingThresholdHours: threshold,
     streamsPerInst: streams,
-    recommendedConcurrency: Math.max(m.concurrencyBase ?? 80, Math.ceil((streams + 40) / 20) * 20),
+    recommendedConcurrency: streams == null ? null : Math.max(m.concurrencyBase ?? 80, Math.ceil((streams + 40) / 20) * 20),
   };
 }
 
@@ -192,6 +215,18 @@ export function priceScenario(spec, params, cm, t) {
   if (params.scenario && !preset) throw Error("Unknown cost scenario " + params.scenario);
   const formula = m.mode === "formula" || Boolean(m.lineItems?.length);
   const args = { ...preset, ...params };
+  if (!formula) {
+    // Apply legacy aliases at the override layer, before falling back to a preset.
+    const aliases = { inst: "apiInstances", maxInstances: "apiInstances", sseHours: "activeHours", sse: "activeHours",
+      streams: "concurrentStreams", ssd: "storageGb", orgs: "unitCount", valkey: "queueMode", stg: "stagingMode",
+      gcsFrontend: "cdnFrontend", gcs: "cdnFrontend", armor: "wafEnabled", obs: "observabilityEnabled" };
+    for (const [alias, key] of Object.entries(aliases)) {
+      if (Object.hasOwn(params, alias) && !Object.hasOwn(params, key)) args[key] = params[alias];
+    }
+    if (params.staging !== undefined && params.stagingMode === undefined) {
+      args.stagingMode = typeof params.staging === "boolean" ? params.staging ? "on" : "off" : null;
+    }
+  }
   const defaultTier = preset?.tier ?? (formula ? cm.current : cm.recommended)?.tier ?? cm.tiers[0]?.id;
   const tier = chooseTier(cm, params.tier || defaultTier, params);
   const inputs = data => formula ? formulaInputs(m, data) : managedInputs(m, cm.recommended, data);
@@ -202,7 +237,9 @@ export function priceScenario(spec, params, cm, t) {
     dimensions: values, billingModeApi: m.billingModeLabel || t.billingMetered, lineItems: formulaLines(m, values, tier),
   } : managedCost(m, values, tier, t);
   const missing = result.lineItems.flatMap(l => l.missing.map(label => l.id + " · " + label));
+  if (!formula) missing.push(...managedGaps(values));
   if (formula && !m.lineItems?.length) missing.push("No line items");
+  if (m.mode != null && !["managed", "formula"].includes(m.mode)) missing.push("Unsupported pricing model");
   if ((m.currency && m.currency !== "USD") || (m.period && m.period !== "month")) missing.push("Unsupported pricing units");
   const subtotal = result.lineItems.reduce((sum, l) => sum + (l.monthlyUsd ?? 0), 0);
   if (!Number.isSafeInteger(subtotal)) missing.push("Total out of range");
@@ -237,7 +274,7 @@ export function pricingErrors(spec, estimate) {
     if (a.conflict) errors.push(label + "has contradictory SLA statements.");
     if ((tier.hasSla != null && typeof tier.hasSla !== "boolean") || (tier.ha != null && typeof tier.ha !== "boolean") ||
         (tier.slaTier != null && !coverageTiers.includes(tier.slaTier))) errors.push(label + "has invalid coverage fields.");
-    if (tier.agreement && (!coverageTiers.includes(tier.agreement.tier) || !priceText(tier.agreement.component) ||
+    if (tier.agreement != null && (!coverageTiers.includes(tier.agreement.tier) || !priceText(tier.agreement.component) ||
         !priceText(tier.agreement.source))) errors.push(label + "agreement requires a tier, component and source.");
     if (a.measured && ![a.measured.value, a.measured.window, a.measured.source].every(priceText)) {
       errors.push(label + "measured availability needs a value, window and source.");
@@ -250,6 +287,12 @@ export function pricingErrors(spec, estimate) {
       (!cm || (cm.kind && cm.kind !== "connection-pool") || m.mode === "formula" || m.lineItems?.length))) {
     errors.push("linkInstanceCounts requires managed prices and a connection-pool capacity model.");
   }
+  if (m.mode === "managed" && m.lineItems?.length) errors.push("Managed prices cannot also declare a formula.");
+  for (const [key, value] of Object.entries(m)) {
+    if ((key.endsWith("Usd") || key === "apiDoubleCpuMultiplier") && value != null && !priceNumber(value)) {
+      errors.push("Invalid price or multiplier " + key);
+    }
+  }
   const ids = new Set();
   const dims = new Set();
   for (const d of m.dimensions || []) {
@@ -258,6 +301,7 @@ export function pricingErrors(spec, estimate) {
     }
     dims.add(d.id);
   }
+  if (m.unitMetric?.dimensionId != null && !dims.has(m.unitMetric.dimensionId)) errors.push("Unknown cost unit dimension");
   for (const item of m.lineItems || []) {
     if (!priceText(item.id) || ids.has(item.id)) errors.push("Invalid or duplicate cost line " + item.id);
     ids.add(item.id);
