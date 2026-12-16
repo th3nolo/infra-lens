@@ -56,7 +56,7 @@ Studio opens a directory overview when a scanned native graph exceeds 16 nodes, 
 
 `evidence.controls` distinguishes configured uses of observability, key management and rate limiting from declarations and missing evidence. A recognized call or resource records its file, line, column and a short matching expression. `Detected` means the scanner found configuration in source. It cannot verify live operation. `Declared only` indicates an import, dependency or local declaration. `Not detected` can also mean the scanner missed an unfamiliar API. Review citations before sharing a report.
 
-Native review prompts skip preprocessor directives and recognizable prototypes, including local declarations with a named return type. Headers and source files below `include/` or `usr/dummy-include/` require a function body. A namespace, linkage block or initializer alone does not qualify. These checks work on local syntax without expanding macros or resolving types. The prompts stay at `medium` and describe places to review. The report shows the recorded severity counts.
+Native review prompts skip preprocessor directives and recognizable prototypes, including local declarations with a named return type. Headers and source files below `include/` or `usr/dummy-include/` require a recognizable body. This includes control-flow blocks in fragments included inside functions. A namespace, linkage block or initializer alone does not qualify. These checks work on local syntax without expanding macros or resolving types. The prompts stay at `medium` and describe places to review. The report shows the recorded severity counts.
 
 ### Reading a large report
 

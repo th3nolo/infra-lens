@@ -57,10 +57,12 @@ function declarationPrefix(prefix) {
 }
 
 // A namespace, linkage block, record or initializer also opens a brace.
-// Recognize function signatures and macro-generated bodies at the boundary.
+// Headers may be statement fragments included inside functions. Recognize
+// both parenthesized headers (including if) and branches without parentheses.
 // Once inside a body, arbitrary nested blocks inherit that context.
 function opensBody(prefix) {
   return /\)(?:\s*(?:const\b|volatile\b|noexcept\b|override\b|final\b|&))*(?:\s*->\s*[\w:*& ]+)?$/.test(prefix)
+    || /^(?:else|do|try)$/.test(prefix)
     || /^[A-Z_][A-Z_0-9]*$/.test(prefix);
 }
 

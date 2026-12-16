@@ -232,3 +232,19 @@ test("block prototypes and inclusion scopes are distinct from calls in bodies", 
     "src/unit.c:4", "src/unit.c:6", "src/unit.c:7", "usr/dummy-include/sub/view.cpp:4",
   ]);
 });
+
+test("an included statement fragment retains both conditional arms and ends at the closing brace", t => {
+  const spec = scan(t, {
+    "include/fragment.h": [
+      "if (condition) {",
+      "  system(◇);",
+      "} else /* included branch */ {",
+      "  system(◇);",
+      "}",
+      "LABEL = system(◇);",
+      "do { system(◇); } while (condition);",
+    ].join("\n"),
+  });
+  const native = spec.findings.filter(f => f.category === "Native code");
+  assert.deepEqual(native.map(f => f.evidence.line), [2, 4, 7]);
+});
