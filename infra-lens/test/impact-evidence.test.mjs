@@ -175,6 +175,23 @@ test("manifest citation points to the dependency, not a comment or description, 
   assert.match(pg.evidence.excerpt, /"pg"/);
 });
 
+test("Nginx evidence keeps unquoted URLs and include globs while ignoring commented directives", t => {
+  const { repo } = fixture(t, {
+    "nginx.conf": [
+      "# proxy_pass http://unused;",
+      "server {",
+      "  include /etc/nginx/conf.d/*.conf;",
+      "  proxy_pass https://backend/v1; # proxy_buffering off;",
+      "}",
+    ].join("\n"),
+  });
+  const spec = scanRepository(repo, "demo", "");
+  const finding = spec.findings.find(f => f.rule.id === "nginx-proxy-buffering");
+  assert.ok(finding);
+  assert.equal(finding.evidence.line, 4);
+  assert.equal(finding.evidence.detail, "proxy_pass https://backend/v1;");
+});
+
 test("CODEOWNERS priority, last match, explicit unassignment and multiple recorded contacts", t => {
   const { repo } = fixture(t, {
     ".github/CODEOWNERS": "* @org/base\n/apps/api/ @org/team @reviewer # last match\n/apps/tool/package.json\n",

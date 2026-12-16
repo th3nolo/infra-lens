@@ -397,9 +397,12 @@ const NODE_DRIVERS = {
 
 // Ignore comments without changing physical line numbers or quoted values.
 // These are configuration signals, not proof of a live connection.
-function configurationText(text) {
-  return text.replace(/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|<!--[\s\S]*?(?:-->|$)|\/\*[\s\S]*?(?:\*\/|$)|(?:#|\/\/)[^\n]*/g,
-    token => /^["']/.test(token) ? token : token.replace(/[^\n]/g, " "));
+function configurationText(text, types) {
+  // Nginx uses # comments. The slashes in a proxy URL or include glob are data.
+  const trivia = types?.has("nginx")
+    ? /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|(?<!\S)#[^\n]*/g
+    : /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|<!--[\s\S]*?(?:-->|$)|\/\*[\s\S]*?(?:\*\/|$)|(?:#|\/\/)[^\n]*/g;
+  return text.replace(trivia, token => /^["']/.test(token) ? token : token.replace(/[^\n]/g, " "));
 }
 
 // JSON.parse already verified this manifest. Only a direct key of its
@@ -543,7 +546,7 @@ function collectEvidence(root, name, revision, includeExcerpts) {
       return;
     }
     if (fragment) return recordBuild(path, text, bytes);
-    const config = types.has("build") || !types.size ? text : configurationText(text);
+    const config = types.has("build") || !types.size ? text : configurationText(text, types);
     let sourceCode;
     const record = (key) => (byType[key] ??= []).push(path);
     const hit = (key, pattern) => {

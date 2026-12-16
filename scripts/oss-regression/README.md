@@ -22,6 +22,8 @@ The baseline column records the scan at [65aa82d](https://github.com/th3nolo/inf
 
 The P0 scanner attributes controls per entry point and recognizes additional build definitions. For example, Awesome Compose has 19 candidate listeners. The 96 observations include 75 outside the selected scopes and six set aside for library users. The remaining 15 plus one operator check for the Geth startup path give 16 actions.
 
+The scanner also reads `.github/CODEOWNERS` in Online Boutique, Awesome Compose and Go Ethereum. That adds one analyzed file per project. The suite checks that 14, 0 and 16 nodes respectively have a matching contact. It also checks the full Nginx proxy URL in Awesome Compose and excludes development-only drivers from the Uptime Kuma and Express graphs.
+
 | Assumptions for the five services | Verify | Harden | Block | Total actions |
 | --- | ---: | ---: | ---: | ---: |
 | Private, planned downtime allowed | 12 | 4 | 0 | 16 |

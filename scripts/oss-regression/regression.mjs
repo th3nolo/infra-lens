@@ -32,7 +32,14 @@ function planFor({ target }, snapshotId) {
   };
 }
 
-function checkEvidence({ id, target }, { evidence, findings, project }) {
+function checkEvidence({ id, target, codeowners }, { evidence, findings, project, environments }) {
+  const nodes = environments.detected.nodes;
+  const ownerFiles = project.coverage.analyzed.filter(path => /(^|\/)CODEOWNERS$/.test(path));
+  assert.deepEqual(ownerFiles, codeowners ? [codeowners.file] : []);
+  if (codeowners) {
+    const matched = nodes.filter(n => n.owner && n.ownerSource?.file === codeowners.file);
+    assert.equal(matched.length, codeowners.matchedNodes);
+  }
   const controls = evidence.controlScopes.find(s => s.subject.entry === target.entry);
   const images = evidence.imageCoverage;
   const image = images.artifacts.find(a => a.file === target.artifact);
@@ -43,6 +50,8 @@ function checkEvidence({ id, target }, { evidence, findings, project }) {
     assert.ok(image.builds.some(b => b.workflow.endsWith("/test-docker-compose.yml") &&
       b.events.includes("pull_request") && b.compose?.service === "backend"));
   } else if (id === "kuma") {
+    assert.ok(nodes.some(n => n.id === "queue-redis"));
+    assert.ok(!nodes.some(n => n.id === "queue-rmq")); // @testcontainers/rabbitmq is dev-only.
     assert.equal(controls.rateLimit.signal.file, "server/rate-limiter.js");
     assert.equal(controls.rateLimit.status, "unknown");
     const job = image.builds.find(b => b.workflow.endsWith("/build-docker-pr-test.yml"));
@@ -55,6 +64,10 @@ function checkEvidence({ id, target }, { evidence, findings, project }) {
   } else if (id === "compose") {
     assert.equal(new Set(evidence.controlScopes.map(s => s.subject.entry)).size, 19);
     assert.equal(controls.subject.component, target.component);
+    const proxy = findings.find(f => rule(f) === "nginx-proxy-buffering");
+    assert.equal(proxy.evidence.detail, "proxy_pass http://loadbalancer;");
+  } else if (id === "express") {
+    assert.ok(!nodes.some(n => n.id === "queue-redis")); // connect-redis is dev-only.
   } else if (id === "geth") {
     assert.ok(images.excluded.some(file => file.includes("libsecp256k1")));
     assert.ok(images.unresolved.some(b => b.workflow === ".gitea/workflows/release.yml" && b.line === 225));
