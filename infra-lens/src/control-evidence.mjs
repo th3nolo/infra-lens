@@ -5,7 +5,7 @@ const CONTROLS = {
   otel: {
     name: "Observability",
     dependency: /^(?:@opentelemetry\/|opentelemetry(?:[-_.\/]|$)|go\.opentelemetry\.io\/otel\b|io\.opentelemetry\.|tracing[_-]opentelemetry\b|@sentry\/|sentry(?:[-_]sdk)?$|dd-trace$|datadog$)/i,
-    use: /\b(?:new\s+(?:NodeSDK|TracerProvider)|Sentry\.init|sentry_sdk\.init|sentry::init|tracer\.(?:startSpan|start_as_current_span)|otel\.(?:Tracer|Meter)|trace\.set_tracer_provider|opentelemetry::global::tracer|ddtrace\.patch_all|tracing_opentelemetry::layer)\s*\(/g,
+    use: /\b(?:new\s+(?:NodeSDK|TracerProvider)|Sentry\.init|sentry_sdk\.init|sentry::init|tracer\.(?:startSpan|start_as_current_span)|otel\.(?:Tracer|Meter|SetTracerProvider)|trace\.set_tracer_provider|opentelemetry::global::tracer|ddtrace\.patch_all|tracing_opentelemetry::layer)\s*\(/g,
   },
   kms: {
     name: "KMS",

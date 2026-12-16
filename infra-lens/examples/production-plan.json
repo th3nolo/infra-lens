@@ -1,0 +1,52 @@
+{
+  "defaultProfile": "internal",
+  "profiles": [
+    {
+      "id": "internal",
+      "role": "service",
+      "environment": "staging",
+      "exposure": "private",
+      "availability": "downtime-accepted",
+      "stage": "planned"
+    },
+    {
+      "id": "public",
+      "role": "service",
+      "environment": "production",
+      "exposure": "public",
+      "availability": "survive-host-loss",
+      "stage": "planned",
+      "servingHosts": 1
+    },
+    {
+      "id": "one-host",
+      "label": "Example design with no fallback",
+      "role": "service",
+      "environment": "production",
+      "exposure": "public",
+      "availability": "survive-host-loss",
+      "stage": "planned",
+      "servingHosts": 1,
+      "fallback": false,
+      "topologyEvidence": {
+        "repo": "operator",
+        "file": "example-design.yaml:1-4"
+      }
+    },
+    {
+      "id": "batch",
+      "role": "batch",
+      "workload": "Nightly import",
+      "recovery": "Resume from a checkpoint within four hours",
+      "retention": "Keep seven days of input for replay"
+    },
+    {
+      "id": "consumer",
+      "role": "library"
+    },
+    {
+      "id": "inventory",
+      "role": "maintainer"
+    }
+  ]
+}

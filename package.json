@@ -28,12 +28,15 @@
   "files": [
     "infra-lens/",
     ".agents/skills/",
+    "docs/production-assessments.md",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
     "help": "node infra-lens/bin/infra-lens.mjs help",
     "tools": "node infra-lens/bin/infra-lens.mjs tools",
+    "test:oss": "node scripts/oss-regression/fetch.mjs && node --test scripts/oss-regression/regression.mjs",
+    "test:oss:offline": "node --test scripts/oss-regression/regression.mjs",
     "example:ui": "node infra-lens/bin/infra-lens.mjs build-ui --spec infra-lens/examples/acme-saas.json --out infra-lens/dist/acme-saas-studio.html",
     "example:md": "node infra-lens/bin/infra-lens.mjs export-md --spec infra-lens/examples/acme-saas.json --out infra-lens/dist/acme-saas-infra.md",
     "example:mermaid": "node infra-lens/bin/infra-lens.mjs export-mermaid --spec infra-lens/examples/acme-saas.json --env recommended --out infra-lens/dist/acme-saas-infra.mmd",

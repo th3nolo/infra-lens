@@ -111,10 +111,12 @@ test("Issue #4: Source-file evidence detects Rust RateLimiter & read budget; eve
   try {
     const spec = scanRepository(dir);
     assert.equal(spec.project.kind, "service");
-    assert.ok(
-      !spec.findings.some((f) => /rate limit/i.test(f.title)),
-      "Must detect RateLimiter in services/src/inbox.rs and emit no rate-limiting finding",
-    );
+    // #47 keeps #4's declaration evidence and checks the serving path independently.
+    assert.equal(spec.evidence.controls.rateLimit.file, "services/src/inbox.rs");
+    assert.equal(spec.evidence.controls.rateLimit.status, "declared");
+    const review = spec.findings.find(f => f.rule.id === "rate-limiting");
+    assert.equal(review.assessment.status, "verify");
+    assert.equal(spec.evidence.controlScopes[0].rateLimit.status, "unknown");
     assert.ok(spec.findings.length > 0, "Expected at least present docker-ci finding and absent IaC/OTel findings");
 
     for (const f of spec.findings) {
