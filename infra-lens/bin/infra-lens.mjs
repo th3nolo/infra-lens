@@ -40,6 +40,8 @@ import { scanRepository, VALID_REPO_KINDS } from "../src/scanner.mjs";
 import { describeCoverage } from "../src/scan-inputs.mjs";
 import { renderStudioHtml } from "../src/ui-template.mjs";
 import { TOOL_VERSION as CLI_VERSION } from "../src/scan-provenance.mjs";
+import { assessmentView, withAssessment } from "../src/assessment.mjs";
+import { validateEvidence } from "../src/evidence-integrity.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -178,6 +180,9 @@ function printHelp() {
     "  layout              [--out <spec.json>] [--env <envKey>] [--view <viewId>] [--force] Deterministic auto-layout & Liang-Barsky orthogonal edge router",
     "  findings            [--sev critical|high|medium|low] [--repo <name>] [--category <kw>] [--node <id>]",
     "  why <findingId>     --spec <spec.json> Explain one recorded finding without opening the repository",
+    "  assess              --spec <snapshot.json> --plan <plan.json> [--out <assessment.json>] Attach profiles and attributed reviews",
+    "  Profile filters     --profile <id|all> [--env <environment>] for findings, why, checklist, search, tickets and export-md",
+    "  Decision filters    findings [--decision <status>] [--priority <level>] [--include-resolved]",
     "  capacity            [--tier <id>] [--maxInstances|--inst N] [--workerInstances N] [--apiPool|--api N] [--workerPool|--worker N] [--jobPool|--job N] [--rps N --avgDurationMs N] [--serviceCount N --replicasPerService N]",
     "  cost                [--scenario <id>] [--tier <id>] [--sla true|false|--no-sla] [--apiInstances N] [--workerVcpu|--worker-vcpu N] [--activeHours|--sseHours|--sse-hours N] [--stagingMode off|zero|on] [--cdnFrontend|--no-gcs] [--wafEnabled]",
     "  scale               Stateless vs stateful matrix, scaling stages, and capacity tests",
@@ -378,17 +383,36 @@ try {
       break;
     }
 
+    case "assess": {
+      const specPath = resolveSpecPath(merged);
+      if (typeof merged.plan !== "string") throw Error("Provide a deployment plan with --plan <path>.");
+      const plan = JSON.parse(readFileSync(resolve(merged.plan), "utf8"));
+      const result = withAssessment(loadSpec(specPath), plan);
+      const verification = validateEvidence(result);
+      if (verification.errors.length) throw Error(verification.errors.join("\n"));
+      const output = JSON.stringify(result, null, 2) + "\n";
+      if (merged.out) {
+        const destination = resolve(merged.out);
+        if ([specPath, merged.plan].some(p => resolve(p) === destination)) throw Error("Write the assessment to a separate file.");
+        mkdirSync(dirname(destination), { recursive: true });
+        writeFileSync(destination, output, "utf8");
+        process.stdout.write("Saved " + plan.profiles.length + " deployment profile(s) to " + destination + "\n");
+      } else process.stdout.write(output);
+      break;
+    }
+
     case "why": {
       const ids = [merged.findingId, merged["finding-id"], ...rest].filter(x => x !== undefined);
       if (ids.length !== 1) throw new Error("Supply exactly one findingId.");
-      emit(whyFinding(loadSpec(resolveSpecPath(merged)), ids[0]), merged);
+      emit(whyFinding(loadSpec(resolveSpecPath(merged)), ids[0], merged), merged);
       break;
     }
 
     case "findings": {
       const specArg = merged.spec || (rest[0] && existsSync(resolve(rest[0])) ? rest[0] : undefined);
       const spec = loadSpec(resolveSpecPath({ ...merged, ...(specArg ? { spec: specArg } : {}) }));
-      const res = queryFindings(spec, { sev: merged.sev, repo: merged.repo, category: merged.category || merged.cat, node: merged.node });
+      const res = queryFindings(spec, { ...merged, category: merged.category || merged.cat,
+        includeResolved: parseBoolFlag(merged["include-resolved"] ?? merged.includeResolved, false) });
       const rows = (res.findings || []).map((f) => {
         const ev = f.evidence;
         const evCol = ev?.kind === "present"
@@ -396,9 +420,9 @@ try {
           : ev?.kind === "absent"
             ? `${f.file || ev.file || "Project scope"} (absent in ${ev.scope?.fileCount ?? 0} files)`
             : f.file;
-        return { ...f, evidence: evCol };
+        return { ...f, evidence: evCol, decision: f.assessment?.status || "unknown", priority: f.assessment?.priority || f.sev, check: f.assessment?.check || f.fix };
       });
-      emit(res, merged, { rows, columns: ["id", "sev", "repo", "category", "title", "evidence", "fix"] });
+      emit(res, merged, { rows, columns: ["id", "sev", "repo", "category", "title", "evidence", "fix", "decision", "priority", "check"] });
       break;
     }
 
@@ -503,7 +527,7 @@ try {
 
     case "checklist": {
       const spec = loadSpec(resolveSpecPath(merged));
-      const res = queryChecklist(spec, { status: merged.status });
+      const res = queryChecklist(spec, merged);
       emit(res, merged, { rows: res.items, columns: ["id", "tag", "done", "label"] });
       break;
     }
@@ -511,7 +535,7 @@ try {
     case "search": {
       const spec = loadSpec(resolveSpecPath(merged));
       const query = rest.join(" ") || merged.query || "";
-      const res = searchSpec(spec, query);
+      const res = searchSpec(assessmentView(spec, merged), query);
       emit(res, merged, { rows: res.hits, columns: ["kind", "scope", "id", "status", "title", "detail"] });
       break;
     }
@@ -557,6 +581,7 @@ try {
       const fmt = merged.format || "json";
       const res = generateTickets(spec, {
         sev: merged.sev,
+        profile: merged.profile, env: merged.env,
         repo: merged.repo,
         fromEnv: merged.from ?? merged.fromEnv,
         toEnv: merged.to ?? merged.toEnv,
@@ -664,6 +689,10 @@ try {
 
     case "build-ui": {
       const spec = loadSpec(resolveSpecPath(merged));
+      if (merged.profile) {
+        assessmentView(spec, { profile: merged.profile });
+        if (spec.assessmentPlan) spec.assessmentPlan.defaultProfile = merged.profile;
+      }
       const html = renderStudioHtml(spec, {
         compress: !parseBoolFlag(merged["no-compress"] ?? merged.noCompress, false),
         onLargeSpec: bytes => process.stderr.write(`infra-lens: large Studio payload (${(bytes / 1048576).toFixed(1)} MiB before compression)\n`),
@@ -677,7 +706,7 @@ try {
 
     case "export-md": {
       const spec = loadSpec(resolveSpecPath(merged));
-      const md = exportMarkdown(spec, { fullFindings: parseBoolFlag(merged["full-findings"] ?? merged.fullFindings, false) });
+      const md = exportMarkdown(spec, { profile: merged.profile, env: merged.env, fullFindings: parseBoolFlag(merged["full-findings"] ?? merged.fullFindings, false) });
       if (merged.out) {
         const outPath = resolve(merged.out);
         mkdirSync(dirname(outPath), { recursive: true });

@@ -12,7 +12,7 @@ const TOOLING_DIRS = new Set([
 ]);
 const UTILITY = /^(?:(?:services|apps|packages|cmd|microservices)\/[^/]+\/)?utils?\//i;
 const CI_META_DIRS = new Set([
-  ".github", ".gitlab", ".circleci", ".buildkite", ".devcontainer", ".vscode", ".husky",
+  ".github", ".gitea", ".gitlab", ".circleci", ".buildkite", ".devcontainer", ".vscode", ".husky",
 ]);
 const NON_PRODUCT_PATH_RE = /(^|\/)(tests?|__tests__|fixtures?|evals?|examples?|benchmarks?|mocks?|stubs?|docs|documentation)(\/|$)|(^|\/)test_[^/]+\.[^/]+$|_test\.[^/]+$|\.(test|spec)\.[^/]+$/i;
 
@@ -40,7 +40,7 @@ const CONFIG_TYPES = {
   manifest: /(^|\/)(package\.json|pyproject\.toml|setup\.py|requirements[^/]*\.txt|Pipfile|go\.mod|pom\.xml|build\.gradle(\.kts)?|Cargo\.toml)$|\.(csproj|fsproj|sln)$/i,
   build: /(^|\/)(Makefile|Kbuild(\.include)?|Kconfig)$/,
   yaml: /\.ya?ml$/i,
-  docker: /(^|\/)Dockerfile(\.[^/]+)?$/i,
+  docker: /(^|\/)(?:Dockerfile(?:\.[^/]+)?|[^/]+\.dockerfile)$/i,
   compose: /(^|\/)(docker-)?compose(\.[^/]+)?\.ya?ml$/i,
   nginx: /(^|\/)[^/]*nginx[^/]*\.(conf|template)$/i,
   traefik: /(^|\/)[^/]*traefik[^/]*\.(ya?ml|toml)$/i,
@@ -53,12 +53,16 @@ const CONFIG_TYPES = {
   helm: /(^|\/)Chart\.ya?ml$/i,
   kustomize: /(^|\/)kustomization\.ya?ml$/i,
   sam: /(^|\/)(template|sam|serverless|cloudformation|[^/]*stack[^/]*)\.(ya?ml|json)$/i,
-  ci: /(^|\/)(\.github\/workflows\/.+\.ya?ml|\.gitlab-ci\.ya?ml|azure-pipelines\.ya?ml|\.circleci\/config\.yml|bitbucket-pipelines\.yml)$/i,
+  ci: /(^|\/)((?:\.github|\.gitea)\/workflows\/.+\.ya?ml|\.gitlab-ci\.ya?ml|azure-pipelines\.ya?ml|\.circleci\/config\.yml|bitbucket-pipelines\.yml)$/i,
   action: /(^|\/)action\.ya?ml$/i,
   hook: /(^|\/)\.pre-commit-hooks\.ya?ml$/i,
   workspace: /(^|\/)pnpm-workspace\.ya?ml$/i,
 };
 const configTypes = Object.entries(CONFIG_TYPES);
+
+export function isWorkflowPath(path) {
+  return CONFIG_TYPES.ci.test(path);
+}
 
 // These names also occur in source trees. Only consult the local index for
 // ambiguous paths, never follow symlinks or run a repository's fsmonitor hook.

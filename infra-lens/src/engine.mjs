@@ -4,7 +4,7 @@ import * as core from "./core.mjs";
 import { autoLayoutSpec, autoLayoutView } from "./layout.mjs";
 import { scanRepository, VALID_REPO_KINDS } from "./scanner.mjs";
 import { whyFinding } from "./why-finding.mjs";
-
+import { assessmentView } from "./assessment.mjs";
 export { whyFinding };
 export { detectGitCommitSha } from "./scan-provenance.mjs";
 
@@ -154,6 +154,11 @@ export const TOOL_DEFINITIONS = [
     inputSchema: {
       type: "object",
       properties: {
+        profile: { type: "string", description: "Deployment profile ID, or all for the deduplicated union" },
+        env: { type: "string", description: "Restrict deployment profiles by environment" },
+        decision: { type: "string", description: "Filter by assessment status" },
+        priority: { type: "string", enum: ["critical", "high", "medium", "low"], description: "Deployment priority, independent of original severity" },
+        includeResolved: { type: "boolean", description: "Include mitigated, superseded and inapplicable decisions" },
         sev: { type: "string", enum: ["critical", "high", "medium", "low"], description: "Severity filter" },
         repo: { type: "string", description: "Repository or service name filter" },
         category: { type: "string", description: "Substring match on finding category" },
@@ -169,6 +174,8 @@ export const TOOL_DEFINITIONS = [
       required: ["findingId"],
       additionalProperties: false,
       properties: {
+        profile: { type: "string", description: "Deployment profile ID, or all for the deduplicated union" },
+        env: { type: "string", description: "Restrict deployment profiles by environment" },
         findingId: { type: "string", minLength: 1, description: "Exact ID returned by infra_findings, e.g. S1" },
       },
     },
@@ -264,6 +271,8 @@ export const TOOL_DEFINITIONS = [
       type: "object",
       required: ["query"],
       properties: {
+        profile: { type: "string", description: "Deployment profile ID, or all for the deduplicated union" },
+        env: { type: "string", description: "Restrict deployment profiles by environment" },
         query: { type: "string", description: "Search keyword or phrase" },
       },
     },
@@ -310,6 +319,8 @@ export const TOOL_DEFINITIONS = [
     inputSchema: {
       type: "object",
       properties: {
+        profile: { type: "string", description: "Deployment profile ID, or all for the deduplicated union" },
+        env: { type: "string", description: "Restrict deployment profiles by environment" },
         sev: { type: "string", enum: ["critical", "high", "medium", "low"] },
         repo: { type: "string", description: "Repository or service name filter" },
         fromEnv: { type: "string", description: "Optional source environment key for diff-scoped tickets" },
@@ -435,10 +446,10 @@ export function dispatchTool(spec, name, args = {}) {
     case "infra_findings":
       return core.queryFindings(spec, args);
     case "infra_why_finding":
-      if (!args || typeof args !== "object" || Object.keys(args).some(key => key !== "findingId")) {
-        throw new Error("infra_why_finding accepts only findingId.");
+      if (!args || typeof args !== "object" || Object.keys(args).some(key => !["findingId", "profile", "env"].includes(key))) {
+        throw new Error("infra_why_finding accepts findingId and optional profile and env filters.");
       }
-      return whyFinding(spec, args.findingId);
+      return whyFinding(spec, args.findingId, args);
     case "infra_capacity":
       return core.simulateCapacity(spec, args);
     case "infra_cost":
@@ -452,7 +463,7 @@ export function dispatchTool(spec, name, args = {}) {
     case "infra_compliance":
       return core.queryCompliance(spec, args);
     case "infra_search":
-      return core.searchSpec(spec, args.query);
+      return core.searchSpec(assessmentView(spec, args), args.query);
     case "infra_diff":
     case "diff_environments": {
       if (args.fromView || args.toView || args.viewDiff) {

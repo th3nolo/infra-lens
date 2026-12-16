@@ -38,7 +38,7 @@ Run the repository scanner against the target repository (or parent workspace fo
 node infra-lens/bin/infra-lens.mjs scan <target-repo-path> --name "<ProjectName>" --org "<OrgName>" --out infra-lens/specs/<project-id>.json
 ```
 
-The scanner inspects up to 8 directory levels across **Node/TS, Python, Go, .NET, Java/Kotlin, Rust**, IaC (**Terraform, AWS CDK, SAM/CloudFormation, Pulumi, Azure Bicep, Kubernetes/Helm/Kustomize**), Docker/Compose, Edge proxies (**Nginx, Traefik, Caddy, Envoy/Istio**), CI/CD (**GitHub Actions, GitLab CI, Azure Pipelines, CircleCI**), datastores (**PostgreSQL, MySQL, SQL Server, DynamoDB, MongoDB**), queues (**Redis/Valkey, SQS, Kafka, Azure Service Bus, RabbitMQ**), and polyglot internal source folders (`src/`, `app/`, `cmd/`, `internal/`, `routes/`, `controllers/`, `middleware/`, `services/`, `workers/`, `db/`, `repositories/`). It emits a valid `schemaVersion: "2.1.0"` starter spec (complete with L3 `views["current-api"]`, `childViewId`, and `flowSteps`) that passes `validate-spec.mjs --strict` immediately.
+Read `project.coverage` for analyzed files and exclusions. The scanner records repository observations, per-entry control evidence, image coverage, stable observation references and build identity. Save the raw input separately. Preserve its findings, rules, coverage and supporting evidence through enrichment.
 
 ### Step 2: Deep-Dive Audit Using `infra-audit-blueprint`
 Do **not** stop at the heuristic auto-scan. Load [`infra-audit-blueprint/SKILL.md`](../infra-audit-blueprint/SKILL.md) and its **6 domain reference guides** (`01` through `06`) to audit the actual codebase and enrich `infra-lens/specs/<project-id>.json` with evidence-backed entries (exact `file:line` citations) across all 6 tabs:
@@ -49,6 +49,8 @@ Do **not** stop at the heuristic auto-scan. Load [`infra-audit-blueprint/SKILL.m
 5. Code-verified Privacy/GDPR/DSAR/Erasure scorecard, Reprocessing vs. Erasure conflicts, Customer Eligibility, and Contractual Protection checklist (or `compliance.notApplicable` for non-PII internal pipelines)
 6. Executive Markdown narrative sections, ADR Diffs (`infra-lens diff`), blast-radius checks (`infra-lens blast-radius`), and component-linked tickets (`infra-lens tickets`)
 
+For a deployment review, use [production assessments](../../../docs/production-assessments.md) and `infra-lens assess --spec raw.json --plan plan.json --out assessed.json`. Keep operator assumptions explicit. Add or revise claims through `reviews` using `origin.ref` and independent citations, including contrary evidence. Leave unsupported checks open. Use `--profile all` to compare shared observations across deployments.
+
 Consult [Spec Schema Reference (v2.2)](./references/spec-schema.md) for the exact JSON shape.
 
 ### Step 3: Validate the Spec Strictly Against Infra Studio Rules
@@ -58,7 +60,7 @@ Run the automated validator with `--strict` to verify schema completeness, refer
 node .agents/skills/infra-lens-onboarding/scripts/validate-spec.mjs infra-lens/specs/<project-id>.json --strict
 ```
 
-Fix every `[ERROR]` and `[WARN]` before proceeding.
+Fix every `[ERROR]` and `[WARN]` before proceeding. A structurally valid report can have unverified source locations. When a trusted source is available, add `--verify-source --source <root>` and the matching `--revision <commit>` for a pinned scan. Use a separate named source for each operations repository.
 
 ### Step 4: Build Offline Visual Studio HTML & Markdown Report
 ```bash

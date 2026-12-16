@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { scanRepository } from "../src/scanner.mjs";
 import { whyFinding } from "../src/why-finding.mjs";
+import { sourceOptions, validateEvidence } from "../src/evidence-integrity.mjs";
 import { dispatchTool } from "../src/engine.mjs";
 import { exportMarkdown, searchSpec, formatScanChangesMarkdown, generateTickets } from "../src/core.mjs";
 
@@ -340,4 +341,84 @@ test("Go build packages and test-prefixed production sources belong to the graph
   assert.equal(s.evidence.go.packageCount,3);
   assert.equal(s.evidence.go.importCount,2);
   check(s);
+});
+
+test("different listeners retain their own line, subject and independent source proof", t => {
+  const listener = (port) => "import express from 'express'\nconst app = express()\napp.listen(" + port + ")\n";
+  const { repo, check } = tree(t, {
+    "package.json": '{"name":"two-entries"}',
+    "src/api.js": listener(8001),
+    "src/admin.js": "// separate listener\n" + listener(8002),
+  });
+  const spec = scanRepository(repo);
+  const scoped = spec.findings.filter(f => f.subject?.entry);
+  const expected = new Map([["src/api.js", 1], ["src/admin.js", 2]]);
+  assert.equal(scoped.length, 4);
+  assert.equal(new Set(scoped.map(f => f.origin.ref)).size, scoped.length);
+  for (const f of scoped) {
+    const path = f.subject.entry, line = expected.get(path);
+    assert.ok(line);
+    assert.equal(f.evidence.scope.entry, path);
+    assert.equal(f.evidence.file, path);
+    assert.deepEqual(f.evidence.trigger, {kind:"service", file:path, line});
+    assert.equal(whyFinding(spec, f.id).location, path + ":" + line);
+  }
+  check(spec);
+  const verified = validateEvidence(spec, sourceOptions(["--source", repo]));
+  assert.deepEqual(verified.errors, []);
+  assert.equal(verified.verified, spec.findings.length);
+  const f = scoped[0];
+  f.file = f.evidence.file + ":3";
+  f.evidence.trigger.line = 3;
+  assert.ok(validateEvidence(spec).errors.some(e => e.includes("observation reference mismatch")));
+});
+
+test("a project search stays unverified without a source citation and rejects an invented location", t => {
+  const { repo } = tree(t, { "package.json": '{"name":"web","dependencies":{"express":"4"}}' });
+  const spec = scanRepository(repo);
+  assert.ok(spec.findings.length);
+  const result = validateEvidence(spec, sourceOptions(["--source", repo]));
+  assert.equal(result.status, "unverified");
+  assert.equal(result.unverified, spec.findings.length);
+  assert.equal(result.verified, 0);
+  assert.deepEqual(result.errors, []);
+  const f = spec.findings[0];
+  f.file = "package.json:1";
+  assert.ok(validateEvidence(spec).errors.some(e => e.includes("project scope")));
+});
+
+test("Go roles and import edges are checked against independent source bytes", t => {
+  const { repo, check } = tree(t, {
+    "go.mod": "module example.org/demo\n",
+    "cmd/app/main.go": 'package main\nimport _ "example.org/demo/lib"\nfunc main(){}\n',
+    "lib/data.go": "package lib\n",
+  });
+  const spec = scanRepository(repo);
+  const options = sourceOptions(["--source", repo]);
+  assert.equal(spec.evidence.go.imports.length, 1);
+  assert.deepEqual(validateEvidence(spec, options).errors, []);
+  assert.ok(validateEvidence(spec, options).supporting >= 3);
+  check(spec);
+  writeFileSync(join(repo,"lib/data.go"), "package changed\n");
+  assert.ok(validateEvidence(spec, options).errors.some(e => e.includes("source digest mismatch")));
+  spec.evidence.go.imports[0].sites[0].line = 9999;
+  assert.ok(validateEvidence(spec, options).errors.some(e => e.includes("outside source bounds")));
+});
+
+test("a Go helper cannot certify other image targets or hide unresolved siblings", t => {
+  const common = {
+    "go.mod": "module example.org/demo\n",
+    "build/ci.go": 'package main\nimport "os/exec"\nfunc build(){ exec.Command("docker", "build", ".") }\n',
+    ".github/workflows/release.yml": "on: push\njobs:\n  release:\n    steps:\n      - run: go run ./build/ci.go test\n",
+    "other/Dockerfile": "FROM scratch\n",
+  };
+  for (const extra of [{}, {"Dockerfile":"FROM scratch\n"}]) {
+    const {repo, check} = tree(t,{...common, ...extra});
+    const spec = scanRepository(repo);
+    const f = spec.findings.find(x => x.rule.id === "docker-ci");
+    assert.ok(f.subject.artifacts.includes("other/Dockerfile"));
+    assert.ok(spec.evidence.imageCoverage.artifacts.every(a => a.status !== "configured"));
+    assert.equal(spec.evidence.ciImageBuild, undefined);
+    check(spec);
+  }
 });

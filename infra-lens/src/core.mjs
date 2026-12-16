@@ -1,3 +1,5 @@
+import { assessmentView, decisionCounts, urgentVerifications } from "./assessment.mjs";
+
 /**
  * Universal, zero-dependency, browser- and Node-compatible infrastructure analysis core.
  * Single Source of Truth shared identically by:
@@ -252,8 +254,13 @@ export function queryNodes(spec, { env, status, repo } = {}) {
   };
 }
 
-export function queryFindings(spec, { sev, repo, category, node } = {}) {
-  const items = (spec.findings || []).filter((f) => {
+export function queryFindings(spec, { sev, repo, category, node, profile, env, decision, priority, includeResolved } = {}) {
+  spec = assessmentView(spec, { profile, env });
+  const active = spec.activeAssessment;
+  const source = active && includeResolved ? [...spec.findings, ...active.excluded] : spec.findings || [];
+  const items = source.filter((f) => {
+    if (decision && f.assessment?.status !== decision) return false;
+    if (priority && f.assessment?.priority !== priority) return false;
     if (sev && f.sev !== sev) return false;
     if (repo && String(f.repo || "").toLowerCase() !== String(repo).toLowerCase()) return false;
     if (category && !String(f.category || "").toLowerCase().includes(String(category).toLowerCase())) return false;
@@ -263,6 +270,8 @@ export function queryFindings(spec, { sev, repo, category, node } = {}) {
   return {
     project: spec.project?.name || "Project",
     total: items.length,
+    ...(active ? { profile: active.id, profiles: active.profiles, outsideScope: active.outsideScope, dispositions: active.counts } : {}),
+    ...(active || spec.scanMeta?.snapshotId ? { decisions: decisionCounts(items), urgentVerifications: urgentVerifications(items) } : {}),
     summary: {
       critical: items.filter((f) => f.sev === "critical").length,
       high: items.filter((f) => f.sev === "high").length,
@@ -856,7 +865,8 @@ export function queryCompliance(spec, { area } = {}) {
   return c;
 }
 
-export function queryChecklist(spec, { status } = {}) {
+export function queryChecklist(spec, { status, profile, env } = {}) {
+  spec = assessmentView(spec, { profile, env });
   const list = (spec.checklist || []).filter((i) => {
     if (status === "done") return i.done === true;
     if (status === "pending") return !i.done;
@@ -1486,7 +1496,8 @@ export function diffEnvironments(spec, fromKey, toKey) {
   };
 }
 
-export function generateTickets(spec, { sev, repo, fromEnv, toEnv, format = "json" } = {}) {
+export function generateTickets(spec, { sev, repo, profile, env, fromEnv, toEnv, format = "json" } = {}) {
+  spec = assessmentView(spec, { profile, env });
   const projectKey = spec.project?.issuePrefix || (spec.project?.id || "INFRA").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) || "INFRA";
   const projectName = spec.project?.name || "Project";
 
@@ -1516,10 +1527,21 @@ export function generateTickets(spec, { sev, repo, fromEnv, toEnv, format = "jso
       ? `${site.file}:${site.line}:${site.column}`
       : f.file || "Project scope";
     const components = (f.nodeIds || []).join(", ") || "infra";
-    const labels = ["infra-audit", f.sev, f.repo, ...(f.nodeIds || []).map((n) => `node:${n}`)].filter(Boolean);
+    const decision = f.assessment;
+    const priority = decision?.priority || f.sev;
+    const labels = ["infra-audit", priority, decision?.status, f.repo, ...(f.nodeIds || []).map((n) => `node:${n}`)].filter(Boolean);
     const adrMatch = `${f.title} ${f.impact} ${f.fix} ${f.file}`.match(/ADR\s*\d+/gi);
     const adrRef = adrMatch ? [...new Set(adrMatch)].join(", ") : (spec.project?.primaryAdr || "Infra ADR");
-    const desc = [
+    const desc = decision ? [
+      "## " + projectName + " · " + f.id + " · " + decision.status,
+      spec.activeAssessment ? "Deployment profile " + spec.activeAssessment.id : "Repository observation",
+      decision.rationale,
+      decision.condition,
+      "Source or context · " + evidence,
+      "## Verification",
+      "- [ ] " + decision.check,
+      "- [ ] Record the outcome and any contrary evidence in the assessment.",
+    ].join("\n\n") : [
       `## Context (${projectName}${diffSummary ? ` · Migration ${diffSummary}` : ""})`,
       `- **Finding ID:** ${f.id} (${String(f.sev || "medium").toUpperCase()})`,
       `- **Components / Nodes:** ${components}`,
@@ -1543,9 +1565,10 @@ export function generateTickets(spec, { sev, repo, fromEnv, toEnv, format = "jso
       seq: idx + 1,
       projectKey,
       findingId: f.id,
-      issueType: f.sev === "critical" ? "Bug" : "Task",
-      priority: prioMap[f.sev] || "Medium",
-      linearPriority: linearPrioMap[f.sev] || 3,
+      issueType: (decision ? decision.status === "defect" : f.sev === "critical") ? "Bug" : "Task",
+      priority: prioMap[priority] || "Medium",
+      linearPriority: linearPrioMap[priority] || 3,
+      ...(decision ? { decision: decision.status, originalSeverity: f.sev } : {}),
       summary: `[${projectKey}][${f.id}] ${f.title}`,
       components: f.nodeIds || [],
       componentString: components,
@@ -1620,9 +1643,9 @@ export function searchSpec(spec, query) {
   }
   for (const f of spec.findings || []) {
     const where = f.file || "Project scope";
-    const hay = `${f.id} ${f.sev} ${f.repo} ${f.category} ${f.title} ${where} ${f.impact} ${f.fix}`.toLowerCase();
+    const hay = `${f.id} ${f.sev} ${f.repo} ${f.category} ${f.title} ${where} ${f.impact} ${f.fix} ${f.assessment?.status || ""} ${f.assessment?.check || ""} ${f.subject?.entry || ""}`.toLowerCase();
     if (hay.includes(q)) {
-      hits.push({ kind: "finding", scope: f.repo, id: f.id, status: f.sev, title: f.title, detail: `${where} — ${f.fix}` });
+      hits.push({ kind: "finding", scope: f.repo, id: f.id, status: f.assessment?.status || f.sev, title: f.title, detail: `${where} — ${f.assessment?.check || f.fix}` });
     }
   }
   for (const sa of spec.iamAndNetwork?.serviceAccounts || []) {
@@ -2017,7 +2040,8 @@ function groupedFindings(findings, es) {
   ];
 }
 
-export function exportMarkdown(spec, { fullFindings = false } = {}) {
+export function exportMarkdown(spec, { fullFindings = false, profile, env } = {}) {
+  spec = assessmentView(spec, { profile, env });
   const t = getT(spec);
   const lines = [];
   lines.push(t.mdTitle(spec.project?.name || "Project", spec.project?.org || ""));
@@ -2037,6 +2061,31 @@ export function exportMarkdown(spec, { fullFindings = false } = {}) {
     lines.push("");
   }
 
+  const active = spec.activeAssessment;
+  if (active || spec.scanMeta?.snapshotId) {
+    const counts = active?.counts || decisionCounts(spec.findings || []);
+    lines.push("## Deployment assessment", "");
+    for (const p of active?.profiles || []) {
+      lines.push("- **" + findingCell(p.id) + "** · " + [p.environment, p.role, p.component, p.entry, p.artifact, p.exposure, p.workload, p.stage, p.availability, p.recovery, p.retention].filter(Boolean).map(findingCell).join(" · "));
+    }
+    lines.push("", Object.entries(counts).map(([label, n]) => label + " " + n).join(" · "), "");
+    lines.push("Urgent checks within the verification total · " + urgentVerifications(spec.findings || []), "");
+    if (active) lines.push(active.outsideScope + " repository observations outside this selection. The original scan retains them.", "");
+    if (spec.scanMeta?.snapshotId) lines.push("Snapshot `" + spec.scanMeta.snapshotId + "` · Scanner build `" + (spec.scanMeta.toolBuild || "unknown") + "`", "");
+    for (const f of [...(spec.findings || []), ...(active?.excluded || [])]) {
+      if (!f.assessment || (!fullFindings && f.category === "Native code")) continue;
+      const a = f.assessment;
+      lines.push("- **" + findingCell(f.id) + " · " + a.status + "** (" + a.confidence + " confidence, " + a.priority + " priority, " +
+        (f.origin?.kind || "unknown origin") + ") " + findingCell(a.rationale) + " " + findingCell(a.condition) +
+        " " + findingCell(a.mitigation) + " " + findingCell(a.check) +
+        (a.evidence?.file ? " · " + findingCell([a.evidence.repo, a.evidence.file, a.evidence.revision].filter(Boolean).join(" · ")) : "") +
+        (a.counterEvidence || []).map(c => " · Counterevidence " + findingCell([c.repo, c.file, c.revision].filter(Boolean).join(" · "))).join("") +
+        (f.origin?.refs?.length ? " · " + f.origin.refs.join(", ") : "") +
+        (f.decisions && Object.keys(f.decisions).length > 1 ? " · " + Object.entries(f.decisions).map(([id, d]) => id + " " + d.status).join(", ") : ""));
+    }
+    lines.push("");
+  }
+  if (active && spec.markdownSections?.length) lines.push("## Repository inventory", "", "The following scan notes cover the original repository.", "");
   for (const sec of spec.markdownSections || []) {
     lines.push(`## ${sec.title}`);
     lines.push("");
@@ -2049,6 +2098,7 @@ export function exportMarkdown(spec, { fullFindings = false } = {}) {
   const findings = spec.findings || [];
   const es = getLocale(spec) === "es";
   if (findings.length && (spec.project?.coverage || findings.length > 200)) {
+    if (active) lines.push("Original severity is retained for traceability. Use the decisions and priorities above for the selected deployment.", "");
     const { critical, high, medium, low } = queryFindings(spec).summary;
     lines.push(es
       ? `**${findings.length} hallazgos** · críticos ${critical} · altos ${high} · medios ${medium} · bajos ${low}`
@@ -2079,7 +2129,7 @@ export function exportMarkdown(spec, { fullFindings = false } = {}) {
           evCell = (loc ? `\`${findingCell(loc)}\`` : "Project scope") + ` (absent · searched ${f.evidence.scope.fileCount} files)`;
         }
       }
-      lines.push(`| ${f.id} | ${String(f.sev || "").toUpperCase()} | ${f.repo} | ${f.category} | ${f.title} | ${evCell} | ${f.fix} |`);
+      lines.push(`| ${f.id} | ${String(f.sev || "").toUpperCase()} | ${f.repo} | ${f.category} | ${f.title} | ${evCell} | ${findingCell(f.assessment?.check || f.fix)} |`);
     }
   }
   if (byFile) lines.push("", ...nativeSummary(native, es));
@@ -2406,7 +2456,8 @@ export function graphEdgeKey(edge) {
 export function stableFindingKey(f) {
   const nids = Array.isArray(f?.nodeIds) ? [...f.nodeIds].sort().join(",") : "";
   const site = f?.category === "Native code" ? `::${f.file}:${f.evidence?.column ?? ""}` : "";
-  return `${String(f?.category || "").toLowerCase()}::${String(f?.title || "").toLowerCase()}::${nids}${site}`;
+  const scope = f?.subject?.entry ? "::" + f.subject.entry : "";
+  return `${String(f?.category || "").toLowerCase()}::${String(f?.title || "").toLowerCase()}::${nids}${site}${scope}`;
 }
 
 /**

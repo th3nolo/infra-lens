@@ -1,10 +1,14 @@
 import { basename, posix, resolve } from "node:path";
-import { describeCoverage, scanInputs, sourceGlobs, sourceLanguage } from "./scan-inputs.mjs";
+import { describeCoverage, isWorkflowPath, scanInputs, sourceGlobs, sourceLanguage } from "./scan-inputs.mjs";
 import { describeGo, goImageCommand, goPackages, goSource, projectGo } from "./go-packages.mjs";
 import { nativeModules, parseBuildFile } from "./native-build.mjs";
 import { checkNativeCalls } from "./native-checks.mjs";
 import { kernelProfile, sourceProfile } from "./source-profile.mjs";
 import { controlPattern, createControls, describeControls, inspectControls } from "./control-evidence.mjs";
+import { inspectEntry, scopeControls } from "./scoped-controls.mjs";
+import { collectCI } from "./ci-coverage.mjs";
+import { identifyScan, sourceRecord } from "./snapshot-identity.mjs";
+import { assessObservation, assessmentChecklist } from "./assessment.mjs";
 import { beginRevision, captureExcerpts, scanMetadata } from "./scan-provenance.mjs";
 
 const { dirname } = posix;
@@ -22,9 +26,9 @@ const CHECKS = {
     limitation: "The scan does not establish whether this route uses streaming.",
   },
   docker: {
-    id: "docker-ci", version: 1, severity: "medium",
-    threshold: "A Dockerfile and CI configuration were found with no recognized container build step.",
-    limitation: "External jobs and indirect build commands may be outside the scan.",
+    id: "docker-ci", version: 2, severity: "medium",
+    threshold: "No resolved build mapping for one or more Dockerfiles in the owning CI workflows.",
+    limitation: "Actions, scripts, dynamic inputs and external jobs may be outside this analysis. Configuration cannot establish a successful run.",
   },
   iac: {
     id: "iac", version: 1, severity: "high",
@@ -32,14 +36,14 @@ const CHECKS = {
     limitation: "Deployment manifests may live in another repository.",
   },
   otel: {
-    id: "observability-otel", version: 1, severity: "medium",
-    threshold: "Service checks enabled and no recognized tracing or APM evidence in the searched files.",
-    limitation: "The scan cannot establish runtime telemetry coverage.",
+    id: "observability-otel", version: 2, severity: "medium",
+    threshold: "No unconditional instrumentation setup linked to this entry point.",
+    limitation: "Startup hooks, runtime agents and dynamically loaded controls may be outside the scan.",
   },
   rateLimit: {
-    id: "rate-limiting", version: 1, severity: "high",
-    threshold: "Service checks enabled and no recognized rate limiting evidence in the searched files.",
-    limitation: "Upstream controls may be managed outside this repository.",
+    id: "rate-limiting", version: 2, severity: "high",
+    threshold: "Unresolved request paths or activation conditions for rate limiting.",
+    limitation: "Static attachment does not prove live enforcement. Edge policy or unsupported framework wiring can be outside the scan.",
   },
 };
 
@@ -484,6 +488,9 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
   const signals = {};
   const signalFiles = { kms: [], otel: [], rateLimit: [] };
   const controls = createControls();
+  const entries = [];
+  const ci = collectCI();
+  const sourceInventory = Object.create(null);
   const sourceCounts = new Map();
   const byType = {};
   const dataFiles = {};
@@ -492,6 +499,7 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
 
   const coverage = scanInputs(root, ({ path, language, types, product, tooling, utility, fragment, text, bytes, vendor, buildInput }) => {
     revision?.check(path, bytes);
+    sourceInventory[path] = sourceRecord(bytes);
     if (vendor) {
       if (includeVendored && NATIVE_LANGUAGES.has(language) && language !== "Assembly") {
         for (const { rule, evidence, title, impact, fix } of checkNativeCalls(path, text)) {
@@ -525,10 +533,15 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
       if (includeExcerpts && sites.length) captureExcerpts(excerpts, bytes, sites.map(f => f.evidence));
       for (const finding of sites) nativeFindings.push(finding);
     }
-    if (types.has("ci") && !tooling) {
+    ci.inspect(path, text, types);
+    if (types.has("ci") && !tooling && /^(?:\.github\/|\.gitea\/|\.gitlab-ci\.|\.circleci\/|azure-pipelines\.|bitbucket-pipelines\.)/.test(path)) {
       record("ci");
-      hit("ciJobs", /^[ \t]*(jobs|stages|steps)\s*:/im);
-      hit("ciBuild", /docker\s+build|build-push-action|kaniko|buildah/i);
+      hit("ciJobs", /^[ \t]*(jobs|stages|steps|script)\s*:/im);
+      if (includeExcerpts) {
+        const locations = text.split("\n").flatMap((line, i) =>
+          /docker|image|build|container|skaffold/i.test(line) ? [{ file: path, line: i + 1 }] : []);
+        captureExcerpts(excerpts, bytes, locations);
+      }
       let line = 0;
       for (const row of text.split("\n")) {
         line++;
@@ -548,13 +561,23 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
     if (!product) return;
     searched++;
     const manifest = types.has("manifest") ? parseManifest(path, text, name) : null;
-    inspectControls(controls, signalFiles, {
+    const local = createControls();
+    inspectControls(local, signalFiles, {
       path, language, types, text, dependencies: manifest?.prodDeps ?? manifest?.deps,
     });
+    for (const [key, found] of Object.entries(local)) {
+      if (found.file && (controls[key].status === "not-detected" ||
+        (found.status === "configured" && controls[key].status === "declared"))) controls[key] = found;
+    }
+    const info = language === "Go" && !types.has("manifest") ? goSource(path, text) : null;
+    const server = language && !types.has("manifest") && findServer(path, text, info);
+    const tcp = language === "Rust" && !types.has("manifest") && sourceSignal(path, text, /\bTcpListener::bind\s*\(/);
+    if (tcp) signals.tcp ??= tcp;
+    const entry = inspectEntry(path, text, language, types, local, server || tcp);
+    if (entry) entries.push(entry);
     for (const type of types) record(type);
     if (language) {
       sourceFiles.push(path);
-      const info = language === "Go" ? goSource(path, text) : null;
       if (info) {
         goFiles.push(info);
         const command = goImageCommand(info, text);
@@ -565,9 +588,7 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
         if (dir === ".") break;
       }
       if (NATIVE_LANGUAGES.has(language)) nativeSources.push(path);
-      const server = !types.has("manifest") && findServer(path, text, info);
       if (server) servers.push(server);
-      if (language === "Rust") signals.tcp ??= sourceSignal(path, text, /\bTcpListener::bind\s*\(/);
       hit("mcp", mcpPattern);
       if (!types.has("manifest")) hit("nonLoopback", nonLoopbackBindPattern);
       hit("loopback", loopbackBindPattern);
@@ -607,13 +628,13 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
     }
   }, { included: explicitlyIncluded, includes, vendorTrees: vendored.trees, includeVendored });
   for (const [path, workflow] of helperCalls) {
-    if (signals.ciBuild || !imageCommands.has(path)) continue;
+    if (!imageCommands.has(path)) continue;
     signals.indirectBuild = { status: "indirect-unverified", workflow, command: imageCommands.get(path) };
     break;
   }
   return {
-    vendored,
-    coverage, excerpts, sourceFiles, goFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls,
+    vendored, goFiles, entries, ci, sourceInventory,
+    coverage, excerpts, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls,
     versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities,
   };
 }
@@ -853,15 +874,21 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   const includeExcerpts = opts?.includeExcerpts === true;
   const includeVendored = opts?.includeVendored === true;
   const {
-    vendored,
-    coverage, excerpts, sourceFiles, goFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls,
+    vendored, goFiles, entries, ci, sourceInventory,
+    coverage, excerpts, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls,
     versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities,
   } = collectEvidence(root, name, revision, includeExcerpts, includeVendored);
   const coverageText = describeCoverage(coverage);
   const {
-    docker: dockerfiles = [], compose: composeFiles = [], ci: ciFiles = [], manifest: manifestFiles = [],
+    docker: dockerfiles = [], compose: composeFiles = [], manifest: manifestFiles = [],
     action: actionFiles = [], hook: preCommitHookFiles = [], nginx: nginxFiles = [],
   } = byType;
+  const imageCoverage = ci.assess(dockerfiles);
+  // Track third-party pipeline paths as exclusions without opening the files.
+  for (const item of coverage.skipped) {
+    if (item.reason === "vendored" && isWorkflowPath(item.path)) imageCoverage.excluded.push(item.path);
+  }
+  const ciFiles = imageCoverage.roots;
   const count = (dir) => sourceCounts.get(dir) || 0;
   const rootManifests = manifests.filter((m) => m.isRoot);
   const profile = sourceProfile(coverage.analyzed, sourceFiles, rootManifests.length > 0);
@@ -888,8 +915,6 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     : byType.envoy || signals.istio ? "Envoy / Istio"
     : byType.traefik || signals.traefik ? "Traefik"
     : byType.caddy || signals.caddy ? "Caddy" : null;
-  const usesOtel = signalFiles.otel.length > 0;
-  const usesRateLimit = signalFiles.rateLimit.length > 0;
 
   const httpServerMatch = servers.sort((a, b) =>
     byOwnership(ownerBySource.get(a.file), ownerBySource.get(b.file)) || a.file.localeCompare(b.file))[0];
@@ -927,6 +952,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     datastore: Boolean(dataFiles.Pg || dataFiles.Mysql || dataFiles.SqlServer || dataFiles.Dynamo || dataFiles.Mongo),
     httpServer: hasHttpServer,
     ci: ciFiles.length > 0,
+    imageCoverage,
     files: {
       ...signalFiles,
       deployManifest: [...composeFiles, ...(byType.kubernetes || []), ...(byType.helm || []), ...(byType.kustomize || []), ...(byType.cloudformation || [])],
@@ -1005,8 +1031,12 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
       { rule: "rate-limiting", reason: whySkip },
     );
   }
-  if (dockerfiles.length > 0 && ciFiles.length > 0) {
-    if (signals.indirectBuild) {
+  if (dockerfiles.length > 0) {
+    // A referenced Go helper is insufficient to certify image coverage.
+    // Preserve an explicit unresolved pipeline step and independent image targets.
+    const onlyRoot = dockerfiles.length === 1 && dockerfiles[0] === "Dockerfile";
+    if (onlyRoot && signals.indirectBuild && ciFiles.includes(signals.indirectBuild.workflow.file) &&
+        !imageCoverage.unresolved.length && imageCoverage.artifacts[0]?.status !== "configured") {
       evidence.ciImageBuild = signals.indirectBuild;
       appliedRules.skipped.push({ rule: "docker-ci", reason: "A referenced Go helper contains a container build. Its execution is unverified." });
     } else appliedRules.applied.push("docker-ci");
@@ -1058,12 +1088,12 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   const serviceSignal = repoKind === "mcp-server" ? signals.nonLoopback : httpServerMatch || signals.tcp;
   const trigger = serviceSignal && sourceLanguage(serviceSignal.file)
     ? { kind: "service", file: serviceSignal.file, line: serviceSignal.line } : null;
-  const addFinding = (rule, repo, category, nodeIds, title, evidence, impact, fix) => {
+  const addFinding = (rule, repo, category, nodeIds, title, evidence, impact, fix, subject, service = trigger) => {
     if (evidence?.kind === "absent") {
       // A service signal explains applicability. Absence is a property of
       // the search scope and has no matching source line of its own.
-      evidence = trigger
-        ? { ...evidence, file: trigger.file, attribution: "service", trigger: { ...trigger } }
+      evidence = service
+        ? { ...evidence, file: service.file, attribution: "service", trigger: { ...service } }
         : { ...evidence, file: null, attribution: "project" };
     } else if (evidence?.kind !== "present" || !evidence.file || evidence.file === "."
       || !Number.isInteger(evidence.line) || evidence.line < 1) return;
@@ -1075,6 +1105,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     findings.push({
       id: `S${findings.length + 1}`, sev, repo, category, nodeIds, title, file, evidence, impact, fix,
       rule: { id, version },
+      ...(subject ? { subject } : {}),
       ...(evidence.kind === "present" ? excerpts.get(file) : undefined),
     });
   };
@@ -1182,7 +1213,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
       id, x: appColX, y: rows[idx], w: 196, h: 92,
       label: trunc(svc.name, 22),
       sub: trunc(svc.native ? `${svc.sourceCount} native source${svc.sourceCount === 1 ? "" : "s"}` : `${stackHint} · ${svc.dir}`, 26),
-      status: idx === 0 && runServiceRules && (!usesRateLimit || !usesOtel) ? "warn" : "ok",
+      status: "ok",
       repo: slugify(svc.name),
       badge: svc.native ? "Build module" : svc.inferred ? "Inferred" : trunc(iacTools[0] || repoKind, 18),
       manifest: svc.manifest,
@@ -1275,62 +1306,64 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
       "cross",
       "IaC / CD",
       primaryNodeIds,
-      "No Infrastructure-as-Code manifests detected",
+      "Verify where the deployment is defined",
       {
         kind: "absent",
         scope: { globs: ["*.tf", "cdk.json", "*.bicep", "Pulumi.yaml", "Chart.yaml", "kustomization.yaml", "template.yaml"], fileCount: searched, pattern: "Terraform / CDK / Bicep / Pulumi / Helm / K8s" },
         detail: `Searched ${searched} product files for IaC manifests; 0 matches.`,
       },
       "The scanned files do not establish how deployments are reproduced.",
-      "Add Terraform, Pulumi, AWS CDK, Bicep, or Helm charts with CI/CD.",
+      "Locate the release definition, including any platform repository, and check that it deploys the selected component.",
     );
   }
-  if (dockerfiles.length > 0 && ciFiles.length > 0 && !signals.ciBuild && !evidence.ciImageBuild) {
-    const presentMatch = signals.ciJobs || signals.dockerFrom;
-    if (presentMatch) {
-      addFinding(
-        CHECKS.docker,
-        "cross",
-        "CI/CD",
-        ciNode ? [ciNode.id, primaryApp.id] : primaryNodeIds,
-        "Dockerfile exists but CI does not build container image",
-        { kind: "present", file: presentMatch.file, line: presentMatch.line, detail: `Dockerfile (${dockerfiles[0]}) present; CI (${presentMatch.file}:${presentMatch.line}) lacks docker build / build-push-action / kaniko.` },
-        "Container regressions merge undetected until deploy time.",
-        "Add a CI stage that builds and smoke-tests the container image.",
-      );
+  const unresolvedImages = imageCoverage.artifacts.filter(image => image.status !== "configured");
+  if (unresolvedImages.length && !evidence.ciImageBuild) {
+    const opaque = imageCoverage.unresolved.find(step => step.reason === "Indirect build command" && step.line);
+    const anchor = opaque || signals.ciJobs || signals.dockerFrom;
+    if (anchor) {
+      const artifacts = unresolvedImages.map(image => image.file);
+      if (ciNode) ciNode.status = "warn";
+      addFinding(CHECKS.docker, "cross", "CI/CD", [ciNode?.id, primaryApp?.id].filter(Boolean),
+        "Dockerfile exists with unresolved CI build coverage",
+        { kind: "present", file: anchor.file, line: anchor.line,
+          detail: "Context only. Check the build for " + artifacts.join(", ") + ". " +
+            (opaque ? opaque.reason + " in " + opaque.job + " on " + opaque.events.join("/") + ". Verify which images it produces." :
+              !ciFiles.length ? "The owning pipeline is unknown." : imageCoverage.unresolved.length ?
+                "Some actions or commands could not be resolved." : "No matching build step detected in the owning workflow.") },
+        "A build for a different artifact cannot establish coverage for this image.",
+        "Check the matching workflow, trigger, build context and image smoke test.", { artifacts });
     }
   }
-  if (runServiceRules && searched && controls.otel.status === "not-detected") {
-    addFinding(
-      CHECKS.otel,
-      serviceNode?.repo || primaryApp?.repo || "cross",
-      "Observability",
-      primaryNodeIds,
-      "No OpenTelemetry or APM instrumentation detected",
-      {
-        kind: "absent",
-        scope: { globs: searchedGlobs, fileCount: searched, pattern: controlPattern("otel") },
-        detail: `Searched ${searched} manifest/config/source files for OpenTelemetry/APM SDKs; 0 matches.`,
-      },
-      "Limited distributed tracing and latency/error visibility in production.",
-      "Add OpenTelemetry SDK + structured JSON access logging.",
-    );
-  }
-  if (runServiceRules && searched && controls.rateLimit.status === "not-detected") {
-    addFinding(
-      CHECKS.rateLimit,
-      "cross",
-      "Security",
-      primaryNodeIds,
-      "No application or edge rate limiting detected",
-      {
-        kind: "absent",
-        scope: { globs: searchedGlobs, fileCount: searched, pattern: controlPattern("rateLimit") },
-        detail: `Searched ${searched} manifest/config/source files for rate limiters and proxy limits. No matches.`,
-      },
-      "Static analysis cannot confirm request limits on application or proxy entry points.",
-      "Configure edge WAF/rate limiting (API Gateway throttling, Cloud Armor, AWS WAF, or Cloudflare) with 429 Retry-After.",
-    );
+  evidence.controlScopes = runServiceRules
+    ? scopeControls(entries, ownerBySource, packages, nodesByDir, primaryAnchorFile, primaryApp, trigger?.file || manifestServerHit?.file)
+    : [];
+  for (const scope of evidence.controlScopes) {
+    const { subject } = scope;
+    // Multiple listeners may have different triggers, even in one package.
+    const service = scope.entrySignal ? { ...scope.entrySignal, kind: "service" } : trigger;
+    const node = nodesByDir.get(subject.component) || primaryApp;
+    for (const key of ["otel", "rateLimit"]) {
+      const control = scope[key];
+      if (!searched || control.status === "attached") continue;
+      const trace = key === "otel";
+      const review = trace ? "Verify tracing at the service entry point" : "Verify request limits on the serving path";
+      const state = control.signal ? control.signal.status + " at " + control.signal.file + ":" + control.signal.line : "no recognized local signal";
+      const unresolved = trace ? [] : scope.routes.filter(r => r.status !== "attached");
+      const count = scope.sourceCount + (packages.get(subject.component)?.manifest ? 1 : 0) || 1;
+      if (node) node.status = "warn";
+      addFinding(CHECKS[key], node?.repo || "cross", trace ? "Observability" : "Security", node ? [node.id] : [],
+        review,
+        {
+          kind: "absent", file: subject.entry,
+          scope: { globs: searchedGlobs, fileCount: count, pattern: controlPattern(key), entry: subject.entry, component: subject.component, basis: "Product sources owned by this component and its primary manifest" },
+          detail: state + ". Coverage " + control.status + " for " + subject.entry + "." +
+            (control.signal?.guard ? " Activation depends on the condition at " + control.signal.guard.file + ":" + control.signal.guard.line + "." : "") +
+            (unresolved.length ? " Unresolved routes: " + unresolved.map(r => r.method.toUpperCase() + " " + (r.path || "(dynamic)")).join(", ") : ""),
+        },
+        trace ? "The scan cannot establish active tracing on this path." : "The scan cannot establish active limits for these requests.",
+        trace ? "Check startup configuration and confirm a known request emits the expected trace." :
+          "Verify middleware or a mapped gateway policy and check the expected limit on this route.", subject, service);
+    }
   }
 
   const zones = [];
@@ -1353,6 +1386,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     missingLayers = internals.missing;
   }
   attachGoViews(views, nodesByDir, projection, go.imports, serverOwner?.dir);
+  for (const f of findings) f.assessment = assessObservation(f, {}, rules[f.rule?.id]?.limitation);
   const notAssessed = [
     "Capacity, operating costs and provider comparisons require workload measurements and prices.",
     "Service accounts, access policies, compliance and hosting plans require an explicit audit.",
@@ -1371,9 +1405,13 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     `- **Deployment manifests** ${evidence.files.deployManifest.join(", ") || "Not detected"}`,
     `- **Infrastructure as code** ${iacTools.join(", ") || "Not detected"}`,
     `- **CI workflows** ${ciFiles.length} · **Dockerfiles** ${dockerfiles.length} · **Compose files** ${composeFiles.length}`,
+    ...imageCoverage.artifacts.map(a => "- Image `" + a.file + "` · Build " + a.status + " · PR " + a.pullRequest +
+      " · Smoke " + a.smoke + " · Run " + a.success + a.builds.map(b => " · " + b.events.join("/") + " at `" + b.file + ":" + b.line + "`").join("")),
+    ...imageCoverage.unresolved.slice(0, 12).map(u => "- Build unresolved · " + u.reason + " at `" + u.file + (u.line ? ":" + u.line : "") + "`"),
     `- **Datastores and messaging** ${datastores.map((d) => d.label).join(", ") || "Not detected"}`,
     `- **Server signals** ${evidence.files.httpServer.join(", ") || "Not detected"}`,
-    `- ${describeControls(controls)}`,
+    `- Repository inventory · ${describeControls(controls)}`,
+    ...evidence.controlScopes.map(s => `- Entry \`${s.subject.entry}\` · Request limits ${s.rateLimit.status} · Tracing ${s.otel.status}`),
     ...(missingLayers.length ? [`- **Not detected** ${missingLayers.join(", ")}`] : []),
   ];
   if (svcList.length) {
@@ -1390,7 +1428,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     schemaVersion: "2.3.0",
     specVersion: "2.3",
     locale: "en",
-    scanMeta: scanMetadata(revision, repoKind, overrideKind, coverage, appliedRules, rules, includeExcerpts, includeVendored),
+    scanMeta: identifyScan(scanMetadata(revision, repoKind, overrideKind, coverage, appliedRules, rules, includeExcerpts, includeVendored), sourceInventory, findings, evidence, coverage),
     vendored,
     project: {
       id: slugify(name), name, org, kind: repoKind, kindSignal, appliedRules,
@@ -1423,17 +1461,13 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
         name: `Auto-Scanned Topology — ${name}`,
         shortName: "Auto-Scanned",
         bannerTone: coverage.skipped.length || findings.some((f) => f.sev === "critical" || f.sev === "high") ? "warning" : "ok",
-        bannerText: `${coverageText}. ${nodes.length} node${nodes.length === 1 ? "" : "s"} and ${findings.length} heuristic finding${findings.length === 1 ? "" : "s"}.`,
+        bannerText: `${coverageText}. ${nodes.length} node${nodes.length === 1 ? "" : "s"} and ${findings.length} repository observation${findings.length === 1 ? "" : "s"}.`,
         viewBox: `0 0 ${vbW} ${vbH}`,
         zones, nodes, edges,
       },
     },
     views, flowSteps, findings,
-    checklist: findings.map((f) => ({
-      id: f.id, label: f.fix,
-      tag: f.sev[0].toUpperCase() + f.sev.slice(1),
-      priority: f.sev, done: false,
-    })),
+    checklist: assessmentChecklist(findings),
     decisionRationale: [{
       id: "DEC-SCAN-01", appliesTo: ["detected"],
       decision: `Detected topology for ${name} (${stackHint})`,

@@ -23,7 +23,7 @@ const large = { ...example, findings, checklist: findings.map(f => ({ id: f.id, 
 
 function scratch(t) {
   const dir = mkdtempSync(join(tmpdir(), "infra-studio-test-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 }));
   return dir;
 }
 
