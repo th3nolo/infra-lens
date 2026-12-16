@@ -1922,6 +1922,60 @@ export function computeBlastRadius(spec, viewKey, nodeId) {
 
 // Preserve every finding in the spec and in explicit full exports. A
 // short report lists representative locations rather than entire files.
+// Build display rows only. Consumers that export tickets or compare scans
+// must keep using the original findings in their original order.
+export function groupNativeFindings(findings) {
+  const rows = [];
+  const groups = new Map();
+  for (const finding of findings) {
+    const ev = finding.evidence;
+    if (finding.category !== "Native code" || ev?.kind !== "present" || !ev.file ||
+        !Number.isInteger(ev.line) || ev.line < 1 || !/^[a-zA-Z_]\w*\(\)$/.test(ev.detail)) {
+      rows.push({ first: finding });
+      continue;
+    }
+    const key = JSON.stringify([finding.repo, ev.file, ev.detail]);
+    let group = groups.get(key);
+    if (!group) {
+      group = { first: finding, sites: [], lines: new Set(), levels: new Map() };
+      rows.push(group);
+      groups.set(key, group);
+    }
+    group.sites.push(finding);
+    group.lines.add(ev.line);
+    group.levels.set(finding.sev, (group.levels.get(finding.sev) || 0) + 1);
+  }
+  return rows;
+}
+
+function findingCell(value) {
+  return String(value ?? "").replace(/[\r\n]/g, " ").replace(/\|/g, "\\|");
+}
+
+function nativeSummary(groups, es) {
+  const shown = groups.sort((a, b) => b.sites.length - a.sites.length).slice(0, 200);
+  const total = groups.reduce((n, g) => n + g.sites.length, 0);
+  const lines = [
+    es ? "### Código nativo por archivo y API" : "### Native code by file and API",
+    "",
+    es ? total + " apariciones en " + groups.length + " grupos. Se muestran " + shown.length + "."
+       : total + " occurrences in " + groups.length + " groups. Showing " + shown.length + ".",
+    es ? "Hasta tres posiciones por grupo. Usa `export-md --full-findings` para ver cada ID y ubicación."
+       : "Up to three positions per group. Use `export-md --full-findings` for every ID and location.",
+    "",
+    es ? "| Gravedad | API | Repo | Archivo | Apariciones | Líneas | Muestra (línea:columna) |"
+       : "| Severity | API | Repo | File | Occurrences | Lines | Sample (line:column) |",
+    "| --- | --- | --- | --- | ---: | ---: | --- |",
+  ];
+  for (const { first, sites, levels, lines: distinct } of shown) {
+    const severity = [...levels].map(([level, count]) => levels.size === 1 ? level : level + " × " + count).join(", ");
+    const sample = sites.slice(0, 3).map(({ evidence: e }) => e.line + (e.column ? ":" + e.column : "")).join(", ");
+    const cells = [severity, first.evidence.detail, first.repo, first.evidence.file, sites.length, distinct.size, sample];
+    lines.push("| " + cells.map(findingCell).join(" | ") + " |");
+  }
+  return lines;
+}
+
 function groupedFindings(findings, es) {
   const groups = new Map();
   for (const f of findings) {
@@ -1939,7 +1993,6 @@ function groupedFindings(findings, es) {
   const ordered = [...groups.values()].sort((a, b) =>
     (rank[a.sev] ?? 4) - (rank[b.sev] ?? 4) || b.count - a.count);
   const shown = ordered.slice(0, 100);
-  const cell = value => String(value ?? "").replace(/[\r\n]/g, " ").replace(/\|/g, "\\|");
   return [
     es ? "Para ver todos los hallazgos, usa `export-md --full-findings`."
       : "Use `export-md --full-findings` for the complete findings table.",
@@ -1949,7 +2002,7 @@ function groupedFindings(findings, es) {
     "",
     es ? "| Gravedad | Regla | Casos | Ejemplos |" : "| Severity | Rule | Count | Sample locations |",
     "| --- | --- | ---: | --- |",
-    ...shown.map(g => ["", cell(g.sev), cell(g.rule), g.count, g.samples.map(cell).join(", "), ""].join(" | ").trim()),
+    ...shown.map(g => ["", findingCell(g.sev), findingCell(g.rule), g.count, g.samples.map(findingCell).join(", "), ""].join(" | ").trim()),
   ];
 }
 
@@ -1990,18 +2043,26 @@ export function exportMarkdown(spec, { fullFindings = false } = {}) {
       ? `**${findings.length} hallazgos** · críticos ${critical} · altos ${high} · medios ${medium} · bajos ${low}`
       : `**${findings.length} findings** · critical ${critical} · high ${high} · medium ${medium} · low ${low}`, "");
   }
+  // A small set of repeated sites may fit in one table even when the
+  // ungrouped list crosses the 200-finding summary threshold.
+  const large = findings.length > 200;
+  const rows = fullFindings ? [] : groupNativeFindings(findings);
+  const native = rows.filter(row => row.sites);
+  const byFile = native.length > 0 && (large || native.some(row => row.sites.length > 1));
+  const detailed = byFile ? rows.filter(row => !row.sites).map(row => row.first) : findings;
   if (!findings.length) {
     lines.push("_No findings emitted for this repository kind and rule set._");
-  } else if (!fullFindings && findings.length > 200) {
+  } else if (!fullFindings && large && (detailed.length || native.length > 200)) {
     lines.push(...groupedFindings(findings, es));
-  } else {
+  } else if (detailed.length) {
     lines.push(`| ${t.findingsCols.join(" | ")} |`);
     lines.push(`| ${t.findingsCols.map(() => "---").join(" | ")} |`);
-    for (const f of findings) {
+    for (const f of detailed) {
       let evCell = `\`${f.file}\``;
       if (f.evidence && typeof f.evidence === "object") {
         if (f.evidence.kind === "present" && f.evidence.file && f.evidence.line) {
-          evCell = `\`${f.evidence.file}:${f.evidence.line}\`${f.evidence.detail ? ` (${String(f.evidence.detail).replace(/\|/g, "\\|").slice(0, 80)})` : ""}`;
+          const column = f.category === "Native code" && f.evidence.column ? ":" + f.evidence.column : "";
+          evCell = `\`${findingCell(f.evidence.file)}:${f.evidence.line}${column}\`${f.evidence.detail ? ` (${String(f.evidence.detail).replace(/\|/g, "\\|").slice(0, 80)})` : ""}`;
         } else if (f.evidence.kind === "absent" && f.evidence.scope) {
           evCell = `\`${f.evidence.file || f.file}\` (absent · searched ${f.evidence.scope.fileCount} files)`;
         }
@@ -2009,6 +2070,7 @@ export function exportMarkdown(spec, { fullFindings = false } = {}) {
       lines.push(`| ${f.id} | ${String(f.sev || "").toUpperCase()} | ${f.repo} | ${f.category} | ${f.title} | ${evCell} | ${f.fix} |`);
     }
   }
+  if (byFile) lines.push("", ...nativeSummary(native, es));
   lines.push("");
 
   if (spec.changesSincePrevious && typeof spec.changesSincePrevious === "object") {

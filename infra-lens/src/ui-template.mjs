@@ -509,6 +509,12 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     .table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; }
     #findings-page .table-wrap { max-height: 54vh; }
     #findings-page th { position: sticky; top: 0; background: var(--card); }
+    .native-file { color: var(--code-foreground); overflow-wrap: anywhere; }
+    details[data-sites] { min-width: 155px; font-size: 12px; margin-top: 5px; }
+    details[data-sites] summary { cursor: pointer; color: var(--primary); font-weight: 600; }
+    .site-page { margin-top: 8px; }
+    .native-sites { list-style: none; padding: 0; margin: 6px 0 0; }
+    .native-sites li { display: flex; gap: 12px; justify-content: space-between; padding: 5px 0; border-top: 1px solid var(--border-subtle); }
     [data-pager]:disabled { opacity: 0.5; cursor: default; }
     table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
     th { text-align: left; padding: 9px 11px; background: var(--sidebar); color: var(--muted-foreground); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid var(--border); white-space: nowrap; }
@@ -3272,11 +3278,11 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       return generateTickets({ ...SPEC, findings: selectedFindings() }, { format });
     }
 
-    function resultPage(list, page) {
-      const pages = Math.max(1, Math.ceil(list.length / PAGE_ROWS));
+    function resultPage(list, page, size = PAGE_ROWS) {
+      const pages = Math.max(1, Math.ceil(list.length / size));
       const current = Math.max(0, Math.min(page, pages - 1));
-      const start = current * PAGE_ROWS;
-      return { items: list.slice(start, start + PAGE_ROWS), page: current, pages, total: list.length, start };
+      const start = current * size;
+      return { items: list.slice(start, start + size), page: current, pages, total: list.length, start };
     }
 
     function resultPager({ total, page, pages, start, items }, label) {
@@ -3295,21 +3301,61 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         '</div>';
     }
 
+    // Expand only sites on the current page. A single generated file can
+    // contain more occurrences than the entire outer page budget.
+    let visibleFindings = [];
+
+    function siteList(index, page) {
+      const group = visibleFindings[index];
+      const data = resultPage(group.sites, page, 25);
+      const label = (LOCALE === "es" ? "Ubicaciones de " : "Locations in ") + group.first.evidence.file;
+      return resultPager(data, label) +
+        '<ul class="native-sites" aria-label="' + esc(label) + '">' +
+        data.items.map(f => {
+          const e = f.evidence;
+          return '<li><span class="mono">' + esc(f.id) + '</span><span>' + esc(f.sev) +
+            '</span><span class="mono">L' + esc(e.line) + (e.column ? ':' + esc(e.column) : '') + '</span></li>';
+        }).join("") + '</ul>';
+    }
+
+    function findingRow({ first: f, sites, lines, levels }, index) {
+      const e = f.evidence;
+      const repeat = sites?.length > 1;
+      const es = LOCALE === "es";
+      let evidence = '<span class="mono xs muted">' + esc(f.file) + '</span>';
+      if (repeat) {
+        const count = sites.length + (es ? " apariciones" : " occurrences");
+        const lineCount = lines.size + (es ? (lines.size === 1 ? " línea" : " líneas") : (lines.size === 1 ? " line" : " lines"));
+        evidence = '<div class="native-file mono xs">' + esc(e.file) + '</div>' +
+          '<details name="native-locations" data-sites="' + index + '"><summary>' + count + ' · ' + lineCount +
+          '</summary><div class="site-page"></div></details>';
+      } else if (e?.kind === "present" && e.file && e.line) {
+        const ref = e.file + ":" + e.line + (sites && e.column ? ":" + e.column : "");
+        evidence = '<div class="col" style="gap:2px;"><span class="native-file mono xs">' + esc(ref) + '</span>' +
+          (e.detail ? '<span class="xs muted">' + esc(e.detail) + '</span>' : '') + '</div>';
+      } else if (e?.kind === "absent") {
+        evidence = '<div class="col" style="gap:2px;"><span class="mono xs muted">' + esc(e.file || f.file) +
+          '</span><span class="xs muted">absent · ' + esc(String(e.scope?.fileCount ?? 0)) + ' files searched</span></div>';
+      }
+      const badges = [...(levels || [[f.sev, 1]])].map(([level, n]) =>
+        '<span class="badge badge-' + esc(level) + '">' + esc(level) + (levels?.size > 1 ? " × " + n : "") + '</span>').join(" ");
+      const id = repeat ? sites.length + " IDs" : f.id;
+      return '<tr><td class="mono semibold nowrap">' + esc(id) + '</td><td>' + badges +
+        '</td><td class="mono xs nowrap">' + esc(f.repo) + '</td><td class="xs nowrap">' + esc(f.category) +
+        '</td><td class="semibold">' + esc(f.title) + '</td><td>' + evidence + '</td><td class="xs">' + esc(f.fix) + '</td></tr>';
+    }
+
     function renderFindingsPage() {
-      const data = resultPage(selectedFindings(), state.findingsPage);
-      return resultPager(data, T.findingsTitle) +
+      const selected = selectedFindings();
+      const rows = groupNativeFindings(selected);
+      const data = resultPage(rows, state.findingsPage);
+      visibleFindings = data.items;
+      const note = rows.length === selected.length ? "" : '<div class="xs muted">' +
+        (LOCALE === "es" ? selected.length + " hallazgos en " + rows.length + " filas · Código nativo agrupado por archivo y API"
+          : selected.length + " findings in " + rows.length + " rows · Native code grouped by file and API") + '</div>';
+      return note + resultPager(data, T.findingsTitle) +
         '<div class="table-wrap"><table><thead><tr>' + CORE_I18N[LOCALE].findingsCols.map((c) => '<th>' + esc(c) + '</th>').join("") + '</tr></thead><tbody>' +
-          data.items.map((f) => {
-            let evHtml = '<span class="mono xs muted">' + esc(f.file) + '</span>';
-            if (f.evidence && typeof f.evidence === "object") {
-              if (f.evidence.kind === "present" && f.evidence.file && f.evidence.line) {
-                evHtml = '<div class="col" style="gap:2px;"><span class="mono xs" style="color:var(--code-foreground);">' + esc(f.evidence.file + ":" + f.evidence.line) + '</span>' + (f.evidence.detail ? '<span class="xs muted">' + esc(f.evidence.detail) + '</span>' : '') + '</div>';
-              } else if (f.evidence.kind === "absent") {
-                evHtml = '<div class="col" style="gap:2px;"><span class="mono xs muted">' + esc(f.evidence.file || f.file) + '</span><span class="xs muted">absent · ' + esc(String(f.evidence.scope?.fileCount ?? 0)) + ' files searched</span></div>';
-              }
-            }
-            return '<tr><td class="mono semibold nowrap">' + esc(f.id) + '</td><td><span class="badge badge-' + esc(f.sev) + '">' + esc(f.sev) + '</span></td><td class="mono xs nowrap">' + esc(f.repo) + '</td><td class="xs nowrap">' + esc(f.category) + '</td><td class="semibold">' + esc(f.title) + '</td><td>' + evHtml + '</td><td class="xs">' + esc(f.fix) + '</td></tr>';
-          }).join("") +
+          data.items.map(findingRow).join("") +
         '</tbody></table></div>';
     }
 
@@ -3928,15 +3974,28 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         searchTimer = setTimeout(resetResults, 120);
       });
 
+      table?.addEventListener("toggle", e => {
+        const group = e.target;
+        if (!group.matches("details[data-sites]")) return;
+        group.querySelector(".site-page").innerHTML = group.open ? siteList(Number(group.dataset.sites), 0) : "";
+      }, true);
+
       function bindPager(container, field, draw) {
         container?.addEventListener("click", e => {
           const button = e.target.closest("button[data-page]");
           if (!button) return;
-          if (container === table) clearTimeout(searchTimer);
-          state[field] = Number(button.dataset.page);
-          container.innerHTML = draw();
-          const next = container.querySelector('[data-pager="' + button.dataset.pager + '"]:enabled');
-          (next || container.querySelector("button:enabled"))?.focus({ preventScroll: true });
+          const group = button.closest("details[data-sites]");
+          const target = group ? group.querySelector(".site-page") : container;
+          const page = Number(button.dataset.page);
+          if (group) {
+            target.innerHTML = siteList(Number(group.dataset.sites), page);
+          } else {
+            if (container === table) clearTimeout(searchTimer);
+            state[field] = page;
+            target.innerHTML = draw();
+          }
+          const next = target.querySelector('[data-pager="' + button.dataset.pager + '"]:enabled');
+          (next || target.querySelector("button:enabled"))?.focus({ preventScroll: true });
         });
       }
       bindPager(table, "findingsPage", renderFindingsPage);

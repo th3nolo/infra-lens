@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { renderStudioHtml } from "../src/ui-template.mjs";
-import { exportMarkdown } from "../src/core.mjs";
+import { exportMarkdown, groupNativeFindings } from "../src/core.mjs";
 
 const cli = fileURLToPath(new URL("../bin/infra-lens.mjs", import.meta.url));
 const example = JSON.parse(readFileSync(new URL("../examples/acme-saas.json", import.meta.url)));
@@ -77,6 +77,58 @@ test("short reports disclose totals, group by rule, and retain full findings on 
   assert.equal(exportMarkdown(atLimit), exportMarkdown(atLimit, { fullFindings: true }));
 });
 
+function nativeSite(id, file, line, column, api = "example", sev = "medium", repo = "app") {
+  return {
+    id, file: file + ":" + line, category: "Native code", title: "Review " + api, repo, sev,
+    evidence: { kind: "present", file, line, column, detail: api + "()" },
+    fix: "Check the example", impact: "Review this example", nodeIds: [],
+  };
+}
+
+test("native groups keep every ID and column, including mixed levels and repeated lines", () => {
+  const input = [
+    nativeSite("A", "a|b.h", 10, 4),
+    nativeSite("B", "a|b.h", 10, 8, "other"),
+    nativeSite("C", "a|b.h", 10, 26, "example", "low"),
+    nativeSite("D", "a|b.h", 11, 3),
+    nativeSite("E", "a|b.h", 11, 3, "example", "low", "vendor"),
+    nativeSite("F", "other.h", 11, 3),
+    findings[0], findings[1],
+    { ...findings[2], category: "Native code" },
+  ];
+  const snapshot = structuredClone(input);
+  const rows = groupNativeFindings(input);
+  assert.equal(rows.length, 7);
+  assert.deepEqual(rows.map(r => r.first.id), ["A", "B", "E", "F", "F0", "F1", "F2"]);
+  assert.deepEqual(rows[0].sites, [input[0], input[2], input[3]]);
+  assert.equal(rows[0].lines.size, 2);
+  assert.deepEqual([...rows[0].levels], [["medium", 2], ["low", 1]]);
+  const spec = { ...example, findings: input };
+  const md = exportMarkdown(spec);
+  assert.match(md, /a\\\|b\.h/);
+  assert.match(md, /medium × 2.*low × 1.*example\(\).* 3 \| 2 \|.*10:4.*10:26.*11:3/);
+  assert.match(md, /\| F0 \|/);
+  assert.match(md, /\| F2 \|/);
+  assert.match(exportMarkdown({ ...spec, locale: "es" }), /Apariciones.*Líneas/);
+  const full = exportMarkdown(spec, { fullFindings: true });
+  assert.deepEqual([...full.matchAll(/^\| (\w+) \| (?:MEDIUM|LOW) \|/gm)].map(m => m[1]), input.map(f => f.id));
+  assert.match(full, /a\\\|b\.h:10:26/);
+  assert.deepEqual(input, snapshot);
+});
+
+test("200 and 201 occurrences group by file consistently and full exports keep all sites", () => {
+  const input = Array.from({ length: 201 }, (_, i) =>
+    nativeSite("X" + i, "u" + Math.floor(i / 2) + ".c", 1, 2 + i % 2));
+  for (const count of [200, 201]) {
+    const spec = { ...example, findings: input.slice(0, count) };
+    const md = exportMarkdown(spec);
+    const rows = [...md.matchAll(/^\| .*example\(\).* \| (\d+) \| 1 \|/gm)];
+    assert.equal(rows.length, Math.ceil(count / 2));
+    assert.equal(rows.reduce((sum, m) => sum + Number(m[1]), 0), count);
+    assert.equal(exportMarkdown(spec, { fullFindings: true }).match(/^\| X\d+ \|/gm).length, count);
+  }
+});
+
 // Runs in the exported Studio, with no test framework or runtime dependency.
 function checkStudio() {
   const result = { tabs: [], errors: [] };
@@ -139,13 +191,15 @@ function checkStudio() {
   }, 20);
 }
 
-test("headless Studio renders all six tabs and bounds both lists for 20,000 rows", {
+const browserTest = {
   skip: process.env.CHROME_BIN ? false : "Set CHROME_BIN to a dedicated test Chromium executable",
-}, t => {
+};
+
+function runStudio(t, spec, check) {
   const dir = scratch(t);
-  const html = renderStudioHtml(large);
+  const html = renderStudioHtml(spec);
   const file = join(dir, "report.html");
-  writeFileSync(file, html.replace("<body>", "<body><script>(" + checkStudio.toString() + ")();</script>"));
+  writeFileSync(file, html.replace("<body>", "<body><script>(" + check.toString() + ")();</script>"));
   const run = spawnSync(process.env.CHROME_BIN, [
     "--headless", "--no-first-run", "--disable-background-networking", "--disable-extensions",
     "--user-data-dir=" + join(dir, "profile"), "--virtual-time-budget=12000", "--dump-dom",
@@ -154,9 +208,79 @@ test("headless Studio renders all six tabs and bounds both lists for 20,000 rows
   assert.equal(run.status, 0, run.error?.message || run.stderr.slice(-500));
   const summary = run.stdout.match(/<pre>(\{[^<]+\})<\/pre>/);
   assert.ok(summary, "Browser did not complete the Studio interaction test");
-  assert.deepEqual(JSON.parse(summary[1]), {
+  return JSON.parse(summary[1]);
+}
+
+test("headless Studio renders all six tabs and bounds both lists for 20,000 rows", browserTest, t => {
+  assert.deepEqual(runStudio(t, large, checkStudio), {
     tabs: ["topology", "capacity", "multicloud", "compliance", "markdown", "iam"], errors: [],
     rows: 200, checks: 200, last: "F19999", filtered: 200, id: "F1", sameChecklist: true,
     exports: [6667, 6667, 6667], identical: true,
+  });
+});
+
+function checkNativeGroups() {
+  const one = s => document.querySelector(s);
+  const count = s => document.querySelectorAll(s).length;
+  const result = { errors: [] };
+  window.addEventListener("error", e => result.errors.push(e.message));
+  function nextUpdate(node) {
+    return new Promise(resolve => {
+      const observer = new MutationObserver(() => { observer.disconnect(); resolve(); });
+      observer.observe(node, { childList: true });
+    });
+  }
+  const timer = setInterval(async () => {
+    if (!window.__infraLens || !one("#findings-page")) return;
+    clearInterval(timer);
+    try {
+      const group = "details[data-sites]";
+      result.rows = count("#findings-page tbody tr");
+      result.summary = one(group + " summary").textContent;
+      result.initial = count(".native-sites li");
+      const opened = nextUpdate(one(group + " .site-page"));
+      one(group + " summary").click();
+      await opened;
+      result.visible = count(".native-sites li");
+      one(group + ' [data-pager="last"]').click();
+      result.last = one(".native-sites li:last-child").textContent;
+      const severity = one("#sev-filter");
+      severity.value = "medium";
+      severity.dispatchEvent(new Event("change"));
+      result.filtered = one(group + " summary").textContent;
+      result.closed = count(".native-sites li");
+      // Read the ticket text at the clipboard boundary. The other browser
+      // test covers both CSV downloads and this action on ungrouped data.
+      let text = "";
+      Object.defineProperty(navigator, "clipboard", { value: { writeText: async value => { text = value; } } });
+      one('[data-action="copy-tickets-md"]').click();
+      const ids = [...text.matchAll(/Finding ID:\*\* (N\d+)/g)].map(m => m[1]);
+      result.exported = ids.length;
+      result.ordered = ids.every((id, i) => id === "N" + (i * 2));
+      const search = one("#finding-search");
+      const refreshed = nextUpdate(one("#findings-page"));
+      search.value = "N19998";
+      search.dispatchEvent(new Event("input"));
+      await refreshed;
+      result.single = one("#findings-page tbody td").textContent;
+      result.ref = one("#findings-page .native-file").textContent;
+    } catch (err) {
+      result.errors.push(err.message);
+    } finally {
+      const pre = document.createElement("pre");
+      pre.textContent = JSON.stringify(result);
+      document.body.replaceChildren(pre);
+    }
+  }, 20);
+}
+
+test("a single 20,000-site file has paged locations and exports all filtered IDs", browserTest, t => {
+  const sites = findings.map((_, i) => nativeSite("N" + i, "demo.h", 1 + Math.floor(i / 2),
+    i % 2 ? 15 : 3, "example", i % 2 ? "low" : "medium"));
+  const spec = { ...example, findings: sites.concat(nativeSite("X", "other.h", 1, 2, "other", "low")) };
+  assert.deepEqual(runStudio(t, spec, checkNativeGroups), {
+    errors: [], rows: 2, summary: "20000 occurrences · 10000 lines", initial: 0, visible: 25,
+    last: "N19999lowL10000:15", filtered: "10000 occurrences · 10000 lines", closed: 0,
+    exported: 10000, ordered: true, single: "N19998", ref: "demo.h:10000:3",
   });
 });

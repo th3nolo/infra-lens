@@ -185,7 +185,7 @@ The scan reports how many files it analyzed and why it skipped the rest. Inspect
 
 The scanner reads C, C++, Objective-C and assembly alongside the other supported languages. It follows literal Makefile, Kbuild and Kconfig references without executing the build. Each build edge cites the line where the target appears, including targets in multiline assignments. For large native graphs, use the directory cards or search for a module path in Studio. Open a module to browse its incoming, outgoing and internal references. [Coverage and classification details](infra-lens/README.md#reading-a-scan) explain which files can influence the result.
 
-The scan separates all analyzed sources from the files used to identify the stack. Studio paginates large finding lists and keeps every matching ticket available for export. For a complete Markdown table, use `export-md --full-findings`. See [Reading a large report](infra-lens/README.md#reading-a-large-report).
+The scan separates all analyzed sources from the files used to identify the stack. Studio groups repeated native findings by file and API. Expand a row to review individual locations. Ticket exports keep every match across all pages. For a complete Markdown table, use `export-md --full-findings`. See [Reading a large report](infra-lens/README.md#reading-a-large-report).
 
 An automatic scan leaves costs, capacity, access policies and compliance unassessed. Supply those sections in an authored spec to use the corresponding reports and simulations. The [Acme example](infra-lens/examples/acme-saas.json) includes them.
 
