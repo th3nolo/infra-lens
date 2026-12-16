@@ -51,6 +51,9 @@ jobs:
       - name: Test source counts, repository kinds and control evidence
         run: node --test infra-lens/test/scan-profile.test.mjs
 
+      - name: Test offline finding explanations, provenance and CLI parity
+        run: node --test infra-lens/test/why-finding.test.mjs
+
       - name: Test offline Studio and exports with 20,000 findings
         env:
           CHROME_BIN: /usr/bin/google-chrome
@@ -94,11 +97,12 @@ jobs:
               { jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'infra_blast_radius', arguments: { env: 'recommended', nodeId: 'db' } } },
               { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'infra_layout', arguments: { env: 'recommended', force: true } } },
               { jsonrpc: '2.0', id: 10, method: 'tools/call', params: { name: 'infra_export_mermaid', arguments: { env: 'recommended' } } },
+              { jsonrpc: '2.0', id: 11, method: 'tools/call', params: { name: 'infra_why_finding', arguments: { findingId: 'F1' } } },
             ].map((x) => JSON.stringify(x)).join('\n') + '\n';
             const res = spawnSync('node', ['infra-lens/bin/infra-lens.mjs', 'mcp', '--spec', 'infra-lens/examples/acme-saas.json'], { input: reqs, encoding: 'utf8' });
             const out = res.stdout.trim().split('\n').map((l) => JSON.parse(l));
             if (out[0].result.serverInfo.version !== '2.3.0') throw new Error('Bad MCP version: ' + out[0].result.serverInfo.version);
-            if (out[1].result.tools.length !== 19) throw new Error('Expected 19 MCP tools, got ' + out[1].result.tools.length);
+            if (out[1].result.tools.length !== 20) throw new Error('Expected 20 MCP tools, got ' + out[1].result.tools.length);
             const toolNames = new Set(out[1].result.tools.map((t) => t.name));
             if (!toolNames.has('infra_layout') || !toolNames.has('infra_blast_radius') || !toolNames.has('infra_export_mermaid') || !toolNames.has('infra_changes')) throw new Error('Missing v2.3 MCP tools');
             if (out[2].result.resources.length !== 19) throw new Error('Expected 19 resources (12 base + 2 topology + 2 mermaid + 3 views), got ' + out[2].result.resources.length);
@@ -115,7 +119,10 @@ jobs:
             if (!laidOut.view?.nodes?.length || !laidOut.spec?.environments?.recommended?.nodes?.length) throw new Error('Bad infra_layout response');
             const mmdText = out[9].result.content[0].text;
             if (!mmdText.includes('flowchart LR') || !mmdText.includes('subgraph')) throw new Error('Bad infra_export_mermaid response');
-            console.log('MCP JSON-RPC 2.0 v2.3.0 (19 tools) protocol checks PASSED');
+            if (!toolNames.has('infra_why_finding')) throw new Error('Missing infra_why_finding');
+            const explanation = JSON.parse(out[10].result.content[0].text);
+            if (explanation.findingId !== 'F1' || explanation.excerpt !== null || explanation.rule !== null) throw new Error('Unexpected evidence for authored F1');
+            console.log('MCP JSON-RPC 2.0 v2.3.0 (20 tools) protocol checks PASSED');
           "
 
       - name: Verify PR Architecture Diff GitHub Action (env-diff & two-spec modes)

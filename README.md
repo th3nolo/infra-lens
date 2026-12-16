@@ -39,7 +39,7 @@
 | :--- | :--- |
 | Scans manifests, code, native builds, and IaC into `infra-spec.json`, then renders HTML, Mermaid, Markdown, and Jira/Linear CSVs. | Does not deploy or mutate cloud resources (use Terraform, Pulumi, CDK, or Bicep). |
 | Evaluates static graph reachability and user-defined capacity/cost formulas locally. | Does not connect to cloud accounts, billing APIs, or live clusters. Zero credentials or network calls. |
-| Exposes the spec via UNIX CLI (`--ndjson`, `--tsv`), a 19-tool stdio MCP server, `openai/mcpfs`, and a PR Action. | Does not replace live APM, observability, or CVE/secret scanners. Automatic scans leave costs, capacity, access policies, and compliance unassessed unless authored. |
+| Exposes the spec via UNIX CLI (`--ndjson`, `--tsv`), a 20-tool stdio MCP server, `openai/mcpfs`, and a PR Action. | Does not replace live APM, observability, or CVE/secret scanners. Automatic scans leave costs, capacity, access policies, and compliance unassessed unless authored. |
 
 ## Quickstart
 
@@ -137,6 +137,8 @@ node infra-lens/bin/infra-lens.mjs scan . --save
 node infra-lens/bin/infra-lens.mjs changes --json
 ```
 
+Use [`infra-lens why S1 --spec infra-spec.json`](infra-lens/README.md#explain-a-finding) to inspect the recorded rule, severity, evidence and revision for a finding in that report. Add `--include-excerpts` at scan time only if the report may contain source code.
+
 ### Query, simulate, and export
 
 Set `INFRA_LENS_SPEC` once (or pass `--spec <path>`) to keep pipelines short:
@@ -170,7 +172,7 @@ Run `node infra-lens/bin/infra-lens.mjs help` for all commands and options.
 
 ## MCP and `mcpfs`
 
-`infra-lens mcp` runs a local stdio JSON-RPC 2.0 server exposing **19 tools**, **`12 + 2N + V` virtual resources** (`summary.md`, `findings.ndjson`, `tickets-jira.csv`, `topology-<env>.json`, `diagram-<env>.mmd`, `internals-<viewId>.json`, plus `coverage.json` on scanned specs), and 2 prompts. See the [MCP scope decision](docs/mcp-scope.md) for what stays in the server versus the client.
+`infra-lens mcp` runs a local stdio JSON-RPC 2.0 server exposing **20 tools**, **`12 + 2N + V` virtual resources** (`summary.md`, `findings.ndjson`, `tickets-jira.csv`, `topology-<env>.json`, `diagram-<env>.mmd`, `internals-<viewId>.json`, plus `coverage.json` on scanned specs), and 2 prompts. See the [MCP scope decision](docs/mcp-scope.md) for what stays in the server versus the client.
 
 ### Client config
 
@@ -205,12 +207,13 @@ node infra-lens/bin/infra-lens.mjs materialize --spec infra-lens/examples/acme-s
 ```
 
 <details>
-<summary>All 19 MCP tools</summary>
+<summary>All 20 MCP tools</summary>
 
 | Tool | Purpose |
 | :--- | :--- |
 | `infra_nodes` | List environment nodes with status, stack, files, and notes |
 | `infra_findings` | Filter findings by severity, repo, category, or `nodeId` |
+| `infra_why_finding` | Explain one `findingId` using the saved rule, location or search scope, optional source excerpt and scan metadata |
 | `infra_capacity` | Run capacity math (`connection-pool`, `serverless-concurrency`, `k8s-replicas`) |
 | `infra_cost` | Estimate monthly cost by scenario or tier |
 | `infra_scale` | Read stateless/stateful matrix, scaling stages, and chaos tests |
@@ -284,11 +287,11 @@ flowchart LR
 
 ### Process and concurrency model
 
-`infra-lens` uses no worker threads, cluster pools, or shared mutable state. `infra-lens mcp` runs one `readline` loop over `stdin`, reloads `infra-spec.json` via `readFileSync` on every request (so edits apply immediately), and handles one request at a time per process. Scale concurrently by running one MCP process per client against the same read-only spec file.
+`infra-lens mcp` handles one request at a time per process. It checks the spec's file identity, size and timestamps and reloads the JSON when they change. If the current file is unreadable, `infra_why_finding` returns an error to avoid quoting a stale snapshot. For concurrent clients, run one MCP process per client against the same read-only spec.
 
 ```mermaid
 flowchart TB
-    Spec[("infra-spec.json\n(read-only, reloaded per call)")]
+    Spec[("infra-spec.json\n(read-only, reloaded on change)")]
 
     subgraph P1["MCP Process 1 (Client A)"]
       R1["stdin readline"] --> D1["sync dispatchTool()"] --> O1["stdout JSON-RPC"]
@@ -302,8 +305,8 @@ flowchart TB
       C3["one-shot execution"]
     end
 
-    Spec -.->|"readFileSync()"| D1
-    Spec -.->|"readFileSync()"| D2
+    Spec -.->|"reload on change"| D1
+    Spec -.->|"reload on change"| D2
     Spec -.->|"readFileSync()"| C3
 ```
 

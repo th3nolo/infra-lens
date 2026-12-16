@@ -33,13 +33,14 @@ import {
   saveScanGraph,
   searchSpec,
   simulateCapacity,
+  whyFinding,
 } from "../src/engine.mjs";
 import { buildResources, runMcpServer } from "../src/mcp-server.mjs";
 import { scanRepository, VALID_REPO_KINDS } from "../src/scanner.mjs";
 import { describeCoverage } from "../src/scan-inputs.mjs";
 import { renderStudioHtml } from "../src/ui-template.mjs";
+import { TOOL_VERSION as CLI_VERSION } from "../src/scan-provenance.mjs";
 
-const CLI_VERSION = "2.3.0";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 function resolveSpecPath(flags) {
@@ -83,7 +84,8 @@ function parseCliArgs(argv) {
         flags[raw.slice(0, eqIdx)] = raw.slice(eqIdx + 1);
       } else {
         const next = argv[i + 1];
-        if (!next || next.startsWith("--")) {
+        const excerptSwitch = raw === "include-excerpts" || raw === "includeExcerpts";
+        if (!next || next.startsWith("--") || (excerptSwitch && positionals.length === 1 && parseBoolFlag(next) === undefined)) {
           flags[raw] = true;
         } else {
           flags[raw] = next;
@@ -175,6 +177,7 @@ function printHelp() {
     "  blast-radius [id]   [--env <envKey>] [--view <viewId>] --node|--nodeId <id> [--json|--ndjson|--tsv] Simulate single-node failure propagation",
     "  layout              [--out <spec.json>] [--env <envKey>] [--view <viewId>] [--force] Deterministic auto-layout & Liang-Barsky orthogonal edge router",
     "  findings            [--sev critical|high|medium|low] [--repo <name>] [--category <kw>] [--node <id>]",
+    "  why <findingId>     --spec <spec.json> Explain one recorded finding without opening the repository",
     "  capacity            [--tier <id>] [--maxInstances|--inst N] [--workerInstances N] [--apiPool|--api N] [--workerPool|--worker N] [--jobPool|--job N] [--rps N --avgDurationMs N] [--serviceCount N --replicasPerService N]",
     "  cost                [--scenario <id>] [--tier <id>] [--sla true|false|--no-sla] [--apiInstances N] [--workerVcpu|--worker-vcpu N] [--activeHours|--sseHours|--sse-hours N] [--stagingMode off|zero|on] [--cdnFrontend|--no-gcs] [--wafEnabled]",
     "  scale               Stateless vs stateful matrix, scaling stages, and capacity tests",
@@ -187,7 +190,7 @@ function printHelp() {
     "  export-env          --env <envKey> [--out <env.json>]",
     "  tickets             [--format json|jira-csv|linear-csv|md] [--sev ...] [--repo ...] [--from|--fromEnv <A> --to|--toEnv <B>] [--out <file>]",
     "  self-hosted         Inspect self-hosted/bare-metal playbook & cloud graduation triggers",
-    `  scan [repoPath]     [--repoPath <dir>] [--name|--projectName <project>] [--org|--orgName <org>] [--kind ${VALID_REPO_KINDS.join("|")}] [--save] [--state <dir>] [--since <prev.json>] [--out <spec.json>]`,
+    `  scan [repoPath]     [--repoPath <dir>] [--name|--projectName <project>] [--org|--orgName <org>] [--kind ${VALID_REPO_KINDS.join("|")}] [--include-excerpts] [--save] [--state <dir>] [--since <prev.json>] [--out <spec.json>]`,
     "  changes             [--project <id>] [--spec <cur.json>] [--previous <prev.json>] [--state <dir>] [--json|--ndjson|--tsv|--md] Diff two persisted repository scan graphs over time",
     "  build-ui            --spec <spec.json> [--out <studio.html>] [--no-compress] Build standalone offline Studio HTML",
     "  export-md           --spec <spec.json> [--out <report.md>] [--full-findings] Group findings above 200 by default",
@@ -372,6 +375,13 @@ try {
       } else {
         process.stdout.write(JSON.stringify(res, null, 2) + "\n");
       }
+      break;
+    }
+
+    case "why": {
+      const ids = [merged.findingId, merged["finding-id"], ...rest].filter(x => x !== undefined);
+      if (ids.length !== 1) throw new Error("Supply exactly one findingId.");
+      emit(whyFinding(loadSpec(resolveSpecPath(merged)), ids[0]), merged);
       break;
     }
 
@@ -575,6 +585,7 @@ try {
       const target = merged.repoPath || rest[0] || ".";
       let scanned = scanRepository(target, merged.projectName || merged.name, merged.orgName || merged.org, {
         kind: merged.kind,
+        includeExcerpts: parseBoolFlag(merged["include-excerpts"] ?? merged.includeExcerpts, false),
       });
       const { coverage } = scanned.project;
       if (coverage.skipped.length) {
@@ -720,6 +731,7 @@ try {
       const toolMap = {
         infra_nodes: "nodes",
         infra_findings: "findings",
+        infra_why_finding: "why",
         infra_capacity: "capacity",
         infra_cost: "cost",
         infra_scale: "scale",

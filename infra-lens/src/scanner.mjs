@@ -4,9 +4,43 @@ import { nativeModules, parseBuildFile } from "./native-build.mjs";
 import { checkNativeCalls } from "./native-checks.mjs";
 import { kernelProfile, sourceProfile } from "./source-profile.mjs";
 import { controlPattern, createControls, describeControls, inspectControls } from "./control-evidence.mjs";
+import { beginRevision, captureExcerpts, scanMetadata } from "./scan-provenance.mjs";
 
 const { dirname } = posix;
 export const VALID_REPO_KINDS = ["service", "mcp-server", "cli", "library", "os-kernel", "unknown"];
+
+const CHECKS = {
+  headers: {
+    id: "nginx-security-headers", version: 1, severity: "high",
+    threshold: "Nginx server or listener detected and no CSP header found in the scanned proxy configuration.",
+    limitation: "A downstream service or another proxy may set the header.",
+  },
+  buffering: {
+    id: "nginx-proxy-buffering", version: 1, severity: "medium",
+    threshold: "An Nginx proxy_pass directive was found and no proxy_buffering off setting was detected.",
+    limitation: "The scan does not establish whether this route uses streaming.",
+  },
+  docker: {
+    id: "docker-ci", version: 1, severity: "medium",
+    threshold: "A Dockerfile and CI configuration were found with no recognized container build step.",
+    limitation: "External jobs and indirect build commands may be outside the scan.",
+  },
+  iac: {
+    id: "iac", version: 1, severity: "high",
+    threshold: "Service checks enabled and zero supported infrastructure manifests detected.",
+    limitation: "Deployment manifests may live in another repository.",
+  },
+  otel: {
+    id: "observability-otel", version: 1, severity: "medium",
+    threshold: "Service checks enabled and no recognized tracing or APM evidence in the searched files.",
+    limitation: "The scan cannot establish runtime telemetry coverage.",
+  },
+  rateLimit: {
+    id: "rate-limiting", version: 1, severity: "high",
+    threshold: "Service checks enabled and no recognized rate limiting evidence in the searched files.",
+    limitation: "Upstream controls may be managed outside this repository.",
+  },
+};
 
 const SERVER_FRAMEWORK_DEPS = new Set([
   "express", "fastify", "hono", "koa", "@nestjs/core", "@hapi/hapi",
@@ -385,7 +419,8 @@ function findServer(path, text) {
   return firstMatch(path, code, check.re);
 }
 
-function collectEvidence(root, name) {
+function collectEvidence(root, name, revision, includeExcerpts) {
+  const excerpts = new Map();
   const servers = [];
   const sourceFiles = [];
   const nativeSources = [];
@@ -434,13 +469,23 @@ function collectEvidence(root, name) {
   let searched = 0;
   let checkedNativeSources = false;
 
-  const coverage = scanInputs(root, ({ path, language, types, product, tooling, utility, fragment, text }) => {
+  const coverage = scanInputs(root, ({ path, language, types, product, tooling, utility, fragment, text, bytes }) => {
+    revision?.check(path, bytes);
     if (fragment) return recordBuild(path, text);
     const record = (key) => (byType[key] ??= []).push(path);
-    const hit = (key, pattern) => signals[key] ??= firstMatch(path, text, pattern);
+    const hit = (key, pattern) => {
+      if (signals[key]) return;
+      const match = firstMatch(path, text, pattern);
+      signals[key] = match;
+      if (includeExcerpts && match && ["nginxServer", "proxyPass", "dockerFrom", "ciJobs"].includes(key)) {
+        captureExcerpts(excerpts, bytes, [match]);
+      }
+    };
     if (NATIVE_LANGUAGES.has(language) && language !== "Assembly") {
       checkedNativeSources = true;
-      for (const finding of checkNativeCalls(path, text)) nativeFindings.push(finding);
+      const sites = checkNativeCalls(path, text);
+      if (includeExcerpts && sites.length) captureExcerpts(excerpts, bytes, sites.map(f => f.evidence));
+      for (const finding of sites) nativeFindings.push(finding);
     }
     if (types.has("ci") && !tooling) {
       record("ci");
@@ -512,7 +557,7 @@ function collectEvidence(root, name) {
     }
   }, { included: explicitlyIncluded, includes });
   return {
-    coverage, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls,
+    coverage, excerpts, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls,
     versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities,
   };
 }
@@ -661,10 +706,12 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   const root = resolve(repoPath);
   const name = projectName || basename(root);
   const org = orgName || "Organization";
+  const revision = beginRevision(root);
+  const includeExcerpts = opts?.includeExcerpts === true;
   const {
-    coverage, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls,
+    coverage, excerpts, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls,
     versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities,
-  } = collectEvidence(root, name);
+  } = collectEvidence(root, name, revision, includeExcerpts);
   const coverageText = describeCoverage(coverage);
   const {
     docker: dockerfiles = [], compose: composeFiles = [], ci: ciFiles = [], manifest: manifestFiles = [],
@@ -813,7 +860,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     );
   }
   if (dockerfiles.length > 0 && ciFiles.length > 0) appliedRules.applied.push("docker-ci");
-  if (usesNginx) appliedRules.applied.push("nginx-security-headers");
+  if (usesNginx) appliedRules.applied.push(CHECKS.headers.id, CHECKS.buffering.id);
 
   if (checkedNativeSources) appliedRules.applied.push("native-calls");
 
@@ -829,39 +876,25 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   const nodes = [];
   const edges = [];
   const findings = [];
-  let fid = 1;
-  const addFinding = (sev, repo, category, nodeIds, title, evidence, impact, fix) => {
-    if (!evidence || typeof evidence !== "object") return;
-    if (evidence.kind === "present") {
-      if (!evidence.file || evidence.file === "." || !Number.isInteger(evidence.line) || evidence.line < 1) return;
-      findings.push({
-        id: `S${fid++}`,
-        sev,
-        repo,
-        category,
-        nodeIds,
-        title,
-        file: `${evidence.file}:${evidence.line}`,
-        evidence,
-        impact,
-        fix,
-      });
-    } else if (evidence.kind === "absent") {
-      const safeFile = (!evidence.file || evidence.file === ".") ? primaryAnchorFile : evidence.file;
-      if (!safeFile) return;
-      findings.push({
-        id: `S${fid++}`,
-        sev,
-        repo,
-        category,
-        nodeIds,
-        title,
-        file: safeFile,
-        evidence: { ...evidence, file: safeFile },
-        impact,
-        fix,
-      });
-    }
+  // Store each rule definition once in the snapshot. A future release can
+  // explain this scan without consulting its own (possibly changed) rules.
+  const rules = {};
+  const addFinding = (rule, repo, category, nodeIds, title, evidence, impact, fix) => {
+    if (evidence?.kind === "absent") {
+      const file = evidence.file && evidence.file !== "." ? evidence.file : primaryAnchorFile;
+      if (!file) return;
+      evidence = { ...evidence, file };
+    } else if (evidence?.kind !== "present" || !evidence.file || evidence.file === "."
+      || !Number.isInteger(evidence.line) || evidence.line < 1) return;
+
+    const { id, version, severity: sev, threshold, limitation } = rule;
+    rules[id] ??= { version, threshold, limitation, severityRule: `Every match of ${id} v${version} is assigned ${sev}.` };
+    const file = evidence.kind === "present" ? `${evidence.file}:${evidence.line}` : evidence.file;
+    findings.push({
+      id: `S${findings.length + 1}`, sev, repo, category, nodeIds, title, file, evidence, impact, fix,
+      rule: { id, version },
+      ...(evidence.kind === "present" ? excerpts.get(file) : undefined),
+    });
   };
 
   const hasProxy = Boolean(proxyKind);
@@ -949,12 +982,12 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     edges.push(buildOrthogonalEdge(clientNode, proxyNode, "HTTPS", ["browser"]));
     if (usesNginx && !hasCsp && nginxFiles.length > 0) {
       if (signals.nginxServer) {
-        addFinding("high", "edge", "Security Headers", ["proxy"], "Missing Content-Security-Policy in Nginx", { kind: "present", ...signals.nginxServer }, "No browser-level XSS/data-exfiltration containment.", "Define strict CSP header in Nginx security-headers snippet.");
+        addFinding(CHECKS.headers, "edge", "Security Headers", ["proxy"], "Missing Content-Security-Policy in Nginx", { kind: "present", ...signals.nginxServer }, "No browser-level XSS/data-exfiltration containment.", "Define strict CSP header in Nginx security-headers snippet.");
       }
     }
     if (usesNginx && !hasSseSafe && nginxFiles.length > 0) {
       if (signals.proxyPass) {
-        addFinding("medium", "edge", "Streaming / Proxy", ["proxy"], "Nginx proxy_buffering not disabled for streaming", { kind: "present", ...signals.proxyPass }, "Default buffering stalls SSE/streaming responses and drops idle streams at 60s.", "Add proxy_buffering off and extended proxy_read_timeout on streaming locations.");
+        addFinding(CHECKS.buffering, "edge", "Streaming / Proxy", ["proxy"], "Nginx proxy_buffering not disabled for streaming", { kind: "present", ...signals.proxyPass }, "Default buffering stalls SSE/streaming responses and drops idle streams at 60s.", "Add proxy_buffering off and extended proxy_read_timeout on streaming locations.");
       }
     }
   }
@@ -1065,9 +1098,9 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     }
   });
 
-  for (const { title, impact, fix, evidence: hit } of nativeFindings) {
+  for (const { rule, title, impact, fix, evidence: hit } of nativeFindings) {
     const owner = nodesByDir.get(dirname(hit.file));
-    addFinding("medium", owner?.repo || "cross", "Native code", owner ? [owner.id] : [], title, hit, impact, fix);
+    addFinding(rule, owner?.repo || "cross", "Native code", owner ? [owner.id] : [], title, hit, impact, fix);
   }
 
   // Kind-gated, evidence-backed findings (Issues #3 & #4)
@@ -1076,7 +1109,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
 
   if (runServiceRules && primaryAnchorFile && !usesIac) {
     addFinding(
-      "high",
+      CHECKS.iac,
       "cross",
       "IaC / CD",
       primaryNodeIds,
@@ -1095,7 +1128,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     const presentMatch = signals.ciJobs || signals.dockerFrom;
     if (presentMatch) {
       addFinding(
-        "medium",
+        CHECKS.docker,
         "cross",
         "CI/CD",
         ciNode ? [ciNode.id, primaryApp.id] : primaryNodeIds,
@@ -1108,7 +1141,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   }
   if (runServiceRules && searched && controls.otel.status === "not-detected") {
     addFinding(
-      "medium",
+      CHECKS.otel,
       primaryApp?.repo || "cross",
       "Observability",
       primaryNodeIds,
@@ -1125,7 +1158,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   }
   if (runServiceRules && searched && controls.rateLimit.status === "not-detected") {
     addFinding(
-      "high",
+      CHECKS.rateLimit,
       "cross",
       "Security",
       primaryNodeIds,
@@ -1188,6 +1221,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     schemaVersion: "2.3.0",
     specVersion: "2.3",
     locale: "en",
+    scanMeta: scanMetadata(revision, repoKind, overrideKind, coverage, appliedRules, rules, includeExcerpts),
     project: {
       id: slugify(name), name, org, kind: repoKind, kindSignal, appliedRules,
       coverage, ...profile.fields,

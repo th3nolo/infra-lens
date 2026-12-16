@@ -4,11 +4,11 @@ Decision for [#29](https://github.com/th3nolo/infra-lens/issues/29) · December 
 
 Infra Lens computes answers from a portable architecture spec. The client handles the conversation. An answer should identify its source, label any inference and say when the snapshot lacks the requested information.
 
-The first release in this sequence improves scan evidence and large reports. It adds no MCP tools. **In** below means a subsequent implementation has a defined use case. **Later** means the use case still needs evidence or data. **Out** describes a product boundary.
+The first release in this sequence improved scan evidence and large reports. The next step adds one explanation tool. **In** means a subsequent implementation has a defined use case. **Later** means the use case still needs evidence or data. **Out** describes a product boundary.
 
 | Capability | Decision | What the user can rely on |
 | --- | --- | --- |
-| [Explain a finding](https://github.com/th3nolo/infra-lens/issues/30) | In | Show the rule, scope, recorded location and available revision metadata. Say when the snapshot lacks an excerpt. |
+| [Explain a finding](https://github.com/th3nolo/infra-lens/issues/30) | Implemented | [CLI and MCP](../infra-lens/README.md#explain-a-finding) explain the recorded rule, scope, location and revision. Capturing literal source requires an explicit scan option. |
 | [Plain-language router](https://github.com/th3nolo/infra-lens/issues/31) | Later | First measure the questions that existing MCP clients miss when they can call the graph tools directly. A second parser would introduce another vocabulary and ambiguity. |
 | [Citations for impact analysis](https://github.com/th3nolo/infra-lens/issues/32) | In | Each step should cite a declaration or identify the inference. Reachability in a model cannot establish a production outage. |
 | [Path between components](https://github.com/th3nolo/infra-lens/issues/33) | In | Return a bounded, reproducible path in one view. Distinguish a missing path, a different view and an incomplete search. |

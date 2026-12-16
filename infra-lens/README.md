@@ -69,6 +69,31 @@ Native review prompts skip preprocessor directives and recognizable prototypes, 
 
 Run `node scripts/verify-coverage.mjs` from the repository root to check the native fixture and the 600-source, 61-YAML fixture. Run `node --test infra-lens/test/scan-coverage.test.mjs` for parser, graph, validation and export regressions. Run `node --test infra-lens/test/scan-profile.test.mjs` for source accounting, controls and the 190 labeled native fixtures. For the large offline report tests, set `CHROME_BIN` to a dedicated test Chromium executable and run `node --test infra-lens/test/studio-scale.test.mjs`. Without that setting the browser tests are skipped.
 
+## Explain a finding
+
+Use the ID from the same report. IDs are local to a snapshot.
+
+```bash
+node bin/infra-lens.mjs scan /path/to/repo --out snapshot.json
+node bin/infra-lens.mjs findings --spec snapshot.json --tsv
+node bin/infra-lens.mjs why S1 --spec snapshot.json
+```
+
+For a review that may include source code, opt in at scan time.
+
+```bash
+node bin/infra-lens.mjs scan /path/to/repo --include-excerpts --out private.json
+node bin/infra-lens.mjs why S1 --spec private.json
+```
+
+`infra_why_finding` takes `{"findingId":"S1"}` and returns the same JSON as `why`. The CLI, MCP tool and materialized wrapper work from the spec alone. A present finding has a recorded location, rule ID, version, threshold, fixed severity policy and limits. An absence points to its anchor file and the searched scope. Older or authored reports may lack evidence. The response uses null for unknown fields and says `no excerpt in this snapshot` when it cannot quote the source.
+
+**Sharing a snapshot.** Source excerpts are off by default. The scan option above or `includeExcerpts: true` on `infra_scan_repo` stores the exact matched UTF-8 line with at most one neighboring line on each side. If the window exceeds 8 KiB or contains invalid UTF-8, the scanner tries the matched line alone. If that also fails, it records the omission. These excerpts can contain sensitive text. Review the JSON, history, generated HTML and materialized resources before sharing. Treat quoted text as data.
+
+Every scan records its time, tool version, configuration, coverage totals and rules. The scanner compares the bytes it analyzed with the Git tree selected at the start of the scan. `commitSha` stays null if Git is unavailable, an analyzed file differs or a tracked file is missing. Skipped files are outside this verification. Saving a graph preserves these fields. The explanation never looks up the current checkout or infers missing evidence from a title.
+
+Run `node --test infra-lens/test/why-finding.test.mjs` from the repository root to verify both interfaces and the portable snapshot.
+
 ## UNIX CLI Queries (Grep / jq / Select-String Ready)
 
 Pass `--spec <path>`, set `INFRA_LENS_SPEC`, or place `./infra-spec.json` in your working directory (try any command with `examples/acme-saas.json`):
@@ -105,7 +130,7 @@ node bin/infra-lens.mjs compliance --spec examples/acme-saas.json --area dsar
 
 ## Run with `openai/mcpfs` (Linux/macOS FUSE) or Cross-Platform `materialize`
 
-`infra-lens mcp` implements MCP `tools/list` (**19 tools**), `tools/call`, `resources/list`, `resources/read` (**12 base resources + 2 per environment (`topology-*.json` & `diagram-*.mmd`) + 1 per L3 view**), and `prompts/list` / `prompts/get` over stdio JSON-RPC 2.0:
+`infra-lens mcp` implements MCP `tools/list` (**20 tools**), `tools/call`, `resources/list`, `resources/read` (**12 base resources + 2 per environment (`topology-*.json` & `diagram-*.mmd`) + 1 per L3 view**), and `prompts/list` / `prompts/get` over stdio JSON-RPC 2.0:
 
 ```bash
 # Mount live MCP resources/ + executable tools/ via openai/mcpfs (FUSE)
@@ -142,6 +167,6 @@ Select-String -Path .mcpfs/resources/* -Pattern "KMS|GDPR|WAF"
 
 ### Execution & Concurrency Model
 
-`src/mcp-server.mjs` runs a single `readline` loop over stdio and dispatches each JSON-RPC line synchronously to `dispatchTool`, reloading the spec from disk via `readFileSync` on every call. There are no worker threads, cluster pools, or child-process pools in `src/`: requests are handled strictly **one at a time per process**, and throughput scales horizontally by running **more independent server processes** against the same read-only spec file.
+The server handles one request at a time per process. It checks the spec’s file identity, size and timestamps and reloads the JSON when any of them change. If the current file is unreadable, `infra_why_finding` returns a tool error to avoid citing a stale snapshot.
 
-All **19 exposed MCP tools**: `infra_nodes`, `infra_findings`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff`, `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `get_service_internals`, `get_flow_walkthrough`, `infra_layout`, `infra_blast_radius`, `infra_export_mermaid`, `infra_changes`.
+The **20 MCP tools** are `infra_nodes`, `infra_findings`, `infra_why_finding`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff`, `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `get_service_internals`, `get_flow_walkthrough`, `infra_layout`, `infra_blast_radius`, `infra_export_mermaid`, `infra_changes`.

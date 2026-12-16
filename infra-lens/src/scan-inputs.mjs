@@ -201,7 +201,7 @@ export function scanInputs(root, analyze, { included = () => false, includes = [
     const tooling = utility || TOOLING_DIRS.has(top) || NON_PRODUCT_PATH_RE.test(path) || (ambiguous && !native && !explicit);
     const product = !tooling && !CI_META_DIRS.has(top) && !types.has("ci");
     if ((fragment || product) && types.has("build")) buildPaths.add(path);
-    analyze({ path, language, types, product, tooling, utility, fragment, text: data.toString("utf8") });
+    analyze({ path, language, types, product, tooling, utility, fragment, bytes: data, text: data.toString("utf8") });
     analyzed.push(path);
   }
   analyzed.sort();

@@ -78,7 +78,7 @@ node infra-lens/bin/infra-lens.mjs findings --spec infra-spec.json --ndjson | jq
 
 ## 2. Mounting Live with `openai/mcpfs` (Linux / macOS FUSE)
 
-Because `infra-lens mcp` implements MCP `tools/list` (**18 tools**), `tools/call`, `resources/list`, `resources/read` (**`12 + 2N + V` resources**: 11 base + `flows.json` + 2 per environment (`topology-*.json` & `diagram-*.mmd`) + 1 per child view), and `prompts/list` / `prompts/get` over stdio JSON-RPC 2.0, it mounts cleanly via [`github.com/openai/mcpfs`](https://github.com/openai/mcpfs) using its `mcpfs-fusefs` FUSE binary and `stdio://` URI:
+Because `infra-lens mcp` implements MCP `tools/list` (**20 tools**), `tools/call`, `resources/list`, `resources/read` (**`12 + 2N + V` resources**: 11 base + `flows.json` + 2 per environment (`topology-*.json` & `diagram-*.mmd`) + 1 per child view), and `prompts/list` / `prompts/get` over stdio JSON-RPC 2.0, it mounts cleanly via [`github.com/openai/mcpfs`](https://github.com/openai/mcpfs) using its `mcpfs-fusefs` FUSE binary and `stdio://` URI:
 
 ```bash
 # Mount live MCP server as a local UNIX filesystem via openai/mcpfs
@@ -136,7 +136,9 @@ Select-String -Path infra-lens/.mcpfs/resources/* -Pattern "KMS|GDPR|SPOF"
 
 ### Execution Model & Scaling
 
-`infra-lens/src/mcp-server.mjs` runs a single `readline` loop over stdio and dispatches each request synchronously to `dispatchTool`, reloading the spec with `readFileSync` on every call. There are no worker threads, cluster workers, or child-process pools — requests execute strictly one at a time per process. To scale throughput across multiple agents or clients, run additional independent `infra-lens mcp` processes against the same spec file.
+The server handles one request at a time per process. It checks the spec’s file identity, size and timestamps and reloads the JSON when any of them change. If the current file is unreadable, `infra_why_finding` returns a tool error to avoid citing a stale snapshot.
 
-All **18 MCP tools**:
-`infra_nodes`, `infra_findings`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff` (supports both `fromEnv`/`toEnv` and L3 `fromView`/`toView`), `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `infra_layout` (deterministic auto-layout + Liang-Barsky orthogonal router), `infra_blast_radius` (failure-propagation simulator), `infra_export_mermaid` (Mermaid flowchart export for L2/L3/all views), `get_service_internals`, `get_flow_walkthrough`.
+The **20 MCP tools** are
+`infra_nodes`, `infra_findings`, `infra_why_finding`, `infra_changes`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff` (supports both `fromEnv`/`toEnv` and L3 `fromView`/`toView`), `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `infra_layout` (deterministic auto-layout + Liang-Barsky orthogonal router), `infra_blast_radius` (failure-propagation simulator), `infra_export_mermaid` (Mermaid flowchart export for L2/L3/all views), `get_service_internals`, `get_flow_walkthrough`.
+
+Use `infra_why_finding` with `{"findingId":"S1"}` or `infra-lens why S1 --spec snapshot.json`. The answer uses only the loaded snapshot. To store verbatim source text in a report, explicitly use `--include-excerpts` at scan time. See the [explanation guide](../../../../infra-lens/README.md#explain-a-finding).
