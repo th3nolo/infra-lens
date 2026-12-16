@@ -107,7 +107,7 @@ npm run example:mermaid  # -> infra-lens/dist/acme-saas-infra.mmd
       <img src="assets/studio-blast.png" alt="Blast-radius simulator" width="100%" />
       <br />
       <strong>Blast-Radius Reachability (<code>B</code>)</strong><br />
-      Click any node to highlight direct (<code>HOP 1</code>) and transitive (<code>HOP 2+</code>) dependents and linked findings.
+      Click a node to trace possible impacts, inspect the evidence or inference behind each step and see recorded contacts and linked findings.
     </td>
     <td width="50%" valign="top">
       <img src="assets/studio-capacity.png" alt="Capacity and cost simulator" width="100%" />
@@ -240,7 +240,7 @@ node infra-lens/bin/infra-lens.mjs materialize --spec infra-lens/examples/acme-s
 | `infra_self_hosted` | Read self-hosted playbook and cloud graduation triggers |
 | `infra_scan_repo` | Scan a local repository into a starter spec |
 | `infra_layout` | Auto-layout nodes, zones, and orthogonal edges |
-| `infra_blast_radius` | Trace single-node failure reachability across L2/L3 views |
+| [`infra_blast_radius`](infra-lens/README.md#trace-impact-with-evidence) | Trace one node through a view with citations, explicit inferences, contacts, findings and gaps in observed dependencies |
 | `infra_export_mermaid` | Export an environment, child view, or all views as Mermaid |
 | `infra_changes` | Diff two persisted scan graphs over time |
 
@@ -299,7 +299,7 @@ flowchart LR
 
 ### Process and concurrency model
 
-`infra-lens mcp` handles one request at a time per process. It checks the spec's file identity, size and timestamps and reloads the JSON when they change. If the current file is unreadable, `infra_why_finding` returns an error to avoid quoting a stale snapshot. For concurrent clients, run one MCP process per client against the same read-only spec.
+`infra-lens mcp` handles one request at a time per process. It checks the spec's file identity, size and timestamps and reloads the JSON when they change. If the current file is unreadable, `infra_why_finding` and `infra_blast_radius` return an error to avoid quoting a stale snapshot. For concurrent clients, run one MCP process per client against the same read-only spec.
 
 ```mermaid
 flowchart TB

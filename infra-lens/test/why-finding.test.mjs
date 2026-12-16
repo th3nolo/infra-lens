@@ -215,6 +215,18 @@ test("why is discoverable and portable across CLI, MCP stdio and materialized to
   assert.equal((await ask("S1")).isError, true);
   writeFileSync(path, JSON.stringify(spec));
   assert.deepEqual(JSON.parse((await ask("S1")).content[0].text), expected);
+  const impact = () => call("tools/call", { name: "infra_blast_radius", arguments: { nodeId: "a" } });
+  const edge = { from: "a", to: "b", evidence: { file: "app", line: 1, kind: "build", excerpt: "first" } };
+  const view = { nodes: [{ id: "a" }, { id: "b" }], edges: [edge] };
+  writeFileSync(path, JSON.stringify({ environments: { graph: view } }));
+  assert.equal(JSON.parse((await impact()).content[0].text).directImpacted[0].evidence.excerpt, "first");
+  rmSync(path);
+  assert.equal((await impact()).isError, true);
+  view.edges = [{ from: "a", to: "b", inferred: true, reason: "Different snapshot" }];
+  writeFileSync(path, JSON.stringify({ environments: { graph: view } }));
+  const fresh = JSON.parse((await impact()).content[0].text).directImpacted[0];
+  assert.equal(fresh.reason, "Different snapshot");
+  assert.equal(fresh.evidence, undefined);
   child.stdin.end();
   assert.equal((await closed)[0], 0);
   assert.equal(existsSync(repo), false);

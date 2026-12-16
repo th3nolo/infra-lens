@@ -278,6 +278,37 @@ test("headless Studio renders all six tabs and bounds both lists for 20,000 rows
   });
 });
 
+test("offline impact inspector distinguishes a quoted link from inference and renders source as text", browserTest, t => {
+  const spec = structuredClone(example);
+  const env = spec.environments[spec.defaultEnv];
+  const edge = env.edges.find(e => e.from === "api" && e.to === "db");
+  edge.evidence = { kind: "manifest", file: "demo.json", line: 5, excerpt: "<b>literal</b>" };
+  env.nodes.find(n => n.id === "api").owner = "@org/platform";
+  function checkImpact() {
+    const timer = setInterval(() => {
+      if (!window.__infraLens || !document.querySelector('[data-tab="topology"]')) return;
+      clearInterval(timer);
+      document.querySelector('[data-tab="topology"]').click();
+      window.__infraLens.toggleBlastMode("db");
+      const panels = [...document.querySelectorAll(".blast-evidence")];
+      const cited = panels.find(panel => panel.querySelector("summary").textContent === "demo.json:5");
+      const output = {
+        quote: cited?.querySelector("pre")?.textContent === "<b>literal</b>",
+        escaped: !cited?.querySelector("pre b"),
+        owner: cited?.textContent.includes("@org/platform"),
+        inferred: panels.some(panel => panel.querySelector("summary").textContent === "Inferred"),
+        unverified: document.body.textContent.includes("without observed dependents"),
+      };
+      const result = document.createElement("pre");
+      result.textContent = JSON.stringify(output);
+      document.body.replaceChildren(result);
+    }, 20);
+  }
+  assert.deepEqual(runStudio(t, spec, checkImpact), {
+    quote: true, escaped: true, owner: true, inferred: true, unverified: true,
+  });
+});
+
 function checkNativeGroups() {
   const one = s => document.querySelector(s);
   const count = s => document.querySelectorAll(s).length;

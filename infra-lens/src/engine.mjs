@@ -363,7 +363,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: "infra_blast_radius",
-    description: "Simulate single-node failure propagation (upstream callers + downstream targets) across any L2 environment or L3/L4 child view, returning direct/transitive impacts, impacted edges, linked findings, and child view impacts.",
+    description: "Trace possible upstream and downstream impacts in one environment or child view. Each hop links to its predecessor and cites saved evidence or explains an inference. Includes recorded owners, findings and nodes with no observed dependents. This graph cannot verify an outage.",
     inputSchema: {
       type: "object",
       required: ["nodeId"],

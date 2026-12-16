@@ -136,9 +136,11 @@ Select-String -Path infra-lens/.mcpfs/resources/* -Pattern "KMS|GDPR|SPOF"
 
 ### Execution Model & Scaling
 
-The server handles one request at a time per process. It checks the spec’s file identity, size and timestamps and reloads the JSON when any of them change. If the current file is unreadable, `infra_why_finding` returns a tool error to avoid citing a stale snapshot.
+The server handles one request at a time per process. It checks the spec’s file identity, size and timestamps and reloads the JSON when any of them change. If the current file is unreadable, `infra_why_finding` and `infra_blast_radius` return a tool error to avoid citing a stale snapshot.
 
 The **20 MCP tools** are
 `infra_nodes`, `infra_findings`, `infra_why_finding`, `infra_changes`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff` (supports both `fromEnv`/`toEnv` and L3 `fromView`/`toView`), `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `infra_layout` (deterministic auto-layout + Liang-Barsky orthogonal router), `infra_blast_radius` (failure-propagation simulator), `infra_export_mermaid` (Mermaid flowchart export for L2/L3/all views), `get_service_internals`, `get_flow_walkthrough`.
 
 Use `infra_why_finding` with `{"findingId":"S1"}` or `infra-lens why S1 --spec snapshot.json`. The answer uses only the loaded snapshot. To store verbatim source text in a report, explicitly use `--include-excerpts` at scan time. See the [explanation guide](../../../../infra-lens/README.md#explain-a-finding).
+
+Use `infra_blast_radius` with `{"nodeId":"db","env":"recommended"}`. Follow `via` toward the origin. Keep inferred hops and `notVerified` nodes explicit when summarizing results. See [impact evidence](../../../../infra-lens/README.md#trace-impact-with-evidence).

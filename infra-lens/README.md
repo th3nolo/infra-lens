@@ -94,6 +94,23 @@ Every scan records its time, tool version, configuration, coverage totals and ru
 
 Run `node --test infra-lens/test/why-finding.test.mjs` from the repository root to verify both interfaces and the portable snapshot.
 
+## Trace impact with evidence
+
+Use `infra_blast_radius` with `{"env":"recommended","nodeId":"db"}` or the equivalent CLI command. An optional `view` selects a child view and takes precedence over `env`. Studio shows the same graph with `B`.
+
+```sh
+node bin/infra-lens.mjs blast-radius --spec examples/acme-saas.json --env recommended --node db --json
+```
+
+Start with `origin`, `directImpacted` and `transitiveImpacted`. Each result lists the node's recorded `owner` and its own `findings` as ID and severity pairs. Each hop identifies the original `edge`, its `direction` and the preceding node (`via`). Trace `via` back to the origin, staying in the same direction. On a cycle, use the predecessor's `alternateHop` if its primary direction differs. Each node appears once. Upstream walks follow callers and downstream walks follow targets. A reachable node warrants investigation. Only runtime checks can confirm a failure.
+
+- **Declaration.** With `--include-excerpts`, a hop can quote the exact matched line in `evidence` with `file`, `line` and `kind`. The scanner recognizes native build references and selected direct drivers in the primary package's `package.json` dependencies. A declared driver cannot establish a live connection. The excerpt limit is 8 KiB. A single minified line may include unrelated private values.
+- **Inference.** Other hops return `inferred: true` and a `reason`. For example, discovering a CI workflow does not tell us which package it builds. When the location is known but no literal line was saved, the hop keeps `reference` and explains the missing quote. Excerpts remain off by default. Older reports work without a checkout.
+- **Unknown dependents.** `notVerified` lists IDs with no recorded incoming declaration from another node. It can include the origin or a reachable node. A self-reference or an assumed caller does not count as a dependent. `unaffectedNodeIds` is limited to nodes outside the modeled paths that do have a recorded dependent. Neither list establishes safety. Check `found` first.
+- **Contacts.** A package's explicit `owner` takes precedence over a local [CODEOWNERS](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners) match. `ownerSource` identifies the anchor. The scanner supports common literal paths, directories, `*`, `?` and `**`, checking `.github/`, root, then `docs/`. The last matching rule wins. A group needs agreement across its files. Account access and on-call rotations are unknown. Missing contacts read `no owner recorded`. Review names and email addresses before sharing even a source-free report.
+
+Use JSON for the full result, NDJSON for one row per reached node or TSV for a flattened summary with locations and no quoted lines. Run `node --test infra-lens/test/impact-evidence.test.mjs` from the repository root to check the contract.
+
 ## Assess a deployment
 
 Run `node bin/infra-lens.mjs assess --spec raw.json --plan examples/production-plan.json --out assessed.json`. The [example plan](examples/production-plan.json) is hypothetical. Replace its profiles with your own entry point, image, exposure and recovery objectives. Read `findings --spec assessed.json --profile public --json`, then compare the same scan using `--profile internal` or `--profile all`. Studio uses the same decisions offline. See the [full guide](../docs/production-assessments.md) for plan fields and source validation.
@@ -171,6 +188,6 @@ Select-String -Path .mcpfs/resources/* -Pattern "KMS|GDPR|WAF"
 
 ### Execution & Concurrency Model
 
-The server handles one request at a time per process. It checks the spec’s file identity, size and timestamps and reloads the JSON when any of them change. If the current file is unreadable, `infra_why_finding` returns a tool error to avoid citing a stale snapshot.
+The server handles one request at a time per process. It checks the spec’s file identity, size and timestamps and reloads the JSON when any of them change. If the current file is unreadable, `infra_why_finding` and `infra_blast_radius` return a tool error to avoid citing a stale snapshot.
 
 The **20 MCP tools** are `infra_nodes`, `infra_findings`, `infra_why_finding`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff`, `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `get_service_internals`, `get_flow_walkthrough`, `infra_layout`, `infra_blast_radius`, `infra_export_mermaid`, `infra_changes`.

@@ -1694,193 +1694,154 @@ export function exportSingleEnvironment(spec, envKey) {
   };
 }
 
-/**
- * Pure, zero-dependency SRE blast-radius failure simulator ("What fails if nodeId goes down?").
- * Works identically on top-level L2 environments (`spec.environments`) and C4 L3/L4 child views (`spec.views`).
- *
- * Failure propagation semantics (non-zigzagging bidirectional dependency & traffic BFS):
- *   1. Upstream callers (reverse edges `u -> curr`): if a dependency/provider/API/gateway fails,
- *      every caller that depends on it (and transitively its callers) experiences errors/outages.
- *   2. Downstream targets (forward edges `curr -> w`): if an ingress/gateway/proxy/compute/broker node
- *      with outgoing edges fails, downstream services/pipelines fed by it lose traffic or stall.
- *   3. No zig-zagging: upstream propagation stays strictly upstream and downstream stays strictly
- *      downstream, so unrelated sibling branches (e.g. static CDN when API fails, or /ready probe
- *      when auth middleware fails) remain accurately classified as unaffected.
- */
+// A legacy build link may have a physical location but no quoted line.
+// Never promote a label, a target file or an explicitly inferred link into
+// a declaration. The browser and the server both read the saved spec only.
+function edgeReference(edge) {
+  const e = edge.evidence;
+  if (edge.inferred || e?.kind === "absent" || e?.kind === "inferred") return null;
+  if (e && typeof e.file === "string" && e.file.trim() && Number.isSafeInteger(e.line) && e.line > 0) return e;
+  const legacy = typeof edge.file === "string" && edge.file.match(/^(.+):([1-9]\d*)$/);
+  return legacy && Number.isSafeInteger(Number(legacy[2]))
+    ? { file: legacy[1], line: Number(legacy[2]), kind: edge.kind || "declaration" } : null;
+}
+
+function citationRank(edge) {
+  const ref = edgeReference(edge);
+  if (!ref) return 0;
+  return typeof ref.excerpt === "string" && ref.excerpt.trim() ? 2 : 1;
+}
+
+function describeHop({ via, hop, direction, edge }) {
+  const { from, to, label = "" } = edge;
+  const row = { via, hop, direction, edgeLabel: label, edge: { from, to, label } };
+  const ref = edgeReference(edge);
+  if (ref && typeof ref.excerpt === "string" && ref.excerpt.trim()) {
+    return { ...row, evidence: { ...ref, kind: ref.kind || "declaration" } };
+  }
+  if (ref) {
+    row.reference = { file: ref.file, line: ref.line, kind: ref.kind || "declaration" };
+    row.reason = ref.excerptUnavailable || "Impact inferred from a recorded reference with no excerpt in this snapshot.";
+  } else {
+    row.reason = typeof edge.reason === "string" && edge.reason.trim()
+      ? edge.reason : "This snapshot links the nodes without recording a source declaration.";
+  }
+  return { ...row, inferred: true };
+}
+
+// Follow callers and downstream targets separately. Each predecessor points
+// one hop nearer the origin in the same pass. Keep one result per node even
+// on cycles, without copying an entire path into every descendant.
 export function computeBlastRadius(spec, viewKey, nodeId) {
-  const envs = spec?.environments || {};
-  const resolvedKey = viewKey || spec?.defaultEnv || Object.keys(envs)[0] || null;
+  const resolvedKey = viewKey || spec?.defaultEnv || Object.keys(spec?.environments || {})[0] || null;
   const view = getView(spec, resolvedKey);
-
-  const emptyResult = (unaffectedIds = []) => ({
-    found: false,
-    viewKey: resolvedKey,
-    origin: null,
-    directImpacted: [],
-    transitiveImpacted: [],
-    impactedNodeIds: [],
-    impactedEdgeKeys: [],
-    unaffectedNodeIds: unaffectedIds,
-    linkedFindings: [],
-    childViewImpacts: [],
-    summary: {
-      directCount: 0,
-      transitiveCount: 0,
-      totalImpacted: 0,
-      unaffectedCount: unaffectedIds.length,
-      findingCount: 0,
-      severity: "low",
-    },
-  });
-
-  if (!view) return emptyResult([]);
-  const nodes = view.nodes || [];
-  const edges = view.edges || [];
-  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  const nodes = view?.nodes || [];
+  const nodeMap = new Map(nodes.map(n => [n.id, n]));
   const originNode = nodeId ? nodeMap.get(nodeId) : null;
+  const notVerifiedReason = "no dependents observed";
   if (!originNode) {
-    return emptyResult(nodes.map((n) => n.id));
+    return {
+      found: false, viewKey: resolvedKey, origin: null,
+      directImpacted: [], transitiveImpacted: [], impactedNodeIds: [], impactedEdgeKeys: [],
+      unaffectedNodeIds: [], notVerified: nodes.map(n => n.id), notVerifiedReason: "origin not found",
+      linkedFindings: [], childViewImpacts: [],
+      summary: {
+        directCount: 0, transitiveCount: 0, totalImpacted: 0, unaffectedCount: 0,
+        notVerifiedCount: nodes.length, findingCount: 0, severity: "low",
+      },
+    };
   }
 
-  // Build forward and reverse adjacency lists
-  const outEdges = new Map();
-  const inEdges = new Map();
-  for (const n of nodes) {
-    outEdges.set(n.id, []);
-    inEdges.set(n.id, []);
-  }
-  for (const e of edges) {
-    if (!nodeMap.has(e.from) || !nodeMap.has(e.to)) continue;
-    if (e.from === e.to) continue;
+  const outEdges = new Map(nodes.map(n => [n.id, []]));
+  const inEdges = new Map(nodes.map(n => [n.id, []]));
+  const hasDependents = new Set();
+  for (const e of view.edges || []) {
+    if (!nodeMap.has(e.from) || !nodeMap.has(e.to) || e.from === e.to) continue;
     outEdges.get(e.from).push(e);
     inEdges.get(e.to).push(e);
+    // Capturing source is optional. Turning quotes off cannot change the
+    // graph or erase the fact that a declaration was located.
+    if (edgeReference(e)) hasDependents.add(e.to);
   }
-
-  const edgeKeyOf = (e) => `${e.from}->${e.to}`;
+  const notVerified = nodes.filter(n => !hasDependents.has(n.id)).map(n => n.id);
   const impactedEdgeSet = new Set();
-
-  // Track best (shortest) hop record per impacted node
-  // id -> { id, hop, via, edgeLabel, direction }
   const impactMap = new Map();
-
-  // Pass 1: Upstream dependency propagation (reverse edges: u -> curr means u depends on curr)
-  {
-    const dist = new Map([[originNode.id, 0]]);
-    const queue = [originNode.id];
-    while (queue.length > 0) {
-      const curr = queue.shift();
-      const d = dist.get(curr);
-      for (const e of inEdges.get(curr) || []) {
-        const caller = e.from;
-        if (caller === originNode.id) continue;
-        const nextDist = d + 1;
-        if (!dist.has(caller)) {
-          dist.set(caller, nextDist);
-          queue.push(caller);
-          impactedEdgeSet.add(edgeKeyOf(e));
-          const prev = impactMap.get(caller);
-          if (!prev || nextDist < prev.hop) {
-            impactMap.set(caller, {
-              id: caller,
-              hop: nextDist,
-              via: curr,
-              edgeLabel: e.label || "",
-              direction: "upstream",
-            });
-          }
-        } else if (dist.get(caller) === nextDist) {
-          impactedEdgeSet.add(edgeKeyOf(e));
-        }
+  const alternate = new Map();
+  function walk(direction, adjacency, nextKey) {
+    const queue = [nodeId];
+    const visited = new Map([[nodeId, { hop: 0 }]]);
+    for (let i = 0; i < queue.length; i++) {
+      const via = queue[i];
+      const hop = visited.get(via).hop + 1;
+      for (const edge of adjacency.get(via)) {
+        const next = edge[nextKey];
+        const known = visited.get(next);
+        if (known && known.hop < hop) continue;
+        impactedEdgeSet.add(edge.from + "->" + edge.to);
+        if (known) {
+          // Parallel edges and diamonds keep all shortest keys. Prefer a
+          // citation for the representative hop, then preserve input order.
+          if (citationRank(edge) <= citationRank(known.edge)) continue;
+        } else queue.push(next);
+        visited.set(next, { via, hop, direction, edge });
       }
     }
-  }
-
-  // Pass 2: Downstream traffic / pipeline propagation (forward edges: curr -> w)
-  // Only propagates when origin has outgoing edges (ingress, proxy, gateway, compute, broker).
-  if ((outEdges.get(originNode.id) || []).length > 0) {
-    const dist = new Map([[originNode.id, 0]]);
-    const queue = [originNode.id];
-    while (queue.length > 0) {
-      const curr = queue.shift();
-      const d = dist.get(curr);
-      for (const e of outEdges.get(curr) || []) {
-        const target = e.to;
-        if (target === originNode.id) continue;
-        const nextDist = d + 1;
-        if (!dist.has(target)) {
-          dist.set(target, nextDist);
-          queue.push(target);
-          impactedEdgeSet.add(edgeKeyOf(e));
-          const prev = impactMap.get(target);
-          if (!prev || nextDist < prev.hop) {
-            impactMap.set(target, {
-              id: target,
-              hop: nextDist,
-              via: curr,
-              edgeLabel: e.label || "",
-              direction: "downstream",
-            });
-          }
-        } else if (dist.get(target) === nextDist) {
-          impactedEdgeSet.add(edgeKeyOf(e));
-        }
-      }
+    visited.delete(nodeId);
+    for (const [id, rec] of visited) {
+      const prev = impactMap.get(id);
+      if (!prev) impactMap.set(id, rec);
+      else if (rec.hop < prev.hop) {
+        alternate.set(id, prev);
+        impactMap.set(id, rec);
+      } else alternate.set(id, rec);
     }
   }
+  walk("upstream", inEdges, "from");
+  walk("downstream", outEdges, "to");
 
   const directImpacted = [];
   const transitiveImpacted = [];
-
-  for (const rec of impactMap.values()) {
-    const n = nodeMap.get(rec.id);
-    if (!n) continue;
-    if (rec.hop === 1) {
-      directImpacted.push({
-        id: n.id,
-        label: n.label || n.id,
-        status: n.status || "ok",
-        hop: 1,
-        edgeLabel: rec.edgeLabel,
-        direction: rec.direction,
-      });
-    } else {
-      transitiveImpacted.push({
-        id: n.id,
-        label: n.label || n.id,
-        status: n.status || "ok",
-        hop: rec.hop,
-        via: rec.via,
-        edgeLabel: rec.edgeLabel,
-        direction: rec.direction,
-      });
-    }
-  }
-
-  // Deterministic ordering: downstream before upstream, then node order in spec
-  const orderIdx = new Map(nodes.map((n, i) => [n.id, i]));
-  directImpacted.sort((a, b) => (orderIdx.get(a.id) ?? 0) - (orderIdx.get(b.id) ?? 0));
-  transitiveImpacted.sort((a, b) => a.hop - b.hop || (orderIdx.get(a.id) ?? 0) - (orderIdx.get(b.id) ?? 0));
-
-  const impactedNodeIds = [
-    originNode.id,
-    ...directImpacted.map((x) => x.id),
-    ...transitiveImpacted.map((x) => x.id),
-  ];
-  const impactedSet = new Set(impactedNodeIds);
-  const unaffectedNodeIds = nodes.filter((n) => !impactedSet.has(n.id)).map((n) => n.id);
-  const impactedEdgeKeys = [...impactedEdgeSet];
-
-  // Unique findings linked to any impacted node, sorted by severity
-  const sevRank = { critical: 0, high: 1, medium: 2, low: 3 };
+  const impactedSet = new Set([nodeId, ...impactMap.keys()]);
+  const findingsByNode = new Map();
   const seenFindingIds = new Set();
+  const sevRank = { critical: 0, high: 1, medium: 2, low: 3 };
   const linkedFindings = (spec?.findings || [])
-    .filter((f) => {
-      if (!f || seenFindingIds.has(f.id)) return false;
-      const hit = (f.nodeIds || []).some((nid) => impactedSet.has(nid));
-      if (hit) seenFindingIds.add(f.id);
-      return hit;
+    .filter(f => {
+      if (!f || seenFindingIds.has(f.id) || !Array.isArray(f.nodeIds) || !f.nodeIds.some(id => impactedSet.has(id))) return false;
+      seenFindingIds.add(f.id);
+      return true;
     })
     .sort((a, b) => (sevRank[a.sev] ?? 9) - (sevRank[b.sev] ?? 9));
+  for (const f of linkedFindings) {
+    for (const id of new Set(f.nodeIds)) {
+      if (!impactedSet.has(id)) continue;
+      if (!findingsByNode.has(id)) findingsByNode.set(id, []);
+      findingsByNode.get(id).push({ id: f.id, sev: f.sev });
+    }
+  }
+  function describeNode(n) {
+    const owner = n.owner || n.owners;
+    const contact = Array.isArray(owner) ? owner.filter(x => typeof x === "string").join(" ") : owner;
+    return {
+      id: n.id, label: n.label || n.id, status: n.status || "ok",
+      owner: typeof contact === "string" && contact.trim() || "no owner recorded",
+      ...(n.ownerSource ? { ownerSource: n.ownerSource } : {}),
+      findings: findingsByNode.get(n.id) || [],
+    };
+  }
+  for (const n of nodes) {
+    const rec = impactMap.get(n.id);
+    if (!rec) continue;
+    const row = { ...describeNode(n), ...describeHop(rec) };
+    // A shared predecessor on a cycle may be closer in the other direction.
+    // Preserve both witnesses so readers can stay on the same directed walk.
+    if (alternate.has(n.id)) row.alternateHop = describeHop(alternate.get(n.id));
+    (rec.hop === 1 ? directImpacted : transitiveImpacted).push(row);
+  }
+  transitiveImpacted.sort((a, b) => a.hop - b.hop);
+  const impactedNodeIds = [nodeId, ...directImpacted.map(x => x.id), ...transitiveImpacted.map(x => x.id)];
+  const unaffectedNodeIds = nodes.filter(n => !impactedSet.has(n.id) && hasDependents.has(n.id)).map(n => n.id);
+  const impactedEdgeKeys = [...impactedEdgeSet];
 
   // Child view impacts for any impacted node (including origin) that drills into spec.views
   const views = spec?.views || {};
@@ -1927,9 +1888,7 @@ export function computeBlastRadius(spec, viewKey, nodeId) {
     found: true,
     viewKey: resolvedKey,
     origin: {
-      id: originNode.id,
-      label: originNode.label || originNode.id,
-      status: originNode.status || "ok",
+      ...describeNode(originNode),
       sub: originNode.sub || "",
       external: Boolean(originNode.external),
     },
@@ -1938,6 +1897,8 @@ export function computeBlastRadius(spec, viewKey, nodeId) {
     impactedNodeIds,
     impactedEdgeKeys,
     unaffectedNodeIds,
+    notVerified,
+    notVerifiedReason,
     linkedFindings,
     childViewImpacts,
     summary: {
@@ -1945,6 +1906,7 @@ export function computeBlastRadius(spec, viewKey, nodeId) {
       transitiveCount,
       totalImpacted,
       unaffectedCount,
+      notVerifiedCount: notVerified.length,
       findingCount,
       severity,
     },
