@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { scanRepository, VALID_REPO_KINDS } from "../src/scanner.mjs";
 import { sourceLanguage } from "../src/scan-inputs.mjs";
-import { exportMarkdown, TOOL_DEFINITIONS } from "../src/engine.mjs";
+import { exportMarkdown, groupNativeFindings, TOOL_DEFINITIONS } from "../src/engine.mjs";
 
 function scan(t, files, opts) {
   const root = mkdtempSync(join(tmpdir(), "infra-profile-"));
@@ -172,7 +172,7 @@ test("directives, prototypes and header declarations produce no native review pr
 // The 26-A labels predate this fix. UNIT stands for a body, DECL for a type,
 // and ◇ for an inert token. Empty expectations are negative controls.
 // Keep the original paths, CRLFs and columns so misses cannot cancel extras.
-test("all 190 labeled native fixtures retain exactly their annotated sites", t => {
+test("all 190 labeled native fixtures retain their annotated sites and display groups", t => {
   const fixtures = JSON.parse(readFileSync(new URL("fixtures/native-sites.json", import.meta.url), "utf8"));
   const files = Object.fromEntries(fixtures.map(({ file, text }) => [file, text]));
   assert.equal(Object.keys(files).length, 190);
@@ -190,6 +190,15 @@ test("all 190 labeled native fixtures retain exactly their annotated sites", t =
   assert.deepEqual(mismatches.map(c => c.file), []);
   assert.equal(actual.size, 63);
   assert.equal([...actual.values()].flat().length, 66);
+
+  // Three fixtures have two sites each. Two columns share a line, two
+  // lines share an API, and two APIs on one line must stay separate.
+  const groups = groupNativeFindings(spec.findings);
+  assert.equal(groups.length, 64);
+  const pairs = groups.filter(g => g.sites.length === 2);
+  assert.deepEqual(pairs.map(g => g.lines.size).sort(), [1, 2]);
+  assert.deepEqual(groups.flatMap(g => g.sites.map(f => f.id)).sort(), spec.findings.map(f => f.id).sort());
+  assert.match(exportMarkdown(spec), /66 occurrences in 64 groups\./);
 });
 
 test("block prototypes and inclusion scopes are distinct from calls in bodies", t => {
