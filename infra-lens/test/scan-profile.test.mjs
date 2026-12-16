@@ -1,0 +1,148 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { tmpdir } from "node:os";
+import { scanRepository, VALID_REPO_KINDS } from "../src/scanner.mjs";
+import { sourceLanguage } from "../src/scan-inputs.mjs";
+import { exportMarkdown, TOOL_DEFINITIONS } from "../src/engine.mjs";
+
+function scan(t, files, opts) {
+  const root = mkdtempSync(join(tmpdir(), "infra-profile-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const [name, text] of Object.entries(files)) {
+    const file = join(root, name);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+  }
+  const spec = scanRepository(root, "demo", "Org", opts);
+  const { coverage, languageStatsAll } = spec.project;
+  const inventory = {};
+  for (const file of coverage.analyzed) {
+    const language = sourceLanguage(file);
+    if (language) inventory[language] = (inventory[language] || 0) + 1;
+  }
+  assert.deepEqual(languageStatsAll, inventory);
+  assert.doesNotMatch(JSON.stringify(spec), /covers 0 of 0/);
+  return spec;
+}
+
+test("scripts-only applications have a stack without enabling product signals", t => {
+  const files = { "requirements.txt": "", "tests/test_app.py": "", "scripts/test_script.py": "" };
+  for (let i = 0; i < 10; i++) files["scripts/run" + i + ".py"] = "import flask\nsentry_sdk.init()";
+  const { project, evidence } = scan(t, files);
+  assert.equal(project.kind, "library");
+  assert.equal(project.stack, "Python");
+  assert.equal(project.languageStatsScope, "scripts");
+  assert.deepEqual(project.languageStats, { Python: 10 });
+  assert.deepEqual(project.languageStatsAll, { Python: 12 });
+  assert.match(project.kindSignal, /requirements\.txt.*scripts\/.*10/);
+  assert.equal(evidence.httpServer, false);
+  assert.equal(evidence.controls.otel.status, "not-detected");
+  assert.equal(scan(t, { "scripts/entry.py": "" }).project.stack, "Python");
+  assert.equal(scan(t, { "requirements.txt": "", "tests/test.py": "" }).project.stack, "Unknown");
+  assert.equal(scan(t, { "package.json": "{}" }).project.kind, "library");
+  const mixed = scan(t, { ...files, "app.ts": "", "build.yml": "name: build" });
+  assert.equal(mixed.project.stack, "Node/TS");
+  assert.deepEqual(mixed.project.languageStats, { "Node/TS": 1 });
+  assert.deepEqual(mixed.project.languageStatsAll, { "Node/TS": 1, Python: 12 });
+  assert.match(mixed.project.subtitle, /Python: 12 analyzed \(0 product\)/);
+});
+
+test("kernel classification uses root structure and counts rather than one source path", t => {
+  const tree = {
+    Makefile: "VERSION = 7\r\nPATCHLEVEL = 4\r\nSUBLEVEL = 0\r\n",
+    Kconfig: "config CORE\n", Kbuild: "obj-y += kernel/\n",
+    "kernel/start.c": "", "kernel/start.S": "", "virt/lib/irq.c": "", "tools/generator.c": "",
+    "scripts/helper.py": "", "tools/small.h": "",
+  };
+  const spec = scan(t, tree);
+  const { project } = spec;
+  assert.equal(project.kind, "os-kernel");
+  assert.match(project.kindSignal, /Kbuild.*Kconfig.*4 C sources/);
+  assert.doesNotMatch(project.kindSignal, /virt\/lib/);
+  assert.equal(project.stack, "C + Assembly");
+  assert.deepEqual(project.languageStats, { C: 2, Assembly: 1 });
+  assert.deepEqual(project.languageStatsAll, { C: 4, Assembly: 1, Python: 1 });
+  assert.match(exportMarkdown(spec), /C: 4 analyzed \(2 product\)/);
+  assert.equal(spec.findings.some(f => f.evidence.kind === "absent"), false);
+  assert.equal(project.appliedRules.applied.includes("rate-limiting"), false);
+  assert.equal(scan(t, { "arch/arm/a.c": "", "kernel/boot.c": "", "include/linux/k.h": "" }).project.kind, "os-kernel");
+  assert.equal(scan(t, { ...tree, Makefile: "obj-y += net.o\n" }).project.kind, "unknown");
+  assert.equal(scan(t, { ...tree, Kconfig: "", Kbuild: "", Makefile: "# VERSION = 7\nPATCHLEVEL = 1\nSUBLEVEL = 0" }).project.kind, "unknown");
+  assert.equal(scan(t, tree, { kind: "cli" }).project.kind, "cli");
+  const tool = TOOL_DEFINITIONS.find(x => x.name === "infra_scan_repo");
+  assert.deepEqual(tool.inputSchema.properties.kind.enum, VALID_REPO_KINDS);
+  assert.ok(VALID_REPO_KINDS.includes("os-kernel"));
+  assert.equal(scan(t, { "app.py": "" }, { kind: "os-kernel" }).project.kind, "os-kernel");
+});
+
+test("the dominant source example comes from the largest directory, including when paths sort differently", t => {
+  const spec = scan(t, { "a/lib/demo.c": "", "z/main.c": "", "z/more.h": "" });
+  assert.match(spec.project.kindSignal, /3.*z\/main\.c/);
+  assert.doesNotMatch(spec.project.kindSignal, /a\/lib/);
+});
+
+test("names, comments, headers, examples and string literals cannot configure controls", t => {
+  const { evidence, markdownSections } = scan(t, {
+    "kernel/ratelimit.c": "#include <linux/ratelimit.h>\n// KMS dumb buffers\nint sof_dfsentry_read();\n/* Sentry.init(); */",
+    "src/budget.py": "# boto3.client('kms')\nquota = 'slowapi.Limiter()'\n\"\"\"sentry_sdk.init()\"\"\"",
+    "index.ts": "const example = 'new NodeSDK()';\n/* new KMSClient({}); */\nmyrateLimit({});",
+    "tests/test.ts": "new NodeSDK(); new KMSClient({}); rateLimit({});",
+    "config.tf": "# resource \"aws_kms_key\" \"example\" {}",
+    "nginx.conf": "# limit_req zone=example;",
+  });
+  for (const key of ["kms", "otel", "rateLimit"]) {
+    assert.equal(evidence.controls[key].status, "not-detected");
+    assert.deepEqual(evidence.files[key], []);
+  }
+  assert.doesNotMatch(markdownSections[0].md, /\*\* Detected/);
+});
+
+test("imports and dependencies are declarations, not configured controls", t => {
+  const spec = scan(t, {
+    "app.ts": "import { KMSClient } from '@aws-sdk/client-kms';\nconst middleware = require('express-rate-limit');",
+    "package.json": JSON.stringify({ dependencies: { "@opentelemetry/sdk-node": "1.0.0" } }),
+  });
+  for (const key of ["kms", "otel", "rateLimit"]) {
+    assert.equal(spec.evidence.controls[key].status, "declared");
+    assert.deepEqual(spec.evidence.files[key], []);
+  }
+  assert.equal(exportMarkdown(spec).match(/Declared only/g).length, 3);
+});
+
+test("each detected control has a verifiable citation without copying the rest of the line", t => {
+  for (const files of [
+    { "server.ts": "import * as Sentry from '@sentry/node';\r\nSentry.init({dsn: 'private'});\r\nnew KMSClient({});\r\nrateLimit({});" },
+    { "api.py": "import sentry_sdk\nsentry_sdk.init()\nkey = boto3.client('kms')\nlimiter = slowapi.Limiter()" },
+    { "main.tf": 'resource "aws_kms_key" "service" {}', "nginx.conf": "limit_req zone=service;", "telemetry.ts": "new NodeSDK({});" },
+  ]) {
+    const spec = scan(t, files);
+    const md = exportMarkdown(spec);
+    assert.doesNotMatch(md, /private/);
+    for (const key of ["kms", "otel", "rateLimit"]) {
+      const { status, file, line, column, excerpt } = spec.evidence.controls[key];
+      assert.equal(status, "configured", key);
+      assert.ok(excerpt.length > 0);
+      assert.ok(files[file].split("\n")[line - 1].slice(column - 1).startsWith(excerpt));
+      assert.ok(md.includes(file + ":" + line) && md.includes(excerpt));
+      assert.deepEqual(spec.evidence.files[key], [file]);
+    }
+  }
+});
+
+test("directives, prototypes and header declarations produce no native review prompts", t => {
+  const macros = [
+    "#define memcpy(d,s,n) __builtin_memcpy(d,s,n)",
+    "  # define COPY(d,s,n) \\",
+    "    memcpy(d,s,n)",
+    "extern char *strcpy(char *, const char *);",
+    "extern void *memcpy(void *dst, const void *src, size_t n);",
+  ].join("\r\n");
+  const spec = scan(t, {
+    "usr/dummy-include/string.h": macros,
+    "copy.c": macros,
+    "include/demo.h": macros + "\r\nstatic inline void f(char *a, char *b) { strcpy(a, b); }\r\n",
+  });
+  assert.deepEqual(spec.findings.map(f => f.file), ["include/demo.h:6"]);
+});

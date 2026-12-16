@@ -2,9 +2,11 @@ import { basename, posix, resolve } from "node:path";
 import { describeCoverage, scanInputs, sourceGlobs, sourceLanguage } from "./scan-inputs.mjs";
 import { nativeModules, parseBuildFile } from "./native-build.mjs";
 import { checkNativeCalls } from "./native-checks.mjs";
+import { kernelProfile, sourceProfile } from "./source-profile.mjs";
+import { controlPattern, createControls, describeControls, inspectControls } from "./control-evidence.mjs";
 
 const { dirname } = posix;
-export const VALID_REPO_KINDS = ["service", "mcp-server", "cli", "library", "unknown"];
+export const VALID_REPO_KINDS = ["service", "mcp-server", "cli", "library", "os-kernel", "unknown"];
 
 const SERVER_FRAMEWORK_DEPS = new Set([
   "express", "fastify", "hono", "koa", "@nestjs/core", "@hapi/hapi",
@@ -364,10 +366,6 @@ const serverLangChecks = [
     re: /\bWebApplication\.CreateBuilder\s*\(|\bUseStartup</i,
   },
 ];
-const kmsPattern = /@google-cloud\/kms|@aws-sdk\/client-kms|boto3.*kms|\bkms\b|keyvault|Azure\.Security\.KeyVault|hashicorp\/vault|aws_kms_key|envelope.?encrypt/i;
-const otelPattern = /@opentelemetry\/|opentelemetry-|opentelemetry_|go\.opentelemetry\.io\/otel|OpenTelemetry|io\.opentelemetry|tracing_opentelemetry|datadog|dd-trace|sentry/i;
-const rateLimitPattern = /\b(RateLimiter|RateLimit|rate_limit|rateLimiter|rate-limit|ratelimit|slowapi|express-rate-limit|tower_governor|governor|Bucket4j|AspNetCoreRateLimit|limit_req|local_ratelimit|cloud.?armor|aws_wafv2|token_bucket|sliding_window|read_budget|rate_budget)\b/i;
-
 const mcpPattern = /@modelcontextprotocol\/sdk|\bFastMCP\s*\(|(?:from|import)\s+mcp\.server|\bStdioServerTransport\b|method\s*===?\s*["']tools\/list["']/i;
 const nonLoopbackBindPattern = /(?:bind|listen|host)\s*[:=(]\s*["']?(?:0\.0\.0\.0|::)["']?|--host\s+0\.0\.0\.0/i;
 const loopbackBindPattern = /(?:127\.0\.0\.1|localhost|::1)/i;
@@ -398,7 +396,12 @@ function collectEvidence(root, name) {
   const workspaces = [];
   const nativeInputs = new Set();
   const includes = [];
+  let versionedMakefile = false;
   function recordBuild(path, text) {
+    if (path === "Makefile") {
+      versionedMakefile = ["VERSION", "PATCHLEVEL", "SUBLEVEL"].every(key =>
+        new RegExp("^" + key + "[ \\t]*=[ \\t]*\\d+[ \\t]*(?:#.*)?$", "m").test(text));
+    }
     const build = parseBuildFile(path, text);
     builds.push(build);
     for (const { rooted, kind, target } of build.refs) {
@@ -424,7 +427,7 @@ function collectEvidence(root, name) {
   }
   const signals = {};
   const signalFiles = { kms: [], otel: [], rateLimit: [] };
-  const languageStats = {};
+  const controls = createControls();
   const sourceCounts = new Map();
   const byType = {};
   const dataFiles = {};
@@ -452,22 +455,16 @@ function collectEvidence(root, name) {
         utilities.set(m.dir, { name: m.name || basename(m.dir), location: m.dir, manifest: path, tooling: true });
       }
     }
-    // Check every supported input. A hit in a fixture cannot prove that a
-    // production service uses the same control.
-    const kms = kmsPattern.test(text);
-    const otel = otelPattern.test(text);
-    const rateLimit = rateLimitPattern.test(text) ||
-      (language && /(limit|rate|throttl|quota|budget)/i.test(path) && /\b(budget|limiter|throttle|quota)\b/i.test(text));
     const kubernetes = types.has("yaml") && /^[ \t]*kind:\s*(Deployment|StatefulSet|Ingress|Service|VirtualService|HorizontalPodAutoscaler|Gateway)\b/im.test(text);
     if (!product) return;
     searched++;
-    if (kms) signalFiles.kms.push(path);
-    if (otel) signalFiles.otel.push(path);
-    if (rateLimit) signalFiles.rateLimit.push(path);
+    const manifest = types.has("manifest") ? parseManifest(path, text, name) : null;
+    inspectControls(controls, signalFiles, {
+      path, language, types, text, dependencies: manifest?.prodDeps ?? manifest?.deps,
+    });
     for (const type of types) record(type);
     if (language) {
       sourceFiles.push(path);
-      languageStats[language] = (languageStats[language] || 0) + 1;
       for (let dir = dirname(path); ; dir = dirname(dir)) {
         sourceCounts.set(dir, (sourceCounts.get(dir) || 0) + 1);
         if (dir === ".") break;
@@ -481,10 +478,9 @@ function collectEvidence(root, name) {
       hit("loopback", loopbackBindPattern);
       hit("stdio", /jsonrpc|stdio|tools\/list/i);
     }
-    if (types.has("manifest")) {
-      const manifest = parseManifest(path, text, name);
-      if (manifest) manifests.push({ ...manifest, mcp: firstMatch(path, text, mcpPattern) });
-      if (manifest?.isRoot) workspaces.push(...(manifest.workspaces || []));
+    if (manifest) {
+      manifests.push({ ...manifest, mcp: firstMatch(path, text, mcpPattern) });
+      if (manifest.isRoot) workspaces.push(...(manifest.workspaces || []));
     }
     if (types.has("build")) recordBuild(path, text);
     if (types.has("workspace")) workspaces.push(...parsePnpmWorkspaces(text));
@@ -516,8 +512,8 @@ function collectEvidence(root, name) {
     }
   }, { included: explicitlyIncluded, includes });
   return {
-    coverage, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles,
-    languageStats, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities,
+    coverage, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls,
+    versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities,
   };
 }
 
@@ -666,8 +662,8 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   const name = projectName || basename(root);
   const org = orgName || "Organization";
   const {
-    coverage, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles,
-    languageStats, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities,
+    coverage, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls,
+    versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities,
   } = collectEvidence(root, name);
   const coverageText = describeCoverage(coverage);
   const {
@@ -675,11 +671,10 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     action: actionFiles = [], hook: preCommitHookFiles = [], nginx: nginxFiles = [],
   } = byType;
   const count = (dir) => sourceCounts.get(dir) || 0;
-  const ranked = Object.entries(languageStats).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  const stackHint = ranked.filter(([, n]) => n >= sourceFiles.length * 0.01).map(([language]) => language).join(" + ") || "Unknown";
-  const dominant = ranked.length && ranked[0][1] > (ranked[1]?.[1] || 0) ? ranked[0][0] : null;
-  const dominantFile = dominant && sourceFiles.find((file) => sourceLanguage(file) === dominant);
   const rootManifests = manifests.filter((m) => m.isRoot);
+  const profile = sourceProfile(coverage.analyzed, sourceFiles, rootManifests.length > 0);
+  const { dominant, sample: dominantFile, fields: { stack: stackHint, languageStats, languageStatsAll } } = profile;
+  const kernel = kernelProfile(builds, sourceFiles, versionedMakefile);
   // Small packages remain visible in the graph but cannot classify the whole tree.
   const eligible = manifests.filter((m) => m.isRoot || (sourceFiles.length && count(m.dir) >= sourceFiles.length * 0.1))
     .sort((a, b) => Number(b.isRoot) - Number(a.isRoot) || count(b.dir) - count(a.dir));
@@ -700,7 +695,6 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     : byType.envoy || signals.istio ? "Envoy / Istio"
     : byType.traefik || signals.traefik ? "Traefik"
     : byType.caddy || signals.caddy ? "Caddy" : null;
-  const usesKms = signalFiles.kms.length > 0;
   const usesOtel = signalFiles.otel.length > 0;
   const usesRateLimit = signalFiles.rateLimit.length > 0;
 
@@ -733,6 +727,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   const isMcpRepo = mcpHit || (rootNamesHaveMcp && signals.stdio);
   const bindsNonLoopback = Boolean(signals.nonLoopback);
   const evidence = {
+    controls,
     unresolvedBuildReferences: native.unresolved,
     deployManifest: Boolean(composeFiles.length || isK8s || byType.cloudformation),
     iac: usesIac,
@@ -758,6 +753,9 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     }
     repoKind = overrideKind;
     kindSignal = `Explicit --kind override (${overrideKind})`;
+  } else if (kernel?.kind === "os-kernel") {
+    repoKind = kernel.kind;
+    kindSignal = `${kernel.signal} · ${languageStatsAll.C || 0} C sources analyzed`;
   } else if (isMcpRepo) {
     repoKind = "mcp-server";
     const ev = mcpHit;
@@ -790,10 +788,14 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   } else if (eligible.length) {
     repoKind = "library";
     const m = eligible[0];
-    kindSignal = `Package manifest ${m.manifestFile} covers ${count(m.dir)} of ${sourceFiles.length} product sources`;
+    kindSignal = sourceFiles.length
+      ? `Package manifest ${m.manifestFile} covers ${count(m.dir)} of ${sourceFiles.length} product sources`
+      : `Root manifest ${m.manifestFile} · ${profile.scriptCount ? "sources under scripts/ (" + profile.scriptCount + ")" : "no product sources identified"}`;
+  } else if (kernel) {
+    kindSignal = kernel.signal;
   } else if (rootBuild || dominantFile) {
     repoKind = "library";
-    kindSignal = [rootBuild?.path, dominantFile && `${dominant} sources including ${dominantFile}`].filter(Boolean).join(" · ");
+    kindSignal = [rootBuild?.path, dominantFile && `${dominant} product sources (${languageStats[dominant]}) including ${dominantFile}`].filter(Boolean).join(" · ");
   }
 
   const runServiceRules = repoKind === "service" || (repoKind === "mcp-server" && bindsNonLoopback);
@@ -1101,7 +1103,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
       );
     }
   }
-  if (runServiceRules && searched && !usesOtel) {
+  if (runServiceRules && searched && controls.otel.status === "not-detected") {
     addFinding(
       "medium",
       primaryApp?.repo || "cross",
@@ -1111,14 +1113,14 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
       {
         kind: "absent",
         file: primaryAnchorFile,
-        scope: { globs: searchedGlobs, fileCount: searched, pattern: otelPattern.source },
+        scope: { globs: searchedGlobs, fileCount: searched, pattern: controlPattern("otel") },
         detail: `Searched ${searched} manifest/config/source files for OpenTelemetry/APM SDKs; 0 matches.`,
       },
       "Limited distributed tracing and latency/error visibility in production.",
       "Add OpenTelemetry SDK + structured JSON access logging.",
     );
   }
-  if (runServiceRules && searched && !usesRateLimit) {
+  if (runServiceRules && searched && controls.rateLimit.status === "not-detected") {
     addFinding(
       "high",
       "cross",
@@ -1128,10 +1130,10 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
       {
         kind: "absent",
         file: primaryAnchorFile,
-        scope: { globs: searchedGlobs, fileCount: searched, pattern: rateLimitPattern.source },
-        detail: `Searched ${searched} manifest/config/source files for rate limiters/WAF rules; 0 matches.`,
+        scope: { globs: searchedGlobs, fileCount: searched, pattern: controlPattern("rateLimit") },
+        detail: `Searched ${searched} manifest/config/source files for rate limiters and proxy limits. No matches.`,
       },
-      "Public APIs and webhooks are exposed to burst/abuse traffic.",
+      "Static analysis cannot confirm request limits on application or proxy entry points.",
       "Configure edge WAF/rate limiting (API Gateway throttling, Cloud Armor, AWS WAF, or Cloudflare) with 429 Retry-After.",
     );
   }
@@ -1162,14 +1164,15 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   ];
   const summary = [
     coverageText,
-    `- **Stack** ${stackHint}`,
+    `- **Stack** ${stackHint}${profile.scriptCount ? " (scripts only)" : ""}`,
+    ...(profile.summary ? [`- **Source files** ${profile.summary}`] : []),
     ...(native.unresolved.length ? [`- **Unresolved build references** ${native.unresolved.length} (see evidence.unresolvedBuildReferences)`] : []),
     `- **Deployment manifests** ${evidence.files.deployManifest.join(", ") || "Not detected"}`,
     `- **Infrastructure as code** ${iacTools.join(", ") || "Not detected"}`,
     `- **CI workflows** ${ciFiles.length} · **Dockerfiles** ${dockerfiles.length} · **Compose files** ${composeFiles.length}`,
     `- **Datastores and messaging** ${datastores.map((d) => d.label).join(", ") || "Not detected"}`,
     `- **Server signals** ${evidence.files.httpServer.join(", ") || "Not detected"}`,
-    `- **Observability** ${usesOtel ? "Detected" : "Not detected"} · **KMS** ${usesKms ? "Detected" : "Not detected"} · **Rate limiting** ${usesRateLimit ? "Detected" : "Not detected"}`,
+    `- ${describeControls(controls)}`,
     ...(missingLayers.length ? [`- **Not detected** ${missingLayers.join(", ")}`] : []),
   ];
   if (svcList.length) summary.push(`- **Packages and modules** ${svcList.map((svc) => `\`${svc.name}\` (${svc.manifest || svc.dir})`).join(", ")}`);
@@ -1180,11 +1183,11 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     locale: "en",
     project: {
       id: slugify(name), name, org, kind: repoKind, kindSignal, appliedRules,
-      coverage, languageStats, stack: stackHint,
+      coverage, ...profile.fields,
       issuePrefix: slugify(name).toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4) || "INFRA",
       primaryAdr: "Infra ADR",
       tagline: `Auto-scanned ${repoKind} architecture for ${name}`,
-      subtitle: `${coverageText} · kind: ${repoKind} · ${stackHint}`,
+      subtitle: [coverageText, `kind: ${repoKind}`, stackHint, profile.summary].filter(Boolean).join(" · "),
       repos: [
         ...svcList.map((s) => ({ name: s.name, head: "local", stack: stackHint, manifest: s.manifest, location: s.dir })),
         ...utilities.values(),

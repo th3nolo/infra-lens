@@ -36,17 +36,37 @@ function uncheckedAssignment(prefix, rest) {
   return access.test(after) || bufferCall.test(after);
 }
 
+// Preprocessor directives can span physical lines. Blank the whole
+// logical directive without shifting the locations of later statements.
+function withoutDirectives(text) {
+  if (!text.includes("#")) return text;
+  let continuation = false;
+  return text.split("\n").map(line => {
+    if (!continuation && !/^\s*#/.test(line)) return line;
+    continuation = /\\[ \t]*\r?$/.test(line);
+    return " ".repeat(line.length);
+  }).join("\n");
+}
+
 export function checkNativeCalls(path, text) {
   if (!/\b(?:strcpy|strcat|sprintf|gets|system|popen|malloc|calloc|memcpy)\b/.test(text)) return [];
-  const code = text.replace(TRIVIA, (s) => s.replace(/[^\n]/g, " "));
+  const code = withoutDirectives(text.replace(TRIVIA, (s) => s.replace(/[^\n]/g, " ")));
+  const header = /\.(?:h|hpp|hxx|hh|inl)$/i.test(path);
   const findings = [];
   let offset = 0;
   let line = 1;
+  let depth = 0;
   for (const match of code.matchAll(CALL)) {
+    for (; offset < match.index; offset++) {
+      if (code[offset] === "\n") line++;
+      if (code[offset] === "{") depth++;
+      if (code[offset] === "}") depth = Math.max(0, depth - 1);
+    }
+    if (header && depth === 0) continue;
     const api = match[1];
-    const prefix = code.slice(Math.max(0, match.index - 256), match.index).split(/[;{}]/).pop()
-      .replace(/^[ \t]*#include[^\n]*/gm, "").trim();
-    if (/(?:\.|->)$|^#\s*(?:define|ifn?def)\s*$/.test(prefix)) continue;
+    const prefix = code.slice(Math.max(0, match.index - 256), match.index).split(/[;{}]/).pop().trim();
+    if (/(?:\.|->)$/.test(prefix)) continue;
+    if (!depth && /^[\w\s*]+$/.test(prefix)) continue;
     if (/^(?:(?:extern|static|inline|const|unsigned|signed)\s+)*(?:char|int|void|FILE)\s*\**$/.test(prefix)) continue;
     let title, impact, fix;
     const open = match.index + match[0].length - 1;
@@ -69,7 +89,6 @@ export function checkNativeCalls(path, text) {
       impact = "The call does not take a destination capacity.";
       fix = "Use a size-aware operation and check the result.";
     }
-    for (; offset < match.index; offset++) if (code[offset] === "\n") line++;
     const column = match.index - code.lastIndexOf("\n", match.index - 1);
     findings.push({ title, impact, fix, evidence: { kind: "present", file: path, line, column, detail: `${api}()` } });
   }

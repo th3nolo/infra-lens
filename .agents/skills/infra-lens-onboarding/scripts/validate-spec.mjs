@@ -389,7 +389,7 @@ if (cm && Array.isArray(cm.tiers) && cm.tiers.length > 0) {
 // 4. Findings & Severity Rubric
 const findings = spec.findings || [];
 const repoKind = String(spec.project?.kind || "").toLowerCase();
-const nonServiceKind = ["cli", "library", "mcp-server", "unknown"].includes(repoKind);
+const nonServiceKind = ["cli", "library", "mcp-server", "os-kernel", "unknown"].includes(repoKind);
 if (findings.length === 0 && !nonServiceKind && !isScan) warn("spec.findings is empty.");
 for (const f of findings) {
   if (!f.id || !f.title || !f.file || !f.impact || !f.fix) err(`finding ${f.id || "?"} missing required field (id/title/file/impact/fix).`);
