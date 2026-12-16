@@ -878,7 +878,10 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   if (dataFiles.Rabbit) datastores.push({ files: dataFiles.Rabbit, id: "queue-rmq", label: "RabbitMQ", sub: "AMQP Broker", tech: "RabbitMQ detected", badge: "Check Quorum" });
 
   const hasCiNode = ciFiles.length > 0;
-  const showClient = hasProxy || (svcList.length && repoKind !== "unknown" && (repoKind !== "library" || !native.modules.length));
+  // A build graph alone does not imply an external caller.
+  const inferCaller = repoKind === "service" || repoKind === "cli" || repoKind === "mcp-server" ||
+    (repoKind === "library" && !native.modules.length);
+  const showClient = hasProxy || (svcList.length > 0 && inferCaller);
   const rowPitch = 122;
   const appColX = hasProxy ? 564 : showClient || hasCiNode ? 390 : 44;
   const outgoing = new Map();

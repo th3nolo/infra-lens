@@ -67,6 +67,10 @@ test("kernel classification uses root structure and counts rather than one sourc
   assert.match(exportMarkdown(spec), /C: 4 analyzed \(2 product\)/);
   assert.equal(spec.findings.some(f => f.evidence.kind === "absent"), false);
   assert.equal(project.appliedRules.applied.includes("rate-limiting"), false);
+  const graph = spec.environments.detected;
+  assert.ok(graph.nodes.length > 0);
+  assert.ok(!graph.nodes.some(node => node.id === "client"));
+  assert.ok(!graph.edges.some(edge => edge.from === "client" || edge.to === "client"));
   assert.equal(scan(t, { "arch/arm/a.c": "", "kernel/boot.c": "", "include/linux/k.h": "" }).project.kind, "os-kernel");
   assert.equal(scan(t, { ...tree, Makefile: "obj-y += net.o\n" }).project.kind, "unknown");
   assert.equal(scan(t, { ...tree, Kconfig: "", Kbuild: "", Makefile: "# VERSION = 7\nPATCHLEVEL = 1\nSUBLEVEL = 0" }).project.kind, "unknown");
