@@ -111,6 +111,23 @@ test("imports and dependencies are declarations, not configured controls", t => 
   assert.equal(exportMarkdown(spec).match(/Declared only/g).length, 3);
 });
 
+test("masked comments and neighboring settings stay out of control citations", t => {
+  const spec = scan(t, {
+    "app.js": [
+      "function rateLimit({ zone }) {}",
+      "/* Sentry.init({}) */",
+      "Sentry.init /* private note */ ({ dsn: 'private setting' });",
+      "const unused = 'boto3.client(\"kms\")';",
+    ].join("\n"),
+  });
+  const { controls } = spec.evidence;
+  assert.equal(controls.otel.line, 3);
+  assert.equal(controls.otel.excerpt, "Sentry.init");
+  assert.equal(controls.rateLimit.status, "not-detected");
+  assert.equal(controls.kms.status, "not-detected");
+  assert.doesNotMatch(JSON.stringify(controls) + exportMarkdown(spec), /private/);
+});
+
 test("each detected control has a verifiable citation without copying the rest of the line", t => {
   for (const files of [
     { "server.ts": "import * as Sentry from '@sentry/node';\r\nSentry.init({dsn: 'private'});\r\nnew KMSClient({});\r\nrateLimit({});" },

@@ -50,7 +50,8 @@ function withoutDirectives(text) {
 
 export function checkNativeCalls(path, text) {
   if (!/\b(?:strcpy|strcat|sprintf|gets|system|popen|malloc|calloc|memcpy)\b/.test(text)) return [];
-  const code = withoutDirectives(text.replace(TRIVIA, (s) => s.replace(/[^\n]/g, " ")));
+  const code = withoutDirectives(text.replace(TRIVIA, s =>
+    s.includes("\n") ? s.replace(/[^\n]+/g, run => " ".repeat(run.length)) : " ".repeat(s.length)));
   const header = /\.(?:h|hpp|hxx|hh|inl)$/i.test(path);
   const findings = [];
   let offset = 0;

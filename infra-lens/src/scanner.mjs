@@ -1175,7 +1175,11 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     `- ${describeControls(controls)}`,
     ...(missingLayers.length ? [`- **Not detected** ${missingLayers.join(", ")}`] : []),
   ];
-  if (svcList.length) summary.push(`- **Packages and modules** ${svcList.map((svc) => `\`${svc.name}\` (${svc.manifest || svc.dir})`).join(", ")}`);
+  if (svcList.length) {
+    const sample = svcList.slice(0, 20).map(svc => `\`${svc.name}\` (${svc.manifest || svc.dir})`).join(", ");
+    const note = svcList.length > 20 ? ` (20 of ${svcList.length} shown, see project.repos for the inventory)` : "";
+    summary.push(`- **Packages and modules**${note} ${sample}`);
+  }
 
   return {
     schemaVersion: "2.3.0",
