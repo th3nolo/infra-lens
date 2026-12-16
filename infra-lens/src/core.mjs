@@ -1989,8 +1989,10 @@ function groupedFindings(findings, es) {
   for (const f of findings) {
     const rule = f.rule?.id || f.title;
     const id = JSON.stringify([f.sev, f.category, rule]);
-    if (!groups.has(id)) groups.set(id, { rule, sev: f.sev, count: 0, samples: [] });
+    if (!groups.has(id)) groups.set(id, { rule: f.title || rule, sev: f.sev, count: 0, samples: [] });
     const group = groups.get(id);
+    // Keep the readable title unless the same rule has several distinct titles.
+    if (group.rule !== f.title) group.rule = rule;
     group.count++;
     const ref = f.evidence?.kind === "present" && f.evidence.line
       ? f.evidence.file + ":" + f.evidence.line : f.evidence?.file || f.file;

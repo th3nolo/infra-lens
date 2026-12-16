@@ -54,6 +54,18 @@ test("the offline report shows its escaped title before unpacking payloads over 
   assert.doesNotMatch(renderStudioHtml(spec, { compress: false }), /Abriendo el informe…/);
 });
 
+test("adding rule IDs keeps readable Markdown titles and groups differing titles by stable rule", () => {
+  const rows = findings.slice(0, 201);
+  const tagged = rows.map(f => ({ ...f, rule: { id: "check:" + f.title.split(" ")[1], version: 1 } }));
+  const report = list => exportMarkdown({ ...example, findings: list });
+  assert.equal(report(tagged), report(rows));
+
+  const mixed = tagged.map(f => ({ ...f, rule: { id: "check:both", version: 1 } }));
+  const counts = [...report(mixed).matchAll(/^\| (low|medium) \| check:both \| (\d+) \|/gm)];
+  assert.equal(counts.length, 2);
+  assert.equal(counts.reduce((sum, row) => sum + Number(row[2]), 0), rows.length);
+});
+
 test("short reports disclose totals, group by rule, and retain full findings on request", t => {
   const md = exportMarkdown(large);
   assert.match(md, /20000 findings.*medium 10000.*low 10000/);
