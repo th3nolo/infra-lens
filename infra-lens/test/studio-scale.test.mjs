@@ -39,6 +39,20 @@ test("Studio compresses large specs losslessly and supports plain single-file ex
   assert.equal(JSON.parse(plain.match(/let SPEC = (.*);/)[1]).note, small.note);
 });
 
+test("the offline report shows its escaped title before unpacking payloads over 512 KiB", () => {
+  const spec = { ...example, locale: "es", project: { ...example.project, name: "Demo <A> & B" }, note: "" };
+  const limit = 512 * 1024;
+  spec.note = "x".repeat(limit - Buffer.byteLength(JSON.stringify(spec)));
+  assert.doesNotMatch(renderStudioHtml(spec), /DecompressionStream/);
+  spec.note += "é";
+  const html = renderStudioHtml(spec);
+  const beforeScript = html.slice(0, html.indexOf("<script>"));
+  assert.match(beforeScript, /role="status"><strong>Demo &lt;A&gt; &amp; B/);
+  assert.match(beforeScript, /Abriendo el informe…/);
+  assert.match(html, /await unpackStudioSpec\(/);
+  assert.doesNotMatch(renderStudioHtml(spec, { compress: false }), /Abriendo el informe…/);
+});
+
 test("short reports disclose totals, group by rule, and retain full findings on request", t => {
   const md = exportMarkdown(large);
   assert.match(md, /20000 findings.*medium 10000.*low 10000/);

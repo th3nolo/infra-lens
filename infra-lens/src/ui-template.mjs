@@ -21,7 +21,6 @@ function escapeHtml(s) {
 async function unpackStudioSpec(base64) {
   const app = document.getElementById("app");
   const es = document.documentElement.lang === "es";
-  app.textContent = es ? "Abriendo el informe…" : "Opening report…";
   try {
     let bytes;
     if (Uint8Array.fromBase64) {
@@ -53,12 +52,17 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
   const json = JSON.stringify(spec);
   const bytes = Buffer.byteLength(json);
   if (bytes > 10 * 1024 * 1024) onLargeSpec?.(bytes);
-  const packed = compress && bytes > 1024 * 1024;
+  const packed = compress && bytes > 512 * 1024;
   const payload = packed
     ? `await unpackStudioSpec("${gzipSync(json).toString("base64")}")`
     : json.replace(/</g, "\\u003c");
   const locale = String(spec.locale || spec.project?.locale || "en").toLowerCase().startsWith("es") ? "es" : "en";
   const title = `${spec.project?.name || "Project"} Infra Studio${spec.project?.org ? ` — ${spec.project.org}` : ""}`;
+
+  const opening = packed
+    ? `<div class="card row-between" role="status"><strong>${escapeHtml(title)}</strong>` +
+      `<span class="muted">${locale === "es" ? "Abriendo el informe…" : "Opening report…"}</span></div>`
+    : "";
 
   return String.raw`<!DOCTYPE html>
 <html lang="${locale}">
@@ -546,7 +550,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
   </style>
 </head>
 <body>
-  <div id="app" class="shell"></div>
+  <div id="app" class="shell">${opening}</div>
   <div id="toast" class="toast"></div>
 
   <script>

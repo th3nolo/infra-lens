@@ -60,7 +60,7 @@ Native review prompts exclude preprocessor directives, bare prototypes and heade
 
 ### Reading a large report
 
-- Studio embeds the complete spec in a single offline HTML file. Above 1 MiB of compact JSON it uses gzip and the browser's built-in `DecompressionStream`. For older browsers, generate a plain file with `build-ui --no-compress`. The CLI warns above 10 MiB of uncompressed JSON.
+- Studio embeds the complete spec in a single offline HTML file. Above 512 KiB of compact JSON it shows the report title while the browser's built-in `DecompressionStream` unpacks the gzip payload. For older browsers, generate a plain file with `build-ui --no-compress`. The CLI warns above 10 MiB of uncompressed JSON.
 - Findings and checklist items have separate pages of 200 rows. Jira, Linear and Markdown ticket exports include every match for the active search, severity and repository, across all pages.
 - Above 200 findings, `export-md` and the report preview group findings by severity, category and rule or title. They show up to 100 groups with three sample locations each. Use `export-md --full-findings` for every row. Studio's full Markdown downloads and the JSON spec preserve the complete findings list.
 - The module summary shows up to 20 entries. Open the directory view or inspect `project.repos` for the full inventory.
