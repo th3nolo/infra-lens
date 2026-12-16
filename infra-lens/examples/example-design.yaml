@@ -1,0 +1,4 @@
+environment: hypothetical
+servingHosts: 1
+independentFallback: false
+requirement: survive-host-loss

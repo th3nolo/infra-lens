@@ -28,6 +28,7 @@
   "files": [
     "infra-lens/",
     ".agents/skills/",
+    "docs/production-assessments.md",
     "README.md",
     "LICENSE"
   ],

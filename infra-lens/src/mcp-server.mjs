@@ -19,6 +19,7 @@ import {
   querySelfHosted,
 } from "./engine.mjs";
 
+import { assessmentView } from "./assessment.mjs";
 export const SERVER_VERSION = TOOL_VERSION;
 
 /**
@@ -26,6 +27,7 @@ export const SERVER_VERSION = TOOL_VERSION;
  * Each resource maps cleanly to a readable file under `resources/` when mounted via mcpfs.
  */
 export function buildResources(spec) {
+  spec = assessmentView(spec);
   const id = spec.project?.id || "project";
   const envKeys = Object.keys(spec.environments || {});
 
@@ -40,7 +42,7 @@ export function buildResources(spec) {
     {
       uri: `infra://${id}/findings.ndjson`,
       name: `${id}-findings.ndjson`,
-      description: "All audited infrastructure findings (1 JSON object per line — ideal for grep/jq)",
+      description: "Findings for the saved default profile or repository (1 JSON object per line — ideal for grep/jq)",
       mimeType: "application/x-ndjson",
       read: () => (spec.findings || []).map((f) => JSON.stringify(f)).join("\n") + "\n",
     },
@@ -51,7 +53,11 @@ export function buildResources(spec) {
       mimeType: "text/tab-separated-values",
       read: () => {
         const cols = ["id", "sev", "repo", "category", "title", "file", "fix"];
-        const rows = (spec.findings || []).map((f) => cols.map((c) => String(f[c] ?? "").replace(/[\t\r\n]+/g, " ")).join("\t"));
+        if (spec.activeAssessment || spec.scanMeta?.snapshotId) cols.push("decision", "priority", "check");
+        const rows = (spec.findings || []).map(f => {
+          const row = { ...f, decision: f.assessment?.status, priority: f.assessment?.priority, check: f.assessment?.check };
+          return cols.map(c => String(row[c] ?? "").replace(/[\t\r\n]+/g, " ")).join("\t");
+        });
         return [cols.join("\t"), ...rows].join("\n") + "\n";
       },
     },

@@ -139,6 +139,16 @@ node infra-lens/bin/infra-lens.mjs changes --json
 
 Use [`infra-lens why S1 --spec infra-spec.json`](infra-lens/README.md#explain-a-finding) to inspect the recorded rule, severity, evidence and revision for a finding in that report. Add `--include-excerpts` at scan time only if the report may contain source code.
 
+### Assess an intended deployment
+
+Compare a private service, a public deployment and a library consumer against one saved scan. Keep operator requirements separate from repository observations. The [production assessment guide](docs/production-assessments.md) covers the [example plan](infra-lens/examples/production-plan.json), source verification, per-entry controls, image builds and review history.
+
+```sh
+node infra-lens/bin/infra-lens.mjs assess --spec raw.json --plan infra-lens/examples/production-plan.json --out assessed.json
+node infra-lens/bin/infra-lens.mjs findings --spec assessed.json --profile public --json
+node infra-lens/bin/infra-lens.mjs build-ui --spec assessed.json --out assessed.html
+```
+
 ### Query, simulate, and export
 
 Set `INFRA_LENS_SPEC` once (or pass `--spec <path>`) to keep pipelines short:

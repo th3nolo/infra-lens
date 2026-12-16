@@ -54,6 +54,17 @@ jobs:
       - name: Test offline finding explanations, provenance and CLI parity
         run: node --test infra-lens/test/why-finding.test.mjs
 
+      - name: Check control and image ownership
+        run: node --test infra-lens/test/scope-and-builds.test.mjs
+
+      - name: Check source evidence and observation identity
+        run: node --test infra-lens/test/evidence-integrity.test.mjs
+
+      - name: Check deployment decisions and exports
+        env:
+          CHROME_BIN: /usr/bin/google-chrome
+        run: node --test infra-lens/test/production-assessment.test.mjs
+
       - name: Test offline Studio and exports with 20,000 findings
         env:
           CHROME_BIN: /usr/bin/google-chrome
