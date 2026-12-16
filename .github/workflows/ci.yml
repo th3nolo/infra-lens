@@ -54,6 +54,9 @@ jobs:
       - name: Test offline finding explanations, provenance and CLI parity
         run: node --test infra-lens/test/why-finding.test.mjs
 
+      - name: Test impact citations, inferences, cycles and unknown dependents
+        run: node --test infra-lens/test/impact-evidence.test.mjs
+
       - name: Test offline Studio and exports with 20,000 findings
         env:
           CHROME_BIN: /usr/bin/google-chrome
@@ -115,6 +118,9 @@ jobs:
             if (vdiff.exportKind !== 'infra-view-diff' || vdiff.summary.totalChanges <= 0) throw new Error('Bad L3 view diff response');
             const blast = JSON.parse(out[7].result.content[0].text);
             if (!blast.found || blast.summary.totalImpacted <= 0) throw new Error('Bad infra_blast_radius response');
+            const hops = [...blast.directImpacted, ...blast.transitiveImpacted];
+            if (!hops.length || !Array.isArray(blast.notVerified) || hops.some(h => !h.edge || !h.via || !h.owner ||
+                !Array.isArray(h.findings) || !(h.evidence?.excerpt || (h.inferred && h.reason)))) throw new Error('Missing hop evidence');
             const laidOut = JSON.parse(out[8].result.content[0].text);
             if (!laidOut.view?.nodes?.length || !laidOut.spec?.environments?.recommended?.nodes?.length) throw new Error('Bad infra_layout response');
             const mmdText = out[9].result.content[0].text;

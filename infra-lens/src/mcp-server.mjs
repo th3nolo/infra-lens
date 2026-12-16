@@ -213,7 +213,7 @@ export function runMcpServer(specPath) {
   };
 
   const dispatchTool = (name, args = {}) => {
-    refreshSpec(name === "infra_why_finding");
+    refreshSpec(name === "infra_why_finding" || name === "infra_blast_radius");
     return dispatchEngineTool(spec, name, args);
   };
 

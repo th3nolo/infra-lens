@@ -5,6 +5,7 @@ import { checkNativeCalls } from "./native-checks.mjs";
 import { kernelProfile, sourceProfile } from "./source-profile.mjs";
 import { controlPattern, createControls, describeControls, inspectControls } from "./control-evidence.mjs";
 import { beginRevision, captureExcerpts, scanMetadata } from "./scan-provenance.mjs";
+import { contactResolver } from "./ownership.mjs";
 
 const { dirname } = posix;
 export const VALID_REPO_KINDS = ["service", "mcp-server", "cli", "library", "os-kernel", "unknown"];
@@ -126,6 +127,7 @@ function parseManifest(relPath, text, repoName = "app") {
         workspaces,
         isRoot: normDir === ".",
         isPrivate: Boolean(pkg.private),
+        owner: typeof pkg.owner === "string" ? pkg.owner.trim() : undefined,
         deps: Object.keys({ ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) }),
         prodDeps: Object.keys(pkg.dependencies || {}),
       };
@@ -334,7 +336,7 @@ function trunc(str, max) {
 /**
  * Generates clean orthogonal non-overlapping pts/lx/ly between two nodes in different columns.
  */
-function buildOrthogonalEdge(fromNode, toNode, label, flows, laneIdx = 0, totalLanes = 1) {
+function buildOrthogonalEdge(fromNode, toNode, label, flows, provenance, laneIdx = 0, totalLanes = 1) {
   const yStart = Math.round(fromNode.y + fromNode.h * ((laneIdx + 1) / (totalLanes + 1)));
   const yEnd = Math.round(toNode.y + toNode.h * 0.5);
   const xStart = fromNode.x + fromNode.w;
@@ -345,7 +347,7 @@ function buildOrthogonalEdge(fromNode, toNode, label, flows, laneIdx = 0, totalL
     : [[xStart, yStart], [xMid, yStart], [xMid, yEnd], [xEnd, yEnd]];
   const lx = Math.round((xStart + xEnd) / 2);
   const ly = Math.round((yStart + yEnd) / 2) - 12;
-  return { from: fromNode.id, to: toNode.id, label: trunc(label, 22), flows, pts, lx, ly };
+  return { from: fromNode.id, to: toNode.id, label: trunc(label, 22), flows, ...provenance, pts, lx, ly };
 }
 
 // Match the input as a whole but keep only the line that supplied the signal.
@@ -373,6 +375,54 @@ const DATA_PATTERNS = {
   ServiceBus: /@azure\/service-bus|Azure\.Messaging\.ServiceBus|azure-servicebus|Microsoft\.ServiceBus/i,
   Rabbit: /amqplib|pika|rabbitmq|MassTransit\.RabbitMQ/i,
 };
+
+// Only direct, known runtime packages can anchor a Node.js declaration.
+// Substring matches such as redis-mock or postgres-fixtures are ambiguous.
+const NODE_DRIVERS = {
+  Pg: ["pg", "postgres", "pg-native", "pg-promise", "@neondatabase/serverless", "@vercel/postgres"],
+  Mysql: ["mysql", "mysql2", "mariadb"],
+  SqlServer: ["mssql", "tedious"],
+  Dynamo: ["@aws-sdk/client-dynamodb", "@aws-sdk/lib-dynamodb", "dynamodb"],
+  Mongo: ["mongoose", "mongodb"],
+  Redis: ["ioredis", "redis", "@redis/client", "bullmq", "iovalkey"],
+  Sqs: ["@aws-sdk/client-sqs", "sqs"],
+  Kafka: ["kafkajs", "node-rdkafka", "@confluentinc/kafka-javascript"],
+  ServiceBus: ["@azure/service-bus"],
+  Rabbit: ["amqplib", "rabbitmq-client"],
+};
+
+// Ignore comments without changing physical line numbers or quoted values.
+// These are configuration signals, not proof of a live connection.
+function configurationText(text) {
+  return text.replace(/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|<!--[\s\S]*?(?:-->|$)|\/\*[\s\S]*?(?:\*\/|$)|(?:#|\/\/)[^\n]*/g,
+    token => /^["']/.test(token) ? token : token.replace(/[^\n]/g, " "));
+}
+
+// JSON.parse already verified this manifest. Only a direct key of its
+// top-level dependencies object can supply a citation. A mention in a
+// description, script or devDependency is not a declaration.
+function nodeDependencyLines(text) {
+  const lines = new Map();
+  let depth = 0, dependencies = false, line = 1;
+  for (const token of text.matchAll(/"(?:\\.|[^"\\])*"|[{}\[\]\n]/g)) {
+    const value = token[0];
+    if (value === "\n") line++;
+    else if (value === "{" || value === "[") depth++;
+    else if (value === "}" || value === "]") depth--;
+    else if (depth <= 2 && /^\s*:/.test(text.slice(token.index + value.length))) {
+      const key = JSON.parse(value);
+      if (depth === 1) {
+        dependencies = key === "dependencies";
+        if (dependencies) lines.clear();
+      } else if (depth === 2 && dependencies) lines.set(key, line);
+    }
+  }
+  return lines;
+}
+
+function declaration(file, line, kind, excerpts) {
+  return { file, line, kind, excerpt: null, ...excerpts.get(file + ":" + line) };
+}
 
 const serverLangChecks = [
   {
@@ -421,6 +471,8 @@ function findServer(path, text) {
 
 function collectEvidence(root, name, revision, includeExcerpts) {
   const excerpts = new Map();
+  const ownerFiles = new Map();
+  const dataDeclarations = new Map();
   const servers = [];
   const sourceFiles = [];
   const nativeSources = [];
@@ -432,12 +484,18 @@ function collectEvidence(root, name, revision, includeExcerpts) {
   const nativeInputs = new Set();
   const includes = [];
   let versionedMakefile = false;
-  function recordBuild(path, text) {
+  function recordBuild(path, text, bytes) {
     if (path === "Makefile") {
       versionedMakefile = ["VERSION", "PATCHLEVEL", "SUBLEVEL"].every(key =>
         new RegExp("^" + key + "[ \\t]*=[ \\t]*\\d+[ \\t]*(?:#.*)?$", "m").test(text));
     }
     const build = parseBuildFile(path, text);
+    if (includeExcerpts && build.refs.length) {
+      // References are in physical line order, including continuations.
+      captureExcerpts(excerpts, bytes, build.refs.map(ref => ({
+        file: path, line: Number(ref.file.slice(path.length + 1)),
+      })), false);
+    }
     builds.push(build);
     for (const { rooted, kind, target } of build.refs) {
       const base = rooted || kind === "source" ? "." : build.dir;
@@ -471,11 +529,19 @@ function collectEvidence(root, name, revision, includeExcerpts) {
 
   const coverage = scanInputs(root, ({ path, language, types, product, tooling, utility, fragment, text, bytes }) => {
     revision?.check(path, bytes);
-    if (fragment) return recordBuild(path, text);
+    if (types.has("codeowners")) {
+      ownerFiles.set(path, bytes.length < 3 * 1024 * 1024 ? text : "");
+      return;
+    }
+    if (fragment) return recordBuild(path, text, bytes);
+    const config = types.has("build") || !types.size ? text : configurationText(text);
+    let sourceCode;
     const record = (key) => (byType[key] ??= []).push(path);
     const hit = (key, pattern) => {
       if (signals[key]) return;
-      const match = firstMatch(path, text, pattern);
+      // On large source trees only strip comments if there is a candidate.
+      if (language && !pattern.test(text)) return;
+      const match = firstMatch(path, language ? (sourceCode ??= configurationText(text)) : config, pattern);
       signals[key] = match;
       if (includeExcerpts && match && ["nginxServer", "proxyPass", "dockerFrom", "ciJobs"].includes(key)) {
         captureExcerpts(excerpts, bytes, [match]);
@@ -500,7 +566,7 @@ function collectEvidence(root, name, revision, includeExcerpts) {
         utilities.set(m.dir, { name: m.name || basename(m.dir), location: m.dir, manifest: path, tooling: true });
       }
     }
-    const kubernetes = types.has("yaml") && /^[ \t]*kind:\s*(Deployment|StatefulSet|Ingress|Service|VirtualService|HorizontalPodAutoscaler|Gateway)\b/im.test(text);
+    const kubernetes = types.has("yaml") && /^[ \t]*kind:\s*(Deployment|StatefulSet|Ingress|Service|VirtualService|HorizontalPodAutoscaler|Gateway)\b/im.test(config);
     if (!product) return;
     searched++;
     const manifest = types.has("manifest") ? parseManifest(path, text, name) : null;
@@ -524,10 +590,10 @@ function collectEvidence(root, name, revision, includeExcerpts) {
       hit("stdio", /jsonrpc|stdio|tools\/list/i);
     }
     if (manifest) {
-      manifests.push({ ...manifest, mcp: firstMatch(path, text, mcpPattern) });
+      manifests.push({ ...manifest, mcp: firstMatch(path, config, mcpPattern) });
       if (manifest.isRoot) workspaces.push(...(manifest.workspaces || []));
     }
-    if (types.has("build")) recordBuild(path, text);
+    if (types.has("build")) recordBuild(path, text, bytes);
     if (types.has("workspace")) workspaces.push(...parsePnpmWorkspaces(text));
     if (types.has("docker")) {
       hit("dockerFrom", /^[ \t]*FROM\s+/im);
@@ -541,7 +607,7 @@ function collectEvidence(root, name, revision, includeExcerpts) {
     if (types.has("nginx") || types.has("traefik") || types.has("caddy") || types.has("envoy")) {
       hit("csp", /Content-Security-Policy/i);
     }
-    const cloudformation = types.has("sam") && /AWSTemplateFormatVersion|AWS::Serverless|provider:\s*\n\s*name:\s*aws/i.test(text);
+    const cloudformation = types.has("sam") && /AWSTemplateFormatVersion|AWS::Serverless|provider:\s*\n\s*name:\s*aws/i.test(config);
     if (cloudformation) record("cloudformation");
     if (kubernetes) record("kubernetes");
     if (kubernetes || types.has("compose")) {
@@ -551,14 +617,27 @@ function collectEvidence(root, name, revision, includeExcerpts) {
     const iac = kubernetes || cloudformation || ["terraform", "cdk", "bicep", "pulumi", "helm", "kustomize"].some((type) => types.has(type));
     if (iac) hit("istio", /istio|VirtualService|envoy/i);
     if (iac || types.has("compose") || types.has("manifest") || types.has("nginx") || types.has("traefik") || types.has("caddy") || types.has("envoy")) {
+      const npm = manifest?.ecosystem === "node";
+      const deps = npm ? manifest.prodDeps : null;
+      const lines = deps?.length ? nodeDependencyLines(text) : null;
       for (const [key, pattern] of Object.entries(DATA_PATTERNS)) {
-        if (pattern.test(text)) (dataFiles[key] ??= []).push(path);
+        const dep = deps?.find(name => NODE_DRIVERS[key].includes(name));
+        if (npm ? !dep : !pattern.test(config)) continue;
+        (dataFiles[key] ??= []).push(path);
+        const line = dep && lines?.get(dep);
+        if (line) {
+          if (includeExcerpts) captureExcerpts(excerpts, bytes, [{ file: path, line }], false);
+          dataDeclarations.set(path + ":" + key, {
+            ...declaration(path, line, "manifest", excerpts),
+            limitation: "Driver declaration only. Runtime connectivity is unverified.",
+          });
+        }
       }
     }
   }, { included: explicitlyIncluded, includes });
   return {
     coverage, excerpts, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls,
-    versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities,
+    versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities, dataDeclarations, ownerFiles,
   };
 }
 
@@ -571,7 +650,7 @@ const LAYERS = [
   ["data-repo", "Data & Repositories", /^(db|database|repositories|repos|models|prisma|drizzle|migrations|schemas|dao|store)$/i],
 ];
 
-function serviceInternals(app, owner, paths, server, ingress) {
+function serviceInternals(app, owner, paths, server, ingress, contact) {
   const layers = new Map();
   for (const path of paths) {
     const relative = owner.dir === "." ? path : path.slice(owner.dir.length + 1);
@@ -589,6 +668,7 @@ function serviceInternals(app, owner, paths, server, ingress) {
   const height = Math.max(320, layers.size * 120 + 100);
   const entry = {
     id: "server", x: 344, y: 80, w: 196, h: 88,
+    ...contact(server.file),
     label: "Server", sub: trunc(server.file, 26), status: "ok", repo: app.repo,
     role: "Server source", tech: sourceLanguage(server.file), files: [server.file],
     notes: `Server signal at ${server.file}:${server.line}.`,
@@ -600,16 +680,21 @@ function serviceInternals(app, owner, paths, server, ingress) {
     notes: "Inferred caller of the detected server.",
   };
   const nodes = [external, entry];
-  const edges = [buildOrthogonalEdge(external, entry, "Request", ["browser"])];
+  const edges = [buildOrthogonalEdge(external, entry, "Request", ["browser"], {
+    inferred: true, reason: "The detected server entry point implies an external caller.",
+  })];
   for (const [id, label] of LAYERS) {
     const files = layers.get(id);
     if (!files) continue;
     const node = {
       id, x: 766, y: 80 + (nodes.length - 2) * 120, w: 208, h: 88,
+      ...contact(files),
       label, sub: `${files.length} source file(s)`, status: "ok", repo: app.repo,
       role: label, tech: app.tech, files, notes: "Inferred from the source directory name.",
     };
-    edges.push(buildOrthogonalEdge(entry, node, "Source group", ["sources"], nodes.length - 2, layers.size));
+    edges.push(buildOrthogonalEdge(entry, node, "Source group", ["sources"], {
+      inferred: true, reason: "Directory names group sources by role. No call was traced.",
+    }, nodes.length - 2, layers.size));
     nodes.push(node);
   }
   const view = {
@@ -650,7 +735,7 @@ function discoverPackages({ manifests, workspaces, byType, sourceFiles }, name) 
       continue;
     }
     packages.set(m.dir, {
-      dir: m.dir, name: m.name, manifest: m.manifestFile, files: [m.manifestFile, ...(previous?.files || [])],
+      dir: m.dir, name: m.name, manifest: m.manifestFile, owner: m.owner, files: [m.manifestFile, ...(previous?.files || [])],
     });
   }
   if (!packages.size) {
@@ -710,8 +795,9 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   const includeExcerpts = opts?.includeExcerpts === true;
   const {
     coverage, excerpts, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls,
-    versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities,
+    versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities, dataDeclarations, ownerFiles,
   } = collectEvidence(root, name, revision, includeExcerpts);
+  const contact = contactResolver(ownerFiles);
   const coverageText = describeCoverage(coverage);
   const {
     docker: dockerfiles = [], compose: composeFiles = [], ci: ciFiles = [], manifest: manifestFiles = [],
@@ -899,16 +985,16 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
 
   const hasProxy = Boolean(proxyKind);
   const datastores = [];
-  if (dataFiles.Pg) datastores.push({ files: dataFiles.Pg, id: "db-pg", label: "PostgreSQL", sub: "Relational DB", tech: "PostgreSQL detected across manifests/IaC", badge: "Verify Pool/HA" });
-  if (dataFiles.SqlServer) datastores.push({ files: dataFiles.SqlServer, id: "db-mssql", label: "SQL Server", sub: "Relational DB", tech: "SQL Server / Azure SQL detected", badge: "Verify Pool/HA" });
-  if (dataFiles.Mysql) datastores.push({ files: dataFiles.Mysql, id: "db-mysql", label: "MySQL / MariaDB", sub: "Relational DB", tech: "MySQL driver detected", badge: "Verify Pool/HA" });
-  if (dataFiles.Dynamo) datastores.push({ files: dataFiles.Dynamo, id: "db-dynamo", label: "DynamoDB", sub: "NoSQL Serverless", tech: "AWS DynamoDB detected", badge: "Verify RCU/WCU" });
-  if (dataFiles.Mongo) datastores.push({ files: dataFiles.Mongo, id: "db-mongo", label: "MongoDB", sub: "Document Store", tech: "MongoDB driver detected", badge: "Verify ReplicaSet" });
-  if (dataFiles.Redis) datastores.push({ files: dataFiles.Redis, id: "queue-redis", label: "Redis / Valkey", sub: "Cache / Queues", tech: "Redis/Valkey detected", badge: "Check AOF" });
-  if (dataFiles.Sqs) datastores.push({ files: dataFiles.Sqs, id: "queue-sqs", label: "Amazon SQS", sub: "Managed Queue", tech: "SQS detected", badge: "Check DLQ" });
-  if (dataFiles.Kafka) datastores.push({ files: dataFiles.Kafka, id: "queue-kafka", label: "Apache Kafka", sub: "Event Streaming", tech: "Kafka client/cluster detected", badge: "Check Partitions" });
-  if (dataFiles.ServiceBus) datastores.push({ files: dataFiles.ServiceBus, id: "queue-sb", label: "Azure Service Bus", sub: "Enterprise Queue", tech: "Azure Service Bus detected", badge: "Check DLQ" });
-  if (dataFiles.Rabbit) datastores.push({ files: dataFiles.Rabbit, id: "queue-rmq", label: "RabbitMQ", sub: "AMQP Broker", tech: "RabbitMQ detected", badge: "Check Quorum" });
+  if (dataFiles.Pg) datastores.push({ key: "Pg", files: dataFiles.Pg, id: "db-pg", label: "PostgreSQL", sub: "Relational DB", tech: "PostgreSQL detected across manifests/IaC", badge: "Verify Pool/HA" });
+  if (dataFiles.SqlServer) datastores.push({ key: "SqlServer", files: dataFiles.SqlServer, id: "db-mssql", label: "SQL Server", sub: "Relational DB", tech: "SQL Server / Azure SQL detected", badge: "Verify Pool/HA" });
+  if (dataFiles.Mysql) datastores.push({ key: "Mysql", files: dataFiles.Mysql, id: "db-mysql", label: "MySQL / MariaDB", sub: "Relational DB", tech: "MySQL driver detected", badge: "Verify Pool/HA" });
+  if (dataFiles.Dynamo) datastores.push({ key: "Dynamo", files: dataFiles.Dynamo, id: "db-dynamo", label: "DynamoDB", sub: "NoSQL Serverless", tech: "AWS DynamoDB detected", badge: "Verify RCU/WCU" });
+  if (dataFiles.Mongo) datastores.push({ key: "Mongo", files: dataFiles.Mongo, id: "db-mongo", label: "MongoDB", sub: "Document Store", tech: "MongoDB driver detected", badge: "Verify ReplicaSet" });
+  if (dataFiles.Redis) datastores.push({ key: "Redis", files: dataFiles.Redis, id: "queue-redis", label: "Redis / Valkey", sub: "Cache / Queues", tech: "Redis/Valkey detected", badge: "Check AOF" });
+  if (dataFiles.Sqs) datastores.push({ key: "Sqs", files: dataFiles.Sqs, id: "queue-sqs", label: "Amazon SQS", sub: "Managed Queue", tech: "SQS detected", badge: "Check DLQ" });
+  if (dataFiles.Kafka) datastores.push({ key: "Kafka", files: dataFiles.Kafka, id: "queue-kafka", label: "Apache Kafka", sub: "Event Streaming", tech: "Kafka client/cluster detected", badge: "Check Partitions" });
+  if (dataFiles.ServiceBus) datastores.push({ key: "ServiceBus", files: dataFiles.ServiceBus, id: "queue-sb", label: "Azure Service Bus", sub: "Enterprise Queue", tech: "Azure Service Bus detected", badge: "Check DLQ" });
+  if (dataFiles.Rabbit) datastores.push({ key: "Rabbit", files: dataFiles.Rabbit, id: "queue-rmq", label: "RabbitMQ", sub: "AMQP Broker", tech: "RabbitMQ detected", badge: "Check Quorum" });
 
   const hasCiNode = ciFiles.length > 0;
   // A build graph alone does not imply an external caller.
@@ -947,6 +1033,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   if (hasCiNode) {
     ciNode = {
       id: "ci-cd", x: 24, y: showClient ? 76 + rowPitch : 76, w: 152, h: 88,
+      ...contact(ciFiles),
       label: "CI / CD", sub: trunc(`${ciFiles.length} workflow(s)`, 24),
       status: "ok", repo: "cross",
       badge: dockerfiles.length ? `${dockerfiles.length} Dockerfile` : "CI",
@@ -968,6 +1055,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
       ...[signals.istio, signals.traefik, signals.caddy, signals.nginxImage].filter(Boolean).map((s) => s.file)];
     proxyNode = {
       id: "proxy", x: 274, y: Math.round(vbH / 2 - 46), w: 168, h: 92,
+      ...contact(proxyEvidence),
       label: trunc(`${proxyKind} Proxy`, 22), sub: trunc(proxyKind, 26),
       status: (usesNginx && (!hasSseSafe || !hasCsp)) ? "warn" : "ok",
       repo: "edge",
@@ -979,7 +1067,8 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
       notes: `Detected ${proxyKind}. Verify CSP/HSTS headers, timeouts, and streaming buffering.`,
     };
     nodes.push(proxyNode);
-    edges.push(buildOrthogonalEdge(clientNode, proxyNode, "HTTPS", ["browser"]));
+    const incoming = { inferred: true, reason: "A detected proxy suggests an external client. HTTPS is assumed." };
+    edges.push(buildOrthogonalEdge(clientNode, proxyNode, "HTTPS", ["browser"], incoming));
     if (usesNginx && !hasCsp && nginxFiles.length > 0) {
       if (signals.nginxServer) {
         addFinding(CHECKS.headers, "edge", "Security Headers", ["proxy"], "Missing Content-Security-Policy in Nginx", { kind: "present", ...signals.nginxServer }, "No browser-level XSS/data-exfiltration containment.", "Define strict CSP header in Nginx security-headers snippet.");
@@ -1003,6 +1092,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     usedIds.add(id);
     const node = {
       id, x: appColX, y: rows[idx], w: 196, h: 92,
+      ...contact(svc.manifest || svc.files[0], svc.owner),
       label: trunc(svc.name, 22),
       sub: trunc(svc.native ? `${svc.sourceCount} native source${svc.sourceCount === 1 ? "" : "s"}` : `${stackHint} · ${svc.dir}`, 26),
       status: idx === 0 && runServiceRules && (!usesRateLimit || !usesOtel) ? "warn" : "ok",
@@ -1023,7 +1113,10 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     nodesByDir.set(svc.dir, node);
     if (showClient && (!svc.buildOnly || idx === 0)) {
       const label = repoKind === "cli" ? "CLI / Hook" : repoKind === "mcp-server" ? "JSON-RPC" : repoKind === "library" ? "Import" : hasHttpServer ? "HTTP" : "Invoke";
-      edges.push(buildOrthogonalEdge(proxyNode || clientNode, node, label, ["browser"], idx, svcList.length));
+      const reason = proxyNode
+        ? "A detected proxy is paired with the package by convention. Its routing is unverified."
+        : `A caller is assumed for repository kind "${repoKind}". No client binding was observed.`;
+      edges.push(buildOrthogonalEdge(proxyNode || clientNode, node, label, ["browser"], { inferred: true, reason }, idx, svcList.length));
     }
   });
   const primaryApp = appNodes[0];
@@ -1039,17 +1132,21 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     const y = from.y + 18 + lane * 30;
     const bend = x + 214 + (lane % 8) * 8;
     const end = to.y + (from === to ? 84 : 46);
+    const colon = file.lastIndexOf(":");
+    const evidence = declaration(file.slice(0, colon), Number(file.slice(colon + 1)), "build", excerpts);
     edges.push({
       from: from.id, to: to.id, label: trunc(`${variable || kind} ${target}`, 26), flows: ["build"],
       kind, target, file, source, variable, object, definitions,
+      evidence,
       pts: [[x, Math.min(y, from.y + 80)], [x + 8, Math.min(y, from.y + 80)], [x + 8, y], [bend, y], [bend, end], [x, end]],
       lx: x + 110, ly: y,
     });
   }
 
   if (ciNode && primaryApp) {
+    const pipeline = { inferred: true, reason: "A CI workflow is present. Its target is assumed to be the primary package." };
     if (!proxyNode && appNodes.length === 1) {
-      edges.push(buildOrthogonalEdge(ciNode, primaryApp, "Build / Test", ["outbound"]));
+      edges.push(buildOrthogonalEdge(ciNode, primaryApp, "Build / Test", ["outbound"], pipeline));
     } else {
       // Enter from the left so the CI link never crosses other packages.
       const yBottom = vbH - 34;
@@ -1061,6 +1158,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
         to: primaryApp.id,
         label: "Build / Test",
         flows: ["outbound"],
+        ...pipeline,
         dashed: true,
         pts: [[xCi, ciNode.y + ciNode.h], [xCi, yBottom], [xApp, yBottom], [xApp, yApp], [primaryApp.x, yApp]],
         lx: Math.round((xCi + xApp) / 2),
@@ -1092,7 +1190,13 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     nodes.push(dsNode);
     const isQueue = ds.id.startsWith("queue-");
     if (primaryApp) {
-      const edge = buildOrthogonalEdge(primaryApp, dsNode, isQueue ? "Async Queue" : "Data Access", [isQueue ? "outbound" : "browser"], idx, datastores.length);
+      const evidence = dataDeclarations.get(primaryApp.manifest + ":" + ds.key);
+      const provenance = evidence ? { evidence } : {
+        inferred: true,
+        reason: `${ds.label} appears in ${ds.files[0]}. Its use by the primary package is assumed.`,
+      };
+      const edge = buildOrthogonalEdge(primaryApp, dsNode, isQueue ? "Async Queue" : "Data Access",
+        [isQueue ? "outbound" : "browser"], provenance, idx, datastores.length);
       edge.lx = dataColX - 80;
       edges.push(edge);
     }
@@ -1189,7 +1293,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   let missingLayers = [];
   if (serverNode && (repoKind === "service" || repoKind === "mcp-server")) {
     const paths = sourceFiles.filter((path) => ownerBySource.get(path) === serverOwner);
-    const internals = serviceInternals(serverNode, serverOwner, paths, httpServerMatch, proxyNode || clientNode);
+    const internals = serviceInternals(serverNode, serverOwner, paths, httpServerMatch, proxyNode || clientNode, contact);
     views[internals.view.id] = internals.view;
     flowSteps.browser = internals.flow;
     missingLayers = internals.missing;

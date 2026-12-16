@@ -332,46 +332,26 @@ try {
       }
       const viewKey = merged.view ?? merged.env ?? spec.defaultEnv ?? Object.keys(spec.environments || {})[0];
       const res = computeBlastRadius(spec, viewKey, nodeId);
-      const flatRows = res.found
-        ? [
-            {
-              id: res.origin.id,
-              impact: "origin",
-              hop: 0,
-              direction: "origin",
-              via: "",
-              status: res.origin.status,
-              label: res.origin.label,
-              edgeLabel: "",
-            },
-            ...res.directImpacted.map((x) => ({
-              id: x.id,
-              impact: "direct",
-              hop: x.hop,
-              direction: x.direction,
-              via: res.origin.id,
-              status: x.status,
-              label: x.label,
-              edgeLabel: x.edgeLabel || "",
-            })),
-            ...res.transitiveImpacted.map((x) => ({
-              id: x.id,
-              impact: "transitive",
-              hop: x.hop,
-              direction: x.direction || "",
-              via: x.via || "",
-              status: x.status,
-              label: x.label,
-              edgeLabel: x.edgeLabel || "",
-            })),
-          ]
-        : [];
-      if (merged.ndjson) {
-        for (const row of flatRows) process.stdout.write(JSON.stringify(row) + "\n");
-      } else if (merged.tsv) {
-        process.stdout.write(
-          toTsv(flatRows, ["id", "impact", "hop", "direction", "via", "status", "label", "edgeLabel"]) + "\n",
-        );
+      if (merged.ndjson || merged.tsv) {
+        const unverified = new Set(res.notVerified);
+        const rows = res.found ? [
+          { ...res.origin, impact: "origin", hop: 0, direction: "origin", via: "", edgeLabel: "" },
+          ...res.directImpacted.map(x => ({ ...x, impact: "direct" })),
+          ...res.transitiveImpacted.map(x => ({ ...x, impact: "transitive" })),
+        ] : [];
+        for (const row of rows) {
+          row.notVerified = unverified.has(row.id);
+          if (merged.ndjson) process.stdout.write(JSON.stringify(row) + "\n");
+          else {
+            const ref = row.evidence || row.reference;
+            row.citation = ref ? ref.file + ":" + ref.line : "";
+            row.findings = row.findings.map(f => f.id + ":" + f.sev);
+          }
+        }
+        if (!merged.ndjson) process.stdout.write(toTsv(rows, [
+          "id", "impact", "hop", "direction", "via", "status", "label", "edgeLabel",
+          "citation", "inferred", "reason", "owner", "findings", "notVerified",
+        ]) + "\n");
       } else {
         process.stdout.write(JSON.stringify(res, null, 2) + "\n");
       }
