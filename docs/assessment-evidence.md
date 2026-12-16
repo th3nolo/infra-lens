@@ -82,3 +82,40 @@ The result is `pass` only for the stated workload and conditions. Selecting anot
 Use `statistic` (such as `p99`) or `denominator` on both records. Supply identical units and scope. Supported comparisons are `<`, `<=`, `=`, `>=`, and `>`. Use `scale --tier small --env pilot`, `infra_scale` or the Studio tier selector. Pricing scenarios can change the selected tier. The capacity simulator shows model headroom separately.
 
 A model or assumption needs a source or derivation. Give a single `value` or a configured amount and cap expressed in the same unit. The example derives a 256 MiB bound from the minimum of both inputs. It says nothing about total process memory. Declare `resolution` for fractional values, for example 0.5 for half-unit precision. The default is one unit. The report never adds independent rows together.
+
+## Work for operators, maintainers and reviewers
+
+Attach a `work` object to a finding or a deployment plan review to describe what the assignee should do. This example is urgent operator verification.
+
+```json
+{
+  "type": "verification",
+  "owner": "operator",
+  "component": "reports archive",
+  "scope": "deployment",
+  "environment": "staging",
+  "checks": [
+    "Restore an isolated test backup and compare record counts and checksums.",
+    "Record elapsed time against the 30-minute recovery objective."
+  ]
+}
+```
+
+A reproduced CLI exit-code defect could instead have `type: "defect"`, `owner: "maintainer"`, `scope: "upstream"`, the CLI version as its environment, and a check that the regression test fails before the fix and returns the documented status afterward. Only a defect maps to Jira Bug. Linear retains intent in labels and the description. Priority follows the assessment or original severity. Supply `work.adr` only when that particular decision record is relevant.
+
+| Assessment | Default work | Owner | Scope |
+| --- | --- | --- | --- |
+| Verify or blocker | verification | operator | deployment |
+| Hardening | hardening | operator | deployment |
+| Defect | defect | maintainer | upstream |
+| Unclassified | review | reviewer | review |
+
+Use `work.status` to mark completed work. The exporter excludes resolved, mitigated, inapplicable, superseded and closed items. It preserves the original finding ID and a stable `workId` across filters. Sequence numbers are display positions. Each ticket carries its evidence location or searched scope, recorded environment and completion checks.
+
+```sh
+node infra-lens/bin/infra-lens.mjs tickets --spec infra-spec.json --owner operator --format jira-csv
+node infra-lens/bin/infra-lens.mjs tickets --spec infra-spec.json --scope upstream --format linear-csv
+node infra-lens/bin/infra-lens.mjs tickets --spec infra-spec.json --work-type review
+```
+
+The `infra_tickets` tool accepts `owner`, `scope` and `workType`. Studio applies its owner, severity, repository and search filters to local exports. No tracker requests are sent.

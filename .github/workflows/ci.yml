@@ -81,7 +81,7 @@ jobs:
         run: node --test infra-lens/test/production-assessment.test.mjs
 
       - name: Check pricing, provider terms and focused assessments
-        run: node --test infra-lens/test/pricing.test.mjs infra-lens/test/review-scope.test.mjs infra-lens/test/performance.test.mjs
+        run: node --test infra-lens/test/pricing.test.mjs infra-lens/test/review-scope.test.mjs infra-lens/test/performance.test.mjs infra-lens/test/work-items.test.mjs
 
       - name: Exercise report controls and exports in offline Studio
         env:

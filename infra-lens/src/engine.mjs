@@ -317,7 +317,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: "infra_tickets",
-    description: "Generate component-linked engineering tickets (JSON, Jira CSV, Linear CSV, or Markdown) with code evidence, ADR refs, and acceptance criteria, optionally scoped to an environment diff.",
+    description: "Export actionable work with scope, ownership, evidence and completion checks. No tracker requests are sent.",
     inputSchema: {
       type: "object",
       properties: {
@@ -325,6 +325,9 @@ export const TOOL_DEFINITIONS = [
         env: { type: "string", description: "Restrict deployment profiles by environment" },
         sev: { type: "string", enum: ["critical", "high", "medium", "low"] },
         repo: { type: "string", description: "Repository or service name filter" },
+        owner: { type: "string", enum: ["operator", "maintainer", "reviewer"] },
+        scope: { type: "string", enum: ["deployment", "upstream", "review"] },
+        workType: { type: "string", enum: ["verification", "hardening", "defect", "review"] },
         fromEnv: { type: "string", description: "Optional source environment key for diff-scoped tickets" },
         toEnv: { type: "string", description: "Optional target environment key for diff-scoped tickets" },
         format: { type: "string", enum: ["json", "jira-csv", "linear-csv", "md"] },

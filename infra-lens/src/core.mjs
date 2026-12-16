@@ -1,3 +1,4 @@
+import { describeWork, workFor, workMatches, workOpen } from "./work-items.mjs";
 import { assessmentView, decisionCounts, urgentVerifications } from "./assessment.mjs";
 import { capacityTestResult, modelEstimate } from "./performance.mjs";
 import { reviewSections, sectionText } from "./review-scope.mjs";
@@ -531,7 +532,8 @@ export function querySelfHosted(spec) {
 }
 
 function csvCell(v) {
-  const s = String(v ?? "").replace(/\r?\n/g, " ");
+  const value = String(v ?? "").replace(/[\r\n]+/g, " ");
+  const s = /^\s*[=+@-]/.test(value) ? "'" + value : value;
   return /[",]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
@@ -1141,7 +1143,7 @@ export function diffEnvironments(spec, fromKey, toKey) {
   };
 }
 
-export function generateTickets(spec, { sev, repo, profile, env, fromEnv, toEnv, format = "json" } = {}) {
+export function generateTickets(spec, { sev, repo, profile, env, fromEnv, toEnv, owner, scope, workType, format = "json" } = {}) {
   spec = assessmentView(spec, { profile, env });
   const projectKey = spec.project?.issuePrefix || (spec.project?.id || "INFRA").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) || "INFRA";
   const projectName = spec.project?.name || "Project";
@@ -1156,13 +1158,16 @@ export function generateTickets(spec, { sev, repo, profile, env, fromEnv, toEnv,
   findings = findings.filter((f) => {
     if (sev && f.sev !== sev) return false;
     if (repo && String(f.repo || "").toLowerCase() !== String(repo).toLowerCase()) return false;
-    return true;
+    return workOpen(f);
   });
 
   const prioMap = { critical: "Highest", high: "High", medium: "Medium", low: "Low" };
   const linearPrioMap = { critical: 1, high: 2, medium: 3, low: 4 };
 
-  const tickets = findings.map((f, idx) => {
+  const tickets = [];
+  for (const f of findings) {
+    const work = workFor(spec, f);
+    if (!workMatches(work, { owner, scope, workType })) continue;
     // The scanner's file label stops at the line. Use the structured
     // location to distinguish native occurrences on that same line.
     const site = f.evidence;
@@ -1171,60 +1176,49 @@ export function generateTickets(spec, { sev, repo, profile, env, fromEnv, toEnv,
       Number.isInteger(site.line) && site.line > 0 && Number.isInteger(site.column) && site.column > 0
       ? `${site.file}:${site.line}:${site.column}`
       : f.file;
-    const components = (f.nodeIds || []).join(", ") || "infra";
     const decision = f.assessment;
     const priority = decision?.priority || f.sev;
-    const labels = ["infra-audit", priority, decision?.status, f.repo, ...(f.nodeIds || []).map((n) => `node:${n}`)].filter(Boolean);
-    const adrMatch = `${f.title} ${f.impact} ${f.fix} ${f.file}`.match(/ADR\s*\d+/gi);
-    const adrRef = adrMatch ? [...new Set(adrMatch)].join(", ") : (spec.project?.primaryAdr || "Infra ADR");
-    const desc = decision ? [
-      "## " + projectName + " · " + f.id + " · " + decision.status,
-      spec.activeAssessment ? "Deployment profile " + spec.activeAssessment.id : "Repository observation",
-      decision.rationale,
-      decision.condition,
-      "Source or context · " + evidence,
-      "## Verification",
-      "- [ ] " + decision.check,
-      "- [ ] Record the outcome and any contrary evidence in the assessment.",
-    ].join("\n\n") : [
-      `## Context (${projectName}${diffSummary ? ` · Migration ${diffSummary}` : ""})`,
-      `- **Finding ID:** ${f.id} (${String(f.sev || "medium").toUpperCase()})`,
-      `- **Components / Nodes:** ${components}`,
-      `- **Category:** ${f.category}`,
-      `- **ADR Reference:** ${adrRef}`,
-      `- **Code Evidence:** \`${evidence}\``,
-      "",
-      "## Problem & Impact",
-      f.impact,
-      "",
-      "## Proposed Implementation",
-      f.fix,
-      "",
-      "## Acceptance Criteria",
-      `- [ ] Fix implemented and verified against \`${evidence}\``,
-      `- [ ] ADR / infra documentation updated (${adrRef})`,
-      `- [ ] \`infra-lens\` spec updated and passes \`validate-spec.mjs --strict\``,
-    ].join("\n");
+    const labels = [...new Set(["infra-audit", priority, decision?.status, f.repo, "work-" + work.workType,
+      "owner-" + work.owner, "scope-" + work.scope, ...(f.nodeIds || []).map(n => "node:" + n)].filter(Boolean))];
+    const searched = site?.kind === "absent" ? site.scope : null;
+    const checks = [...work.checks];
+    if (evidence !== f.file) checks.push("Record what was verified against `" + evidence + "`.");
+    const desc = [
+      "## " + projectName + (diffSummary ? " · " + diffSummary : ""),
+      "- **Finding ID:** " + f.id,
+      "- " + describeWork(work),
+      work.uncertainty,
+      spec.activeAssessment && "Deployment profile · " + spec.activeAssessment.id,
+      searched ? "Searched scope · " + searched.fileCount + " files · " + (searched.globs || []).join(", ") +
+        " · " + searched.pattern + " · anchor " + evidence : "- **Code Evidence:** `" + evidence + "`",
+      decision?.evidence?.revision && "Revision · " + decision.evidence.revision,
+      decision?.rationale, decision?.condition, decision?.requirement, decision?.demonstrated,
+      f.impact, work.adrRef && "Decision record · " + work.adrRef,
+      !decision && f.fix && "Proposed action · " + f.fix,
+      "## Completion checks",
+      ...checks.map(check => "- [ ] " + check),
+    ].filter(Boolean).join("\n");
 
-    return {
-      seq: idx + 1,
+    tickets.push({
+      ...work, checks, searchedScope: searched || null,
+      seq: tickets.length + 1,
+      workId: projectKey + "/" + (f.origin?.ref || f.id),
       projectKey,
       findingId: f.id,
-      issueType: (decision ? decision.status === "defect" : f.sev === "critical") ? "Bug" : "Task",
+      issueType: work.workType === "defect" ? "Bug" : "Task",
       priority: prioMap[priority] || "Medium",
       linearPriority: linearPrioMap[priority] || 3,
       ...(decision ? { decision: decision.status, originalSeverity: f.sev } : {}),
       summary: `[${projectKey}][${f.id}] ${f.title}`,
-      components: f.nodeIds || [],
-      componentString: components,
+      components: f.work ? [work.component] : f.nodeIds || [],
+      componentString: work.component,
       repo: f.repo,
       category: f.category,
-      adrRef,
       evidence,
       labels,
       description: desc,
-    };
-  });
+    });
+  }
 
   if (format === "jira-csv") {
     const cols = ["Issue Type", "Summary", "Priority", "Components", "Labels", "Description"];
@@ -1244,14 +1238,14 @@ export function generateTickets(spec, { sev, repo, profile, env, fromEnv, toEnv,
 
   if (format === "md") {
     return tickets
-      .map((t) => `### ${t.summary}\n- **Type:** ${t.issueType} | **Priority:** ${t.priority} | **Components:** \`${t.componentString}\` | **ADR:** ${t.adrRef}\n- **Labels:** ${t.labels.map((l) => `\`${l}\``).join(", ")}\n\n${t.description}`)
+      .map((t) => `### ${t.summary}\n- **Type:** ${t.issueType} | **Priority:** ${t.priority} | **Components:** \`${t.componentString}\`\n- **Labels:** ${t.labels.map((l) => `\`${l}\``).join(", ")}\n\n${t.description}`)
       .join("\n\n---\n\n") + "\n";
   }
 
   return {
     project: projectName,
     projectKey,
-    scope: diffSummary || "all",
+    scope: diffSummary || scope || "all",
     total: tickets.length,
     tickets,
   };

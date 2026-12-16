@@ -53,7 +53,9 @@ node infra-lens/bin/infra-lens.mjs export-env --spec infra-spec.json --env recom
 node infra-lens/bin/infra-lens.mjs diff --spec infra-spec.json --fromEnv staging --toEnv recommended --out adr-diff.json
 node infra-lens/bin/infra-lens.mjs diff --spec infra-spec.json --fromView staging-api --toView recommended-api --json
 
-# Generate component-linked Jira / Linear / Markdown tickets (all or scoped to an A -> B diff)
+# Generate actionable Jira / Linear / Markdown tickets
+node infra-lens/bin/infra-lens.mjs tickets --spec infra-spec.json --owner operator --scope deployment
+node infra-lens/bin/infra-lens.mjs tickets --spec infra-spec.json --work-type defect --scope upstream
 node infra-lens/bin/infra-lens.mjs tickets --spec infra-spec.json --format jira-csv --out jira-tickets.csv
 node infra-lens/bin/infra-lens.mjs tickets --spec infra-spec.json --fromEnv staging --toEnv recommended --format linear-csv --out linear.csv
 node infra-lens/bin/infra-lens.mjs self-hosted --spec infra-spec.json

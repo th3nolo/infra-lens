@@ -67,7 +67,7 @@ Read: **[`05-gdpr-data-reprocessing-contracts.md`](./references/05-gdpr-data-rep
 Read: **[`06-self-hosted-observability-and-tickets.md`](./references/06-self-hosted-observability-and-tickets.md)**
 1. If self-hosted/VPS/Coolify/bare-metal is relevant: populate `selfHosted` (zero-open-port ingress trade-offs, add-on observability/backups, bare-metal hardening, phased cloud graduation triggers). Otherwise set `selfHosted.notApplicable`.
 2. Populate `decisionRationale[]` documenting why each recommended architectural change was chosen, hybrid nuances, and explicit trade-offs.
-3. Set `project.issuePrefix` and `project.primaryAdr` for component-linked Jira CSV, Linear CSV, and Markdown ticket generation (`infra-lens tickets`).
+3. For each actionable finding, state who owns it and how to verify completion. Use optional `work` fields for explicit routing or a relevant decision record. Review the local `infra-lens tickets` exports.
 4. Write concise executive `markdownSections[]` (do not duplicate tables already appended by `exportMarkdown`).
 5. Run the strict validation gate:
    ```bash

@@ -5,9 +5,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { renderStudioHtml } from "../src/ui-template.mjs";
-import { estimateCost, exportMarkdown } from "../src/engine.mjs";
+import { estimateCost, exportMarkdown, generateTickets } from "../src/engine.mjs";
 import { costHeadline } from "../src/pricing.mjs";
-import { example, performanceExample, scratch } from "./assessment-helpers.mjs";
+import { example, performanceExample, scratch, ticketExample } from "./assessment-helpers.mjs";
 
 const browser = { skip: process.env.CHROME_BIN ? false : "Set CHROME_BIN to a dedicated test Chromium executable" };
 
@@ -182,4 +182,26 @@ test("only matching observed targets receive a pass badge and Markdown follows t
   assert.match(views[0].md, /\*\*pass\*\* · service/);
   assert.match(views[1].md, /\*\*mismatch\*\* · service/);
   assert.match(views[1].md, /selected tier standard/);
+});
+
+test("Studio routes operator, maintainer and reviewer exports to the same rows as the CLI", browser, t => {
+  const spec = ticketExample();
+  const files = studio(t, spec, (one, downloads) => {
+    one('[data-tab="iam"]').click();
+    const filter = one("#owner-filter");
+    return ["operator", "maintainer", "reviewer"].map(owner => {
+      filter.value = owner;
+      filter.dispatchEvent(new Event("change"));
+      const visible = one("#findings-page").textContent;
+      one('[data-action="export-jira"]').click();
+      const jira = downloads["text/csv"];
+      one('[data-action="export-linear"]').click();
+      return { owner, visible, jira, linear: downloads["text/csv"] };
+    });
+  });
+  for (const { owner, visible, jira, linear } of files) {
+    assert.ok(visible.includes(owner));
+    assert.equal(jira, generateTickets(spec, { owner, format: "jira-csv" }));
+    assert.equal(linear, generateTickets(spec, { owner, format: "linear-csv" }));
+  }
 });

@@ -236,7 +236,7 @@ function printHelp() {
     "  search <query>      [--query <text>] Full-text grep-friendly search across the entire infra spec",
     "  diff                --from|--fromEnv <envA> --to|--toEnv <envB> OR --fromView <viewA> --toView <viewB> [--out <diff.json>]",
     "  export-env          --env <envKey> [--out <env.json>]",
-    "  tickets             [--format json|jira-csv|linear-csv|md] [--sev ...] [--repo ...] [--from|--fromEnv <A> --to|--toEnv <B>] [--out <file>]",
+    "  tickets             [--format json|jira-csv|linear-csv|md] [--owner operator|maintainer|reviewer] [--scope deployment|upstream|review] [--work-type verification|hardening|defect|review] [--sev ...] [--repo ...] [--from|--fromEnv <A> --to|--toEnv <B>] [--out <file>]",
     "  self-hosted         Inspect self-hosted/bare-metal playbook & cloud graduation triggers",
     `  scan [repoPath]     [--repoPath <dir>] [--name|--projectName <project>] [--org|--orgName <org>] [--kind ${VALID_REPO_KINDS.join("|")}] [--include-excerpts] [--save] [--state <dir>] [--since <prev.json>] [--out <spec.json>]`,
     "  changes             [--project <id>] [--spec <cur.json>] [--previous <prev.json>] [--state <dir>] [--json|--ndjson|--tsv|--md] Diff two persisted repository scan graphs over time",
@@ -585,6 +585,7 @@ try {
       const spec = loadSpec(resolveSpecPath(merged));
       const fmt = merged.format || "json";
       const res = generateTickets(spec, {
+        owner: merged.owner, scope: merged.scope, workType: merged.workType ?? merged["work-type"],
         sev: merged.sev,
         profile: merged.profile, env: merged.env,
         repo: merged.repo,

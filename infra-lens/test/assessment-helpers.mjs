@@ -48,3 +48,23 @@ export function performanceExample() {
   ];
   return spec;
 }
+
+export function ticketExample() {
+  const spec = example();
+  const [recovery, cli, legacy] = spec.findings;
+  Object.assign(recovery, {
+    title: 'Verify "cold" recovery, before launch', file: "requirements.md:4", sev: "critical",
+    impact: "The launch requires recovery within 30 minutes.", fix: "Rehearse the restore.",
+    work: { type: "verification", owner: "operator", component: 'Reports, "archive"', scope: "deployment",
+      environment: "staging", checks: ["Restore a test backup and verify data integrity.", "Record elapsed time against 30 minutes."] },
+  });
+  Object.assign(cli, {
+    title: "CLI reports success on invalid input", file: "cli.test.ts:52", sev: "low",
+    impact: "The documented exit status is 2. A failing test reproduces 0.", fix: "Return exit status 2.",
+    work: { type: "defect", owner: "maintainer", component: "argument parser", scope: "upstream",
+      environment: "CLI 1.2.3", checks: ["Add a failing regression test.", "Verify exit status 2 on invalid input."] },
+  });
+  legacy.title = "BUG! Fix immediately";
+  legacy.sev = "critical";
+  return spec;
+}

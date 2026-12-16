@@ -61,10 +61,10 @@ Document explicit, quantitative triggers for **when to keep `$0` self-hosted too
 
 ## 5. Connecting Findings & ADR Diffs to Jira / Linear (`infra-lens tickets`)
 
-Ensure every project spec sets `project.issuePrefix` (e.g., `"REL"`, `"ENG"`) and `project.primaryAdr` (e.g., `"ADR 0014"`). Then generate component-attached, ADR-linked tickets automatically:
+Set an optional project prefix. Describe the intended action with [structured work and checks](../../../../docs/assessment-evidence.md#work-for-operators-maintainers-and-reviewers). Choose a responsible role independently of priority.
 
 ```bash
-# All findings -> Jira CSV / Linear CSV / Markdown
+# Export actionable work to local files
 node infra-lens/bin/infra-lens.mjs tickets --spec infra-lens/specs/<project>.json --format jira-csv --out jira-tickets.csv
 node infra-lens/bin/infra-lens.mjs tickets --spec infra-lens/specs/<project>.json --format linear-csv --out linear-tickets.csv
 
@@ -72,9 +72,4 @@ node infra-lens/bin/infra-lens.mjs tickets --spec infra-lens/specs/<project>.jso
 node infra-lens/bin/infra-lens.mjs tickets --spec infra-lens/specs/<project>.json --from coolify --to recommended --format md
 ```
 
-Every ticket automatically includes:
-- Issue Type (`Bug` for critical, `Task` otherwise) & Priority mapping
-- Attached topology component IDs (`node:api`, `node:nginx`, etc.)
-- Linked ADR reference & exact `file:line` code evidence
-- Concrete Acceptance Criteria including re-validating `infra-spec.json` (`validate-spec.mjs --strict`)
-- Direct MCP exposure via `infra_tickets` (and `mcpfs` files `resources/<id>-tickets-jira.csv` & `resources/<id>-tickets-linear.csv`) so a Jira/Linear agent plugin can ingest and create tickets automatically.
+Use `--owner operator`, `--scope upstream` or `--work-type review` to narrow the output. A critical operator check is a task. A reproduced defect can be a low-priority bug. Retain the evidence, environment, component and a testable outcome. Only add a decision record or infrastructure change when it applies. The `infra_tickets` tool and the Jira and Linear CSV resources produce local content for review.

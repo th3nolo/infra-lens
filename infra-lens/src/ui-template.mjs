@@ -5,7 +5,7 @@ import { gzipSync } from "node:zlib";
 import { createBuildOverview } from "./build-overview.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const CORE_SOURCE = ["assessment.mjs", "pricing.mjs", "review-scope.mjs", "performance.mjs", "core.mjs"].map(name =>
+const CORE_SOURCE = ["work-items.mjs", "assessment.mjs", "pricing.mjs", "review-scope.mjs", "performance.mjs", "core.mjs"].map(name =>
   readFileSync(resolve(__dirname, name), "utf8").replace(/^import .* from "\.\/[\w-]+\.mjs";\r?$/gm, "")
     .replace(/^export\s+(?=(?:const|function|let|var|class)\b)/gm, "")).join("\n");
 
@@ -945,6 +945,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       compareFocusDelta: _hp.get("focus") === "1",
       sevFilter: "all",
       repoFilter: "all",
+      ownerFilter: "all",
       searchQuery: "",
       findingsPage: 0,
       checklistPage: 0,
@@ -979,7 +980,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       state.activeFlowStep = 0;
       state.zoom = 1;
       state.sevFilter = "all";
-      state.repoFilter = "all";
+      state.repoFilter = state.ownerFilter = "all";
       state.searchQuery = "";
       state.findingsPage = 0;
       state.checklistPage = 0;
@@ -3294,6 +3295,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       return (SPEC.findings || []).filter(f => {
         if (state.sevFilter !== "all" && f.sev !== state.sevFilter) return false;
         if (repo !== "all" && String(f.repo || "").toLowerCase() !== repo) return false;
+        if (state.ownerFilter !== "all" && (!workOpen(f) || workFor(SPEC, f).owner !== state.ownerFilter)) return false;
         if (!query) return true;
         return [f.id, f.title, f.file, f.category, f.impact, f.fix, f.assessment?.status, f.assessment?.check, f.subject?.entry].join(" ").toLowerCase().includes(query);
       });
@@ -3405,9 +3407,13 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       const badges = [...(levels || [[f.sev, 1]])].map(([level, n]) =>
         '<span class="badge badge-' + esc(level) + '">' + esc(level) + (levels?.size > 1 ? " × " + n : "") + '</span>').join(" ");
       const id = repeat ? sites.length + " IDs" : f.id;
+      const work = workFor(SPEC, f);
+      const action = workOpen(f)
+        ? '<div class="xs muted">' + esc(describeWork(work)) + '</div>' + esc(f.work ? work.checks.join(" · ") : f.assessment?.check || f.fix)
+        : '<div class="xs muted">Excluded from actionable work</div>';
       return '<tr><td class="mono semibold nowrap">' + esc(id) + '</td><td>' + badges +
         '</td><td class="mono xs nowrap">' + esc(f.repo) + '</td><td class="xs nowrap">' + esc(f.category) +
-        '</td><td class="semibold">' + esc(f.title) + decisionDetail(f) + '</td><td>' + evidence + '</td><td class="xs">' + esc(f.assessment?.check || f.fix) + '</td></tr>';
+        '</td><td class="semibold">' + esc(f.title) + decisionDetail(f) + '</td><td>' + evidence + '</td><td class="xs">' + action + '</td></tr>';
     }
 
     function renderFindingsPage() {
@@ -3467,6 +3473,9 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
           '<div class="row" style="gap:6px;">' +
             '<select class="select" id="sev-filter"><option value="all">' + T.allSev + '</option><option value="critical"' + (state.sevFilter === "critical" ? " selected" : "") + '>' + (LOCALE === "es" ? "Crítico" : "Critical") + '</option><option value="high"' + (state.sevFilter === "high" ? " selected" : "") + '>' + (LOCALE === "es" ? "Alto" : "High") + '</option><option value="medium"' + (state.sevFilter === "medium" ? " selected" : "") + '>' + (LOCALE === "es" ? "Medio" : "Medium") + '</option><option value="low"' + (state.sevFilter === "low" ? " selected" : "") + '>' + (LOCALE === "es" ? "Bajo" : "Low") + '</option></select>' +
             '<select class="select" id="repo-filter"><option value="all">' + T.allRepos + '</option>' + repos.map((r) => '<option value="' + esc(r) + '"' + (state.repoFilter === r ? " selected" : "") + '>' + esc(r) + '</option>').join("") + '</select>' +
+            '<select class="select" id="owner-filter" aria-label="Work owner"><option value="all">All owners</option>' +
+              ["operator", "maintainer", "reviewer"].map(role => '<option value="' + role + '"' +
+                (state.ownerFilter === role ? " selected" : "") + '>' + role + '</option>').join("") + '</select>' +
             '<input class="input" id="finding-search" type="search" aria-label="' + esc(T.searchPlaceholder) + '" style="min-width:230px;" placeholder="' + esc(T.searchPlaceholder) + '" value="' + esc(state.searchQuery) + '" />' +
             '<button class="btn btn-sm btn-primary" data-action="export-jira">' + T.exportJira + '</button>' +
             '<button class="btn btn-sm" data-action="export-linear">' + T.exportLinear + '</button>' +
@@ -4016,7 +4025,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         clearTimeout(searchTimer);
         SPEC = assessmentView(SOURCE_SPEC, { profile: id });
         state.findingsPage = state.checklistPage = 0;
-        state.sevFilter = state.repoFilter = "all";
+        state.sevFilter = state.repoFilter = state.ownerFilter = "all";
         state.searchQuery = "";
         state.checklistState = loadChecklistState();
         const p = SPEC.activeAssessment.profiles[0];
@@ -4038,6 +4047,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       }
       bindSelect("sev-filter", v => { state.sevFilter = v; resetResults(); });
       bindSelect("repo-filter", v => { state.repoFilter = v; resetResults(); });
+      bindSelect("owner-filter", v => { state.ownerFilter = v; resetResults(); });
       document.getElementById("finding-search")?.addEventListener("input", e => {
         state.searchQuery = e.target.value;
         state.findingsPage = 0;

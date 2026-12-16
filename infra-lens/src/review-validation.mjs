@@ -1,3 +1,4 @@
+import { workErrors } from "./work-items.mjs";
 import { performanceErrors } from "./performance.mjs";
 import { reviewSections } from "./review-scope.mjs";
 
@@ -127,6 +128,9 @@ export function reviewErrors(spec) {
   list(spec.selfHosted, "graduationTriggers", "selfHosted", r => text(r?.phase) && text(r?.when) && text(r?.action));
   list(spec.selfHosted, "addOnServices", "selfHosted", r => text(r?.tool) && text(r?.why));
   list(spec.selfHosted, "bareMetalChecklist", "selfHosted", text);
+  if (Array.isArray(spec.findings)) {
+    for (const f of spec.findings) if (record(f)) errors.push(...workErrors(f));
+  }
   list(spec, "checklist", "", r => text(r?.label), "id");
   list(spec, "markdownSections", "", r => text(r?.title) && text(r?.md));
   list(spec, "decisionRationale", "", r => text(r?.decision) && Array.isArray(r.why) && r.why.some(text));
