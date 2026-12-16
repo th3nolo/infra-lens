@@ -260,6 +260,48 @@ test("a commented transport, #include or driver-like package name cannot create 
   assert.ok(!spec.environments.detected.edges.some(e => e.from === "client" || /^(queue|db)-/.test(e.to)));
 });
 
+test("a C library's standard I/O header and helper names are not an MCP transport", t => {
+  const { repo } = fixture(t, {
+    "Makefile": "obj-y += main.o\n",
+    "package.json": '{"name":"mcp-helpers"}',
+    "main.c": "#include <stdio.h>\nvoid stdio_flush(void) {}\n",
+  });
+  const spec = scanRepository(repo);
+  assert.equal(spec.project.kind, "library");
+  assert.ok(!spec.environments.detected.edges.some(e => e.from === "client"));
+  writeFileSync(join(repo, "main.c"), 'const char *protocol = "jsonrpc";\n');
+  const positive = scanRepository(repo);
+  assert.equal(positive.project.kind, "mcp-server");
+  assert.ok(positive.environments.detected.edges.some(e => e.from === "client" && e.inferred));
+});
+
+test("the MCP name fallback recognizes real transport signals before and after the root manifest", t => {
+  for (const path of ["app.js", "src/host.js"]) {
+    const { repo } = fixture(t, {
+      "package.json": '{"name":"demo","bin":{"demo-mcp":"app.js"}}',
+      [path]: 'const transport = "stdio";\n',
+    });
+    assert.equal(scanRepository(repo).project.kind, "mcp-server");
+    writeFileSync(join(repo, path), '// transport = "stdio"\n');
+    assert.equal(scanRepository(repo).project.kind, "cli");
+  }
+});
+
+test("a dependency in a sibling package cannot certify the primary package's connection", t => {
+  const { repo } = fixture(t, {
+    "api/package.json": '{"name":"api"}', "api/main.js": "http.createServer(fn);",
+    "api/handler.js": "export const fn = () => {};",
+    "jobs/package.json": '{"name":"jobs","dependencies":{"pg":"8.0.0"}}', "jobs/job.js": "export const job = {};",
+  });
+  const spec = scanRepository(repo, "demo", "", { includeExcerpts: true });
+  const row = impacts(blast(spec, "db-pg")).find(n => n.id === "pkg-api");
+  assertHop(row);
+  assert.equal(row.inferred, true);
+  assert.match(row.reason, /jobs\/package.json/);
+  assert.equal(row.reference, undefined);
+  assert.ok(blast(spec, "db-pg").notVerified.includes("db-pg"));
+});
+
 test("contacts apply only to the files they cover, including CI, proxy and child groups", t => {
   const { repo } = fixture(t, {
     "package.json": '{"name":"demo"}', "app.js": "http.createServer(fn);",

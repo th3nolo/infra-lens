@@ -526,6 +526,7 @@ function collectEvidence(root, name, revision, includeExcerpts) {
   const dataFiles = {};
   let searched = 0;
   let checkedNativeSources = false;
+  let rootNamesHaveMcp = false;
 
   const coverage = scanInputs(root, ({ path, language, types, product, tooling, utility, fragment, text, bytes }) => {
     revision?.check(path, bytes);
@@ -570,6 +571,7 @@ function collectEvidence(root, name, revision, includeExcerpts) {
     if (!product) return;
     searched++;
     const manifest = types.has("manifest") ? parseManifest(path, text, name) : null;
+    if (manifest?.isRoot && [manifest.name, ...(manifest.bin || [])].some(s => /\bmcp\b/i.test(s))) rootNamesHaveMcp = true;
     inspectControls(controls, signalFiles, {
       path, language, types, text, dependencies: manifest?.prodDeps ?? manifest?.deps,
     });
@@ -587,7 +589,10 @@ function collectEvidence(root, name, revision, includeExcerpts) {
       hit("mcp", mcpPattern);
       hit("nonLoopback", nonLoopbackBindPattern);
       hit("loopback", loopbackBindPattern);
-      hit("stdio", /jsonrpc|stdio|tools\/list/i);
+      // Only the root-name fallback consumes this signal. scanInputs visits
+      // root files before subdirectories, so a root source may precede its
+      // manifest. Do not treat C headers or helper names as transports.
+      if (rootNamesHaveMcp || !path.includes("/")) hit("stdio", /jsonrpc|\bstdio\b(?!\.h\b)|tools\/list/i);
     }
     if (manifest) {
       manifests.push({ ...manifest, mcp: firstMatch(path, config, mcpPattern) });
@@ -637,7 +642,7 @@ function collectEvidence(root, name, revision, includeExcerpts) {
   }, { included: explicitlyIncluded, includes });
   return {
     coverage, excerpts, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls,
-    versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities, dataDeclarations, ownerFiles,
+    versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities, dataDeclarations, ownerFiles, rootNamesHaveMcp,
   };
 }
 
@@ -795,7 +800,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   const includeExcerpts = opts?.includeExcerpts === true;
   const {
     coverage, excerpts, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls,
-    versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities, dataDeclarations, ownerFiles,
+    versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities, dataDeclarations, ownerFiles, rootNamesHaveMcp,
   } = collectEvidence(root, name, revision, includeExcerpts);
   const contact = contactResolver(ownerFiles);
   const coverageText = describeCoverage(coverage);
@@ -855,7 +860,6 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
 
   const rootHasCliBin = rootManifests.some((m) => m.bin && m.bin.length > 0);
   const hasCliArtifact = rootHasCliBin || actionFiles.length > 0 || preCommitHookFiles.length > 0;
-  const rootNamesHaveMcp = rootManifests.some((m) => /\bmcp\b/i.test(m.name || "") || (m.bin || []).some((b) => /\bmcp\b/i.test(b)));
   const mcpHit = eligible.find((m) => m.mcp)?.mcp || signals.mcp;
   const isMcpRepo = mcpHit || (rootNamesHaveMcp && signals.stdio);
   const bindsNonLoopback = Boolean(signals.nonLoopback);
