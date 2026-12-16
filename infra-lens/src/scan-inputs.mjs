@@ -59,6 +59,7 @@ const configTypes = Object.entries(CONFIG_TYPES);
 // These names also occur in source trees. Only consult the local index for
 // ambiguous paths, never follow symlinks or run a repository's fsmonitor hook.
 const AMBIGUOUS = new Set(["build", "target", "vendor"]);
+const BUILD_FRAGMENT = /(?:^|\/)(?:Makefile|Kbuild|Kconfig)[._-][^/]+$|\.(?:mk|make|include)$/;
 function trackedPaths(root) {
   if (!existsSync(join(root, ".git"))) return null;
   try {
@@ -79,10 +80,11 @@ function trackedPaths(root) {
 
 // Iterate without a call-stack depth limit. Inventory ignored subtrees by name
 // only, so each file has a disposition without reading dependencies or VCS data.
-function* walk(root, skipped) {
+function* walk(root, skipped, includes) {
   const pending = [{ path: "", ignored: false }];
   const visited = new Set();
   const deferred = [];
+  const fragments = new Map();
   let tracked;
   while (pending.length) {
     const { path, ignored, ambiguous, kbuild, parentBuild, generated } = pending.pop();
@@ -119,6 +121,13 @@ function* walk(root, skipped) {
         });
       } else if (ignored || !entry.isFile()) {
         skipped.push({ path: child, reason: ignored ? "ignored" : "special-file" });
+      } else if (!ambiguous && CONFIG_TYPES.build.test(child) &&
+          (TOOLING_DIRS.has(child.split("/", 1)[0].toLowerCase()) || NON_PRODUCT_PATH_RE.test(child))) {
+        // A product can explicitly include a tool's build rules. Follow
+        // those rules without treating the rest of the tool as a service.
+        fragments.set(child, { path: child, standalone: true });
+      } else if (BUILD_FRAGMENT.test(child) && !sourceLanguage(child) && !configTypes.some(([, p]) => p.test(child))) {
+        fragments.set(child, { path: child, ambiguous });
       } else if (ambiguous || UTILITY.test(child)) {
         if (ambiguous && tracked === undefined) tracked = trackedPaths(root);
         deferred.push({
@@ -133,21 +142,35 @@ function* walk(root, skipped) {
   // Read ordinary product files first. Literal references in their build
   // files and explicit workspace membership can disambiguate these paths.
   for (const entry of deferred) if (CONFIG_TYPES.build.test(entry.path)) yield entry;
+  // Parsing a fragment can append more literal includes. Resolve only against
+  // regular files already inventoried and read each at most once, even in cycles.
+  for (const candidates of includes) {
+    const entry = candidates.map(p => fragments.get(p)).find(Boolean);
+    if (!entry || entry.fragment) continue;
+    entry.fragment = true;
+    yield entry;
+  }
+  for (const entry of fragments.values()) {
+    if (entry.fragment) continue;
+    if (entry.standalone) yield entry;
+    else skipped.push({ path: entry.path, reason: entry.ambiguous ? "ignored" : "unsupported" });
+  }
   for (const entry of deferred) if (!CONFIG_TYPES.build.test(entry.path)) yield entry;
 }
 
 // Each supported file is read once. Callers retain matches and metadata, never
 // the combined source tree. Read failures must not count as negative evidence.
-export function scanInputs(root, analyze, included = () => false) {
+export function scanInputs(root, analyze, { included = () => false, includes = [] } = {}) {
   const analyzed = [];
   const skipped = [];
-  for (const { path, ambiguous, tracked, fallback } of walk(root, skipped)) {
+  for (const { path, ambiguous, tracked, fallback, fragment } of walk(root, skipped, includes)) {
     const language = sourceLanguage(path);
     const types = new Set();
     for (const [type, pattern] of configTypes) if (pattern.test(path)) types.add(type);
+    if (fragment) types.add("build");
     const native = types.has("build") || /\.(c|h|cc|cpp|cxx|hpp|hxx|hh|inl|s|asm|m)$/i.test(path);
     const helper = UTILITY.test(path);
-    const explicit = (ambiguous || helper) && included(path, native, tracked === false);
+    const explicit = fragment || ((ambiguous || helper) && included(path, native, tracked === false));
     if (ambiguous && !(tracked || explicit || (tracked == null && fallback && native))) {
       skipped.push({ path, reason: "ignored" });
       continue;
@@ -171,7 +194,7 @@ export function scanInputs(root, analyze, included = () => false) {
     const utility = helper && !explicit && !NON_PRODUCT_PATH_RE.test(path);
     const tooling = utility || TOOLING_DIRS.has(top) || NON_PRODUCT_PATH_RE.test(path) || (ambiguous && !native && !explicit);
     const product = !tooling && !CI_META_DIRS.has(top) && !types.has("ci");
-    analyze({ path, language, types, product, tooling, utility, text: data.toString("utf8") });
+    analyze({ path, language, types, product, tooling, utility, fragment, text: data.toString("utf8") });
     analyzed.push(path);
   }
   analyzed.sort();

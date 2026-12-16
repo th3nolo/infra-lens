@@ -372,6 +372,69 @@ test("conditional recipes retain their context and opaque Make expansions stay o
   assert.deepEqual(spec.evidence.unresolvedBuildReferences, []);
 });
 
+test("literal object lists retain arbitrary variable names without turning compiler options into dependencies", (t) => {
+  const make = [
+    "CORE_O = base.o \\",
+    "\tcore.o",
+    "LIB_O = lib.o",
+    "BASICS := base.o \\",
+    "\tlib.o",
+    "src-plat-$(CONFIG_ARM) += boot.S \\",
+    "\tlib.c",
+    "GEN_DEFINITIONS = include/options.h",
+    "KBUILD_CFLAGS += -include \\",
+    "\tinclude/options.h",
+    "ccflags-y += -DLOCAL -include base.o",
+    "LDOPTS := -Ldir lib.o",
+    "UNEXPANDED = $(if $(CONFIG_X), core.o lib.o)",
+  ].join("\n");
+  const spec = scanRepository(fixture(t, {
+    Makefile: make, "base.c": "", "core.c": "", "lib.c": "", "boot.S": "", "include/options.h": "",
+  }));
+  const edges = spec.environments.detected.edges;
+  assert.deepEqual(edges.map(e => e.variable),
+    ["CORE_O", "CORE_O", "LIB_O", "BASICS", "BASICS", "src-plat-$(CONFIG_ARM)", "src-plat-$(CONFIG_ARM)", "GEN_DEFINITIONS"]);
+  assert.ok(edges.every((e, i) => e.file === "Makefile:" + (i + 1) && e.kind === "assignment" && e.source));
+  assert.deepEqual(spec.evidence.unresolvedBuildReferences, []);
+});
+
+test("literal Make and Kconfig fragments resolve from inventory once, including cycles and ambiguous paths", (t) => {
+  const inputs = {
+    Makefile: "include modules/manifest.mk\ninclude build/make/rules.make\ninclude $(srctree)/scripts/Makefile.rules\n",
+    Kconfig: 'source "arch/Kconfig-nommu"\n',
+    "modules/manifest.mk": "include ../build/make/rules.make\nLIB_O = cache.o\n",
+    "modules/cache.c": "",
+    "build/make/rules.make": "include ../../modules/manifest.mk\n",
+    "scripts/Makefile.rules": "include missing.mk\ninclude scripts/Kbuild.include\n",
+    "scripts/Kbuild.include": "include scripts/Makefile.rules\n",
+    "scripts/other/Makefile": "obj-y += absent.o\n",
+    "scripts/requirements.txt": "redis\n",
+    "arch/Kconfig-nommu": 'rsource "Kconfig.debug"\n',
+    "arch/Kconfig.debug": 'config DEBUG\nsource "arch/Kconfig-nommu"\n',
+  };
+  const unrelated = {
+    "unrelated.mk": "include modules/manifest.mk\n",
+    "build/untouched.make": "obj-y += modules/cache.o\n",
+    "arch/Kconfig.unused": "config OTHER\n",
+  };
+  const spec = scanRepository(fixture(t, { ...inputs, ...unrelated }));
+  const cov = spec.project.coverage;
+  assert.deepEqual(cov.analyzed, Object.keys(inputs).sort());
+  assert.deepEqual(cov.skipped.map(x => x.path), Object.keys(unrelated).sort());
+  assert.deepEqual(spec.evidence.unresolvedBuildReferences.map(e => e.target), ["missing.mk"]);
+  const { nodes, edges } = spec.environments.detected;
+  assert.ok(nodes.some(n => n.declarations.some(d => d.name === "DEBUG" && d.file === "arch/Kconfig.debug:1")));
+  assert.equal(edges.filter(e => e.source === "build/make/rules.make").length, 2);
+  assert.equal(edges.filter(e => e.source === "modules/cache.c").length, 1);
+  assert.equal(edges.filter(e => e.source === "scripts/Makefile.rules").length, 2);
+  assert.equal(edges.filter(e => e.source === "scripts/Kbuild.include").length, 1);
+  assert.equal(edges.length, 11);
+  assert.equal(spec.evidence.datastore, false);
+  assert.ok(!nodes.some(n => n.location === "scripts/other"));
+  const dir = fixture(t, { "fragments.json": JSON.stringify(spec) });
+  run([validator, join(dir, "fragments.json"), "--strict"]);
+});
+
 test("paged subsystem view preserves the full graph and exposes every module and reference", (t) => {
   const files = { Kbuild: "obj-y += drivers/ lib/\n", "lib/k.c": "",
     "drivers/Kbuild": "obj-y += net/ \\\n\ttarget/\n", "drivers/target/queue.c": "",

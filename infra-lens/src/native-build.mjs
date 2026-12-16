@@ -25,7 +25,8 @@ function* logicalLines(text) {
 
 const ASSIGNMENT = /^\s*(?:(?:override|export|private)\s+)*([\w./$(){}+-]+?)\s*(?:::=|[:+?!]?=)\s*/;
 const GROUP = /^([\w./-]+)-(?:objs|[ym]|\$\(CONFIG_\w+\))$/;
-const FLAGS = /^(?:(?:subdir-|host)?(?:cc|c|cxx|cpp|as|ld|rust)?flags)$/i;
+const FLAGS = /(?:^|[-_])(?:host)?(?:cc|c|cxx|cpp|as|ld|rust)?(?:flags|opts|options)(?:$|[-_])/i;
+const SOURCE_LIST = /^(?:srcs?|sources?)[_-]|(?:objs?|objects?|srcs?|sources?)$|(?:^|[-_])(?:headers?|definitions?)$/i;
 const KBUILD = /^(?:obj|lib|subdir)-(?:[ym]|\$\(CONFIG_\w+\))$/;
 
 // A Make expansion can span words. Keep it together so an argument to
@@ -55,7 +56,7 @@ function literalReference(kind, item, file) {
 
 // Parse literal structure only. Never evaluate expressions or run recipes.
 export function parseBuildFile(path, text) {
-  const kconfig = basename(path) === "Kconfig";
+  const kconfig = /^Kconfig(?:[._-]|$)/.test(basename(path));
   const declarations = [];
   const refs = [];
   let inRule = false;
@@ -91,13 +92,14 @@ export function parseBuildFile(path, text) {
       if (KBUILD.test(key)) {
         kind = key;
       } else {
-        // Restrict ordinary object lists to recognizable variable names.
-        // Flags and include paths are not dependency declarations.
+        // Object lists have arbitrary names (CORE_O, BASICS, ...). Preserve
+        // the name as evidence. Option lists are not build dependencies.
+        if (FLAGS.test(key)) continue;
         const group = key.match(GROUP);
-        if (group && !FLAGS.test(group[1])) {
+        if (group && !/^(?:srcs?|sources?)[_-]/i.test(key)) {
           kind = "component";
           object = group[1] + ".o";
-        } else if (/(?:objs?|objects?|srcs?|sources?)$/i.test(key)) {
+        } else if (SOURCE_LIST.test(key) || /\.o(?:\s|$)/.test(line.slice(offset))) {
           kind = "assignment";
         } else continue;
         variable = key;
@@ -128,6 +130,7 @@ export function parseBuildFile(path, text) {
       const ref = literalReference(kind, token.value, citation(token.index));
       if (!ref) continue;
       const { target } = ref;
+      if (kind === "assignment" && !SOURCE_LIST.test(variable) && !target.endsWith(".o")) continue;
       if (kind !== "include" && !kind.startsWith("subdir-") &&
           !target.endsWith(".o") && !target.endsWith("/") && !NATIVE_SOURCE.test(target)) continue;
       if (variable) ref.variable = variable;

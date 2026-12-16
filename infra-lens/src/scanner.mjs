@@ -397,6 +397,21 @@ function collectEvidence(root, name) {
   const utilities = new Map();
   const workspaces = [];
   const nativeInputs = new Set();
+  const includes = [];
+  function recordBuild(path, text) {
+    const build = parseBuildFile(path, text);
+    builds.push(build);
+    for (const { rooted, kind, target } of build.refs) {
+      const base = rooted || kind === "source" ? "." : build.dir;
+      const input = posix.join(base, target);
+      if (kind === "source" || kind === "rsource" || kind === "include") {
+        includes.push(kind === "include" && !rooted ? [posix.normalize(target), input] : [input]);
+      }
+      if (/(^|\/)(utils?|build|target|vendor)(\/|$)/i.test(input)) {
+        nativeInputs.add(kind.startsWith("subdir-") && !input.endsWith("/") ? input + "/" : input);
+      }
+    }
+  }
   function explicitlyIncluded(path, native, untracked) {
     if (native && nativeInputs.has(path)) return true;
     if (/\.(c|cc|cpp|cxx|s|asm|m)$/i.test(path) && nativeInputs.has(path.replace(/\.[^.]+$/, ".o"))) return true;
@@ -416,7 +431,8 @@ function collectEvidence(root, name) {
   let searched = 0;
   let checkedNativeSources = false;
 
-  const coverage = scanInputs(root, ({ path, language, types, product, tooling, utility, text }) => {
+  const coverage = scanInputs(root, ({ path, language, types, product, tooling, utility, fragment, text }) => {
+    if (fragment) return recordBuild(path, text);
     const record = (key) => (byType[key] ??= []).push(path);
     const hit = (key, pattern) => signals[key] ??= firstMatch(path, text, pattern);
     if (NATIVE_LANGUAGES.has(language) && language !== "Assembly") {
@@ -470,17 +486,7 @@ function collectEvidence(root, name) {
       if (manifest) manifests.push({ ...manifest, mcp: firstMatch(path, text, mcpPattern) });
       if (manifest?.isRoot) workspaces.push(...(manifest.workspaces || []));
     }
-    if (types.has("build")) {
-      const build = parseBuildFile(path, text);
-      builds.push(build);
-      for (const { rooted, kind, target } of build.refs) {
-        const base = rooted || kind === "source" ? "." : build.dir;
-        const input = posix.join(base, target);
-        if (/(^|\/)(utils?|build|target|vendor)(\/|$)/i.test(input)) {
-          nativeInputs.add(kind.startsWith("subdir-") && !input.endsWith("/") ? input + "/" : input);
-        }
-      }
-    }
+    if (types.has("build")) recordBuild(path, text);
     if (types.has("workspace")) workspaces.push(...parsePnpmWorkspaces(text));
     if (types.has("docker")) {
       hit("dockerFrom", /^[ \t]*FROM\s+/im);
@@ -508,7 +514,7 @@ function collectEvidence(root, name) {
         if (pattern.test(text)) (dataFiles[key] ??= []).push(path);
       }
     }
-  }, explicitlyIncluded);
+  }, { included: explicitlyIncluded, includes });
   return {
     coverage, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles,
     languageStats, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities,
