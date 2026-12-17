@@ -171,6 +171,7 @@ il findings --sev critical --ndjson | jq -r '"\(.id)\t\(.file)\t\(.title)"'
 # Auto-layout and failure reachability
 il layout --force --out layout.json
 il blast-radius --env recommended --node db --json
+il path --env staging --from browser --to db --max-hops 3
 
 # Capacity and monthly cost math
 il capacity --maxInstances 2 --apiPool 5 --tier standard
@@ -190,7 +191,7 @@ Run `node infra-lens/bin/infra-lens.mjs help` for all commands and options.
 
 ## MCP and `mcpfs`
 
-`infra-lens mcp` runs a local stdio JSON-RPC 2.0 server exposing **20 tools**, **`12 + 2N + V` virtual resources** (`summary.md`, `findings.ndjson`, `tickets-jira.csv`, `topology-<env>.json`, `diagram-<env>.mmd`, `internals-<viewId>.json`, plus `coverage.json` on scanned specs), and 2 prompts. See the [MCP scope decision](docs/mcp-scope.md) for what stays in the server versus the client.
+`infra-lens mcp` runs a local stdio JSON-RPC 2.0 server exposing **21 tools**, **`12 + 2N + V` virtual resources** (`summary.md`, `findings.ndjson`, `tickets-jira.csv`, `topology-<env>.json`, `diagram-<env>.mmd`, `internals-<viewId>.json`, plus `coverage.json` on scanned specs), and 2 prompts. See the [MCP scope decision](docs/mcp-scope.md) for what stays in the server versus the client.
 
 ### Client config
 
@@ -225,7 +226,7 @@ node infra-lens/bin/infra-lens.mjs materialize --spec infra-lens/examples/acme-s
 ```
 
 <details>
-<summary>All 20 MCP tools</summary>
+<summary>All 21 MCP tools</summary>
 
 | Tool | Purpose |
 | :--- | :--- |
@@ -247,6 +248,7 @@ node infra-lens/bin/infra-lens.mjs materialize --spec infra-lens/examples/acme-s
 | `infra_scan_repo` | Scan a local repository into a starter spec |
 | `infra_layout` | Auto-layout nodes, zones, and orthogonal edges |
 | [`infra_blast_radius`](infra-lens/README.md#trace-impact-with-evidence) | Trace one node through a view with citations, explicit inferences, contacts, findings and gaps in observed dependencies |
+| [`infra_path`](infra-lens/README.md#find-a-directed-path) | Find a shortest directed path in one view, with evidence for every hop, alternatives and explicit search limits |
 | `infra_export_mermaid` | Export an environment, child view, or all views as Mermaid |
 | `infra_changes` | Diff two persisted scan graphs over time |
 
@@ -305,7 +307,7 @@ flowchart LR
 
 ### Process and concurrency model
 
-`infra-lens mcp` handles one request at a time per process. It checks the spec's file identity, size and timestamps and reloads the JSON when they change. If the current file is unreadable, `infra_why_finding` and `infra_blast_radius` return an error to avoid quoting a stale snapshot. For concurrent clients, run one MCP process per client against the same read-only spec.
+`infra-lens mcp` handles one request at a time per process. It checks the spec's file identity, size and timestamps and reloads the JSON when they change. If the current file is unreadable, `infra_why_finding`, `infra_blast_radius` and `infra_path` return an error to avoid quoting a stale snapshot. For concurrent clients, run one MCP process per client against the same read-only spec.
 
 ```mermaid
 flowchart TB

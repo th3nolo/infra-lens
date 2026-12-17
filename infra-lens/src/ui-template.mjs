@@ -3538,7 +3538,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         "node infra-lens/bin/infra-lens.mjs scan . --save && node infra-lens/bin/infra-lens.mjs changes",
         "node infra-lens/bin/infra-lens.mjs tickets --spec infra-spec.json --format jira-csv --out tickets.csv",
         "",
-        "# Local stdio MCP Server (20 tools, " + resourceCount + " resources, 2 prompts)",
+        "# Local stdio MCP Server (21 tools, " + resourceCount + " resources, 2 prompts)",
         "node infra-lens/bin/infra-lens.mjs mcp --spec infra-spec.json",
         "",
         "# Mount as UNIX VFS via openai/mcpfs (Linux/macOS FUSE)",
