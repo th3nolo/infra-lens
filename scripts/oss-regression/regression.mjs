@@ -163,6 +163,16 @@ for (const project of corpus) {
     assert.equal(dispatchTool(scan, "infra_capacity").status, "NOT_ASSESSED");
     assert.deepEqual(dispatchTool(scan, "infra_scale").capacityTests, []);
 
+    const quoted = join(tmp, "quoted.json");
+    run(cli, "scan", source, "--org", org, "--name", name, "--include-excerpts", "--out", quoted);
+    const verified = run(validator, quoted, "--strict", "--verify-source", "--source", source, "--revision", project.sha);
+    assert.match(verified, /Evidence:\s+(verified|no citations)/);
+    if (project.id === "kuma") {
+      const route = dispatchTool(read(quoted), "infra_path", { from: "pkg-uptime-kuma", to: "queue-redis" });
+      assert.equal(route.edges[0].evidence.file, "package.json");
+      assert.match(route.edges[0].evidence.excerpt, /"redis"\s*:/);
+    }
+
     const input = planFor(project, scan.scanMeta.snapshotId);
     writeFileSync(plan, JSON.stringify(input));
     run(cli, "assess", "--spec", raw, "--plan", plan, "--out", output);
