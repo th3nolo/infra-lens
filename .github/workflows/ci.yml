@@ -71,6 +71,9 @@ jobs:
 
       - name: Test Go application and diagnostic listeners, limiters and embedded storage
         run: node --test infra-lens/test/go-evidence.test.mjs
+      - name: Test static Odoo addon graph and mixed packages
+        run: node --test infra-lens/test/odoo-addons.test.mjs
+
       - name: Test offline finding explanations, provenance and CLI parity
         run: node --test infra-lens/test/why-finding.test.mjs
 

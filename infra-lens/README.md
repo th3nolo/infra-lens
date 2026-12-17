@@ -259,3 +259,18 @@ Select-String -Path .mcpfs/resources/* -Pattern "KMS|GDPR|WAF"
 The server handles one request at a time per process. It checks the spec’s file identity, size and timestamps and reloads the JSON when any of them change. In read-only mode, requests that need the spec fail if the current file is unreadable. With `--allow-repository`, `infra_why_finding`, `infra_blast_radius` and `infra_path` also require the current file.
 
 With `--allow-repository`, the full set of **21 MCP tools** is `infra_nodes`, `infra_findings`, `infra_why_finding`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff`, `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `get_service_internals`, `get_flow_walkthrough`, `infra_layout`, `infra_blast_radius`, `infra_path`, `infra_export_mermaid`, `infra_changes`.
+
+### Inspect Odoo addon dependencies
+
+For scanned product directories containing an Odoo `__manifest__.py`, Infra Lens
+maps a literal top-level `depends` list to directed addon dependencies. Each
+edge cites the dependency string's line. Use the **Odoo dependencies** flow in
+Studio or the usual `path --from ... --to ...` query. The edge means “requires
+this addon,” not a Python call, model inheritance, installed configuration, or
+runtime traffic.
+
+Targets must match a unique scanned addon name (the manifest's parent
+directory). Missing or ambiguous targets remain unresolved in
+`evidence.odoo`. Dynamic or unsupported manifest forms are recorded without
+guessing. The scanner does not import or execute Python. A flattened manifest
+at the checkout root does not establish the addon's technical name.
