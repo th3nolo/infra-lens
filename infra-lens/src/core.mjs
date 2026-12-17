@@ -1365,6 +1365,13 @@ export function edgeProvenance(edge) {
   const ref = edgeReference(edge);
   const { revision, declarationBlob, targetBlob } = edge.pinnedBuild || {};
   const pin = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+  if (ref && edge.buildResolution === "reviewed-firefox-source" && edge.sourceWitness?.activation === "unknown" &&
+      [revision, declarationBlob, targetBlob].every(value => typeof value === "string" && pin.test(value))) {
+    return { reference: { file: ref.file, line: ref.line, kind: "source-call" },
+      buildResolution: edge.buildResolution, pinnedBuild: { revision, declarationBlob, targetBlob },
+      source: edge.source, sourceWitness: edge.sourceWitness,
+      reason: "Reviewed source witness; configured build activation and execution are unknown.", inferred: false };
+  }
   if (ref && edge.buildResolution === "declared-moz-build" &&
       [revision, declarationBlob, targetBlob].every(value => typeof value === "string" && pin.test(value))) {
     return { reference: { file: ref.file, line: ref.line, kind: ref.kind || "build" },

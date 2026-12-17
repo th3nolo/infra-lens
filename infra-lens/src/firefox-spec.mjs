@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { basename, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { autoLayoutSpec } from "./layout.mjs";
+import { firefoxSourceNotes, firefoxSourceView } from "./firefox-source-view.mjs";
 
 const PIN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const PATH = /^[A-Za-z0-9_.+@-]+(?:\/[A-Za-z0-9_.+@-]+)*$/;
@@ -57,11 +58,13 @@ export function firefoxSpec(repoPath, { revision, buildFile, buildTarget, projec
   const metadata = vendor.status === "reported_base"
     ? `Mozilla's ${vendor.abbreviated ? "abbreviated " : ""}reported base: \`${vendor.base}\` (${vendor.file}:${vendor.line}). Not an exact patched tree or a Chromium pin.`
     : "Mozilla's upstream base could not be established for this scope.";
+  const sourceView = firefoxSourceView(result.sourceWitness);
   const notes = [
     `Revision: \`${revision}\`. ${limitations}`, "", metadata, "",
     ...edges.map(e => `- \`${e.file}\` → \`${e.target}\` (${e.label}; configured activation not evaluated)`),
     ...retained.map(row => `- Evidence only: \`${row.file}:${row.line}\` → \`${row.kind === "header-search" ? posix.dirname(row.target) : row.target}\` (${row.kind}; ${row.status === "target_unavailable" ? "target unavailable" : row.context === "unknown" ? "context unknown" : "header-search declaration, not file dependency"}${row.guardLines.length ? `; guard lines ${row.guardLines.join(", ")}` : ""})`),
     ...result.gaps.map(gap => `- Not resolved: \`${gap.file}\` → \`${gap.target}\` (${gap.reason})`),
+    ...firefoxSourceNotes(result.sourceWitness),
   ];
   return autoLayoutSpec({
     schemaVersion: "2.3.0", specVersion: "2.3", locale: "en", readOnly: true,
@@ -73,12 +76,12 @@ export function firefoxSpec(repoPath, { revision, buildFile, buildTarget, projec
       findings: { status: "unknown", reason: "Build declarations are not a repository security or operational assessment." },
     } },
     defaultEnv: "build", defaultNode: nodes[0].id,
-    flowLabels: { all: "All", build: "Build declarations" },
+    flowLabels: { all: "All", build: "Build declarations", ...(sourceView ? { "source-call": "Reviewed source call" } : {}) },
     environments: { build: {
       name: "Firefox Build Evidence", shortName: "Build",
       bannerTone: "warning", bannerText: limitations + (retained.length ? ` ${retained.length} observation(s) kept as evidence only.` : ""),
       nodes, edges,
-    } },
+    }, ...(sourceView ? { "webrtc-source": sourceView } : {}) },
     evidence: { firefoxBuild: { ...result, limits: limitations } },
     markdownSections: [{ id: "firefox-build", title: "Pinned Firefox build declarations", md: notes.join("\n") }],
   });

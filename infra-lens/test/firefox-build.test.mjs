@@ -173,3 +173,62 @@ test("graph mode keeps an unavailable target and a nested conditional outside pa
   assert.equal(JSON.parse(command("scan", cwd)).evidence.firefoxBuild, undefined,
     "an ordinary scan is not changed or silently upgraded");
 });
+
+test("header-search entries and lookalike C++ cannot fabricate a reviewed source call", { skip }, t => {
+  const { cwd, rev } = fixture(t, "# root\n", {
+    "dom/media/webrtc/moz.build": `if CONFIG["MOZ_WEBRTC"]:
+    LOCAL_INCLUDES += ["/third_party/libwebrtc"]`,
+    "dom/media/webrtc/libwebrtcglue/moz.build": 'UNIFIED_SOURCES += ["WebrtcCallWrapper.cpp"]\n',
+    "dom/media/webrtc/libwebrtcglue/WebrtcCallWrapper.cpp": '// webrtc::Call::Create(\n',
+    "third_party/libwebrtc/moz.build": "# vendor root\n",
+    "third_party/libwebrtc/call/call.cc": "std::unique_ptr<Call> Call::Create(CallConfig config) {return nullptr;}\n",
+  });
+  const result = JSON.parse(command("scan", cwd, "--mode", "firefox-build", "--revision", rev));
+  assert.equal(result.evidence.firefoxBuild.sourceWitness.status, "unknown");
+  assert.equal(result.environments["webrtc-source"], undefined);
+  assert.equal(Object.values(result.environments).flatMap(view => view.edges).length, 0);
+});
+
+const realCheckout = process.env.FIREFOX_PINNED_ROOT;
+test("optional exact Firefox witness retains both guarded build trails and excludes header searches from traversal",
+  { skip: skip || (!realCheckout && "Set FIREFOX_PINNED_ROOT to a checkout with the reviewed commit and blobs present") }, t => {
+    const rev = "2300983ce3db17171ce897da69650fd11543a51a";
+    const out = mkdtempSync(join(tmpdir(), "fx-pinned-"));
+    t.after(() => rmSync(out, { recursive: true, force: true }));
+    const json = join(out, "firefox.json");
+    command("scan", realCheckout, "--mode", "firefox-build", "--revision", rev, "--out", json);
+    const spec = JSON.parse(readFileSync(json, "utf8"));
+    const witness = spec.evidence.firefoxBuild.sourceWitness;
+    assert.equal(witness.status, "source-witness");
+    assert.equal(witness.activation, "unknown");
+    const view = "webrtc-source";
+    const [caller, callee] = spec.environments[view].nodes;
+    assert.equal(caller.badge, "Firefox-owned");
+    assert.equal(callee.badge, "Mozilla vendor tree");
+    const path = (from, to, v = view) => JSON.parse(command("path", "--spec", json, "--view", v, "--from", from, "--to", to));
+    const result = path(caller.id, callee.id);
+    const [edge] = result.edges;
+    assert.equal(edge.reference.line, 34);
+    assert.equal(edge.sourceWitness.definition.line, 445);
+    assert.equal(edge.sourceWitness.declaration.line, 74);
+    assert.deepEqual(edge.sourceWitness.callerBuild.map(s => s.line), [80, 85, 30]);
+    assert.deepEqual(edge.sourceWitness.calleeBuild.map(s => s.line), [80, 89, 159, 39]);
+    assert.equal(edge.sourceWitness.guard, "MOZ_WEBRTC_SIGNALING");
+    for (const witnessSite of Object.values(witness.sites)) {
+      assert.equal(witnessSite.blob, git(realCheckout, "rev-parse", rev + ":" + witnessSite.file));
+    }
+    assert.equal(path(callee.id, caller.id).found, false);
+    const build = spec.environments.build;
+    const id = file => build.nodes.find(n => n.files[0] === file).id;
+    assert.equal(path(id("dom/media/webrtc/moz.build"), id("third_party/libwebrtc/moz.build"), "build").found, false);
+    assert.equal(witness.sites.headerOnly.line, 77);
+    assert.equal(witness.sites.headerOnlyGuard.line, 47);
+    assert.equal(witness.revision, rev);
+    const archived = mcp(json, false, "infra_path", { view, from: caller.id, to: callee.id });
+    assert.deepEqual(JSON.parse(archived.result.content[0].text), result);
+    const studio = join(out, "studio.html");
+    command("build-ui", "--spec", json, "--out", studio, "--no-compress");
+    assert.match(readFileSync(studio, "utf8"), /Source witness/);
+    assert.match(markdown(json), /webrtc::Call::Create/);
+    execFileSync(process.execPath, [validate, json, "--strict"]);
+});
