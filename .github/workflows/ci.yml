@@ -57,6 +57,9 @@ jobs:
       - name: Run automated scanner, evidence, kind-gating & graph history tests
         run: node --test infra-lens/test/scanner-and-changes.test.mjs
 
+      - name: Validate real-repository coverage baseline
+        run: node --test infra-lens/test/real-repository-baseline.test.mjs
+
       - name: Verify scan coverage (no silent file or node drops)
         run: node scripts/verify-coverage.mjs
 
