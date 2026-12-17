@@ -65,6 +65,40 @@ test("parallel edges remain distinguishable even when both have the same label",
   assert.deepEqual(result.alternatives[0].edges[0].evidence, citation);
 });
 
+test("distinct routes take priority over parallel references, then spare slots keep the other evidence", () => {
+  const edges = [
+    ...Array.from({ length: 4 }, (_, i) => edge("s", "a", { file: "Makefile:" + (i + 1) })),
+    edge("s", "b"), edge("a", "join"), edge("b", "join"), edge("join", "t"),
+  ];
+  const snapshot = spec(graph(["s", "a", "b", "join", "t"], edges));
+  const answer = path(snapshot, "s", "t");
+  const routes = [answer, ...answer.alternatives];
+  assert.deepEqual(routes.map(r => r.edges.map(e => e.index)), [
+    [0, 5, 7], [4, 6, 7], [1, 5, 7], [2, 5, 7], [3, 5, 7],
+  ]);
+  assert.deepEqual(routes.map(r => r.edges[0].reference?.line), [1, undefined, 2, 3, 4]);
+  assert.equal(answer.alternativesTruncated, false);
+  edges.push(edge("a", "join"));
+  const capped = path(snapshot, "s", "t");
+  assert.equal(capped.alternativesTruncated, true);
+  assert.deepEqual(capped.alternatives[0].nodes, ["s", "b", "join", "t"]);
+  assert.equal(capped.alternatives.length, 4);
+});
+
+test("parallel declarations across many layers cannot hide a different shortest route", { timeout: 5000 }, () => {
+  const tail = Array.from({ length: 10 }, (_, i) => "n" + i);
+  const edges = [edge("s", "a"), edge("s", "b")];
+  for (let i = 0; i < tail.length; i++) {
+    for (let j = 0; j < 100; j++) edges.push(edge(i ? tail[i - 1] : "a", tail[i]));
+  }
+  edges.push(edge("b", tail[0]));
+  const answer = path(spec(graph(["s", "a", "b", ...tail], edges)), "s", tail.at(-1));
+  assert.deepEqual(answer.nodes, ["s", "a", ...tail]);
+  assert.deepEqual(answer.alternatives[0].nodes, ["s", "b", ...tail]);
+  assert.equal(answer.alternatives.length, 4);
+  assert.equal(answer.alternativesTruncated, true);
+});
+
 test("disconnection reports the final reachable layer, including a cycle at the hop boundary", () => {
   const snapshot = spec(graph(["a", "b", "c", "d"], [edge("a", "c"), edge("a", "b"), edge("b", "a")]));
   const answer = path(snapshot, "a", "d", { maxHops: 1 });

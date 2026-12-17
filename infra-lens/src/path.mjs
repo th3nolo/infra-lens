@@ -33,29 +33,41 @@ function locateEndpoints(spec, from, to) {
   return { reason, fromViews, toViews };
 }
 
-// Parents always point one layer back. Walk only enough of the shortest-path
-// DAG to fill the response, even when the number of complete paths is huge.
+// Parents always point one layer back. Visit each predecessor once per step
+// first, so parallel declarations cannot crowd out different node sequences.
 function routesTo(from, to, parents, edges) {
-  const routes = [], reversed = [];
-  function collect(id) {
-    if (routes.length === MAX_ROUTES) return true;
+  const routes = new Map(), reversed = [];
+  let hasParallel = false;
+  function collect(id, distinctNodes) {
     if (id === from) {
+      const key = reversed.join(",");
+      if (routes.has(key)) return false;
+      if (routes.size === MAX_ROUTES) return true;
       const steps = reversed.slice().reverse().map(index => {
         const edge = edges[index];
         return { index, from: edge.from, to: edge.to, label: edge.label ?? "", ...edgeProvenance(edge) };
       });
-      routes.push({ nodes: [from, ...steps.map(e => e.to)], edges: steps });
+      routes.set(key, { nodes: [from, ...steps.map(e => e.to)], edges: steps });
       return false;
     }
+    const seen = distinctNodes ? new Set() : null;
     for (const index of parents.get(id)) {
+      const parent = edges[index].from;
+      if (seen?.has(parent)) {
+        hasParallel = true;
+        continue;
+      }
+      seen?.add(parent);
       reversed.push(index);
-      if (collect(edges[index].from)) return true;
+      if (collect(parent, distinctNodes)) return true;
       reversed.pop();
     }
     return false;
   }
-  const alternativesTruncated = collect(to);
-  const [first, ...alternatives] = routes;
+  // Fill spare slots with parallel evidence. Both walks stop at the first
+  // extra route, even when edge combinations grow exponentially.
+  const alternativesTruncated = collect(to, true) || (hasParallel && collect(to, false));
+  const [first, ...alternatives] = routes.values();
   return { found: true, hopCount: first.edges.length, ...first, alternatives, alternativesTruncated };
 }
 
