@@ -1006,7 +1006,8 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   const ciFiles = imageCoverage.roots;
   const count = (dir) => sourceCounts.get(dir) || 0;
   const rootManifests = manifests.filter((m) => m.isRoot);
-  const profile = sourceProfile(coverage.analyzed, sourceFiles, rootManifests.length > 0);
+  const profile = sourceProfile(coverage, sourceFiles, rootManifests.length > 0,
+    goFiles.some(file => file.imports.some(i => i.path === "C")));
   const { dominant, sample: dominantFile, fields: { stack: stackHint, languageStats, languageStatsAll } } = profile;
   const kernel = kernelProfile(builds, sourceFiles, versionedMakefile);
   // Small packages remain visible in the graph but cannot classify the whole tree.

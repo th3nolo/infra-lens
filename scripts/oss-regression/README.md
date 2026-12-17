@@ -2,7 +2,7 @@
 
 Run `pnpm run test:oss` from the repository root with Node.js 20+ and Git. The first run fetches 16 pinned commits into the ignored, bare Git repository at `.infra-lens/oss-objects`. Use `pnpm run test:oss:offline` to reuse those objects. Missing pins, mismatched trees and failed source verification fail the run.
 
-[CI](../../.github/workflows/ci.yml) fetches and tests in separate steps on pull requests to `main` and pushes to `main`. The runner reads regular Git blobs, checks their IDs, and materializes a fresh directory for each project. It skips symlinks, submodules and checkout filters. It never builds, installs or runs a scanned project. The 16 inputs contain 22,671 regular files. The scanner analyzed 11,961 and recorded the remaining files in each scan’s coverage.
+[CI](../../.github/workflows/ci.yml) fetches and tests in separate steps on pull requests to `main` and pushes to `main`. The runner reads regular Git blobs, checks their IDs, and materializes a fresh directory for each project. It skips symlinks, submodules and checkout filters. It never builds, installs or runs a scanned project. The 16 inputs contain 22,671 regular files. The scanner analyzed 12,033 and recorded the remaining files in each scan’s coverage.
 
 ## Matched comparison
 
@@ -28,7 +28,7 @@ The baseline is [bd25be4](https://github.com/th3nolo/infra-lens/commit/bd25be451
 | [Redis](https://github.com/redis/redis/tree/3265c9f52ca35a0a8c8198073be947fb81a01b2a) | Server and Noble build environment | 344 → 318 | 2 → 2 | Vendored hiredis is inventoried separately. The service plan retains the entry and build checks. The scanner still infers a library from C and Makefile evidence. |
 | **Total** | | **1,156 → 1,099** | **31 → 30** | |
 
-Geth now has 204 Go packages and 1,396 local import relationships. Its five observations cover deployment, image builds and tracing at three identified serving paths. The CLI and report keep product findings separate from vendored libraries. NGINX has two project-wide searches without a source trigger. The regression suite requires both to remain unverified and checks all supplied citations.
+Geth reports Go + C. All 39 JavaScript assets remain in the analyzed inventory. The inventory also includes 66 vendored scripts from Django and six from Prometheus. Geth now has 204 Go packages and 1,396 local import relationships. Its five observations cover deployment, image builds and tracing at three identified serving paths. The CLI and report keep product findings separate from vendored libraries. NGINX has two project-wide searches without a source trigger. The regression suite requires both to remain unverified and checks all supplied citations.
 
 Of the current 1,099 observations, 1,065 fall outside the selected scopes and 10 are inapplicable to consumer roles. The remaining 24 observations plus six startup-path verifications give 30 actions. In particular, selecting a program’s main file does not prove that a separately detected listener serves that program. The SQLite case selects the library entry at `src/main.c`. The Redis case deliberately includes `docker/Dockerfile.noble` as a build environment. The operator still has to identify the production artifact.
 

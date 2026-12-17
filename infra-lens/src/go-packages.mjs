@@ -236,3 +236,18 @@ export function projectGo(inventory, graph, serverDir) {
     evidence: { packageCount, importCount, visible, imports: graph.imports },
   };
 }
+
+// Record only simple file and suffix patterns from real line directives.
+// A quoted example, commented-out block or arbitrary glob is not evidence.
+export function recordEmbeddedAssets(patterns, file, text) {
+  if (!text.includes("//go:embed") || !goSource(file, text)?.imports.some(i => i.path === "embed")) return;
+  for (const token of text.matchAll(tokens)) {
+    const directive = /^\/\/go:embed[ \t]+(.+)/.exec(token[0]);
+    if (!directive || text.slice(text.lastIndexOf("\n", token.index) + 1, token.index).trim()) continue;
+    for (const part of directive[1].matchAll(/"([^"]*)"|`([^`]*)`|(\S+)/g)) {
+      const path = part[1] ?? part[2] ?? part[3];
+      if (!/^(?:[\w.-]+\/)*\*?[\w.-]+$/.test(path) || path.split("/").some(x => x === ".." || x === ".")) continue;
+      patterns.add(join(dirname(file), path));
+    }
+  }
+}

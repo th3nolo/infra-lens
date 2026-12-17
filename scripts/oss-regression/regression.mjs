@@ -96,6 +96,11 @@ function checkEvidence({ id, target, codeowners }, snapshot) {
   } else if (id === "express") {
     assert.ok(!nodes.some(n => n.id === "queue-redis")); // connect-redis is dev-only.
   } else if (id === "geth") {
+    assert.equal(project.stack, "Go + C");
+    assert.equal(project.languageStatsAll["Node/TS"], 39);
+    assert.equal(project.languageStatsExcluded["Node/TS"], 39);
+    assert.equal(project.languageStats["Node/TS"] ?? 0, 0);
+    assert.equal(vendored.trees.find(t => t.path.endsWith("/libsecp256k1")).owner, "crypto/secp256k1");
     assert.equal(evidence.go.packageCount, 204);
     assert.equal(evidence.go.imports.length, 1396);
     assert.equal(evidence.go.imports.reduce((sum, edge) => sum + edge.sites.length, 0), 3130);
