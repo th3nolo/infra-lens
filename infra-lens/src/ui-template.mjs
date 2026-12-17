@@ -3340,6 +3340,31 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         ' priority</b>' + fields.filter(Boolean).map(field => '<span>' + esc(field) + '</span>').join("") + '</div></details>';
     }
 
+    function repositorySignals() {
+      const es = LOCALE === "es";
+      const evidence = SPEC.evidence || {};
+      const rows = [];
+      function group(title, items, label) {
+        if (!Array.isArray(items) || !items.length) return;
+        const list = items.slice(0, 10).map(h => '<div class="xs">' + esc(label(h)) +
+          ' · <span class="mono muted">' + esc(h.file + ":" + h.line) + '</span></div>').join("");
+        rows.push('<div class="subcard col"><b>' + title + ' · ' + items.length + '</b>' + list +
+          (items.length > 10 ? '<span class="xs muted">' + (es ? "Primeros 10. Consulte el Markdown para ver todos." :
+            "First 10 shown. See Markdown for the full inventory.") + '</span>' : "") + '</div>');
+      }
+      group(es ? "Servidores Go" : "Go listeners", evidence.goListeners, h => h.protocol + " · " + h.role);
+      group(es ? "Almacenamiento integrado" : "Embedded storage", evidence.embeddedStores, h => h.engine + " · " + h.kind);
+      group(es ? "Limitadores" : "Limiters", evidence.goLimiters, h => h.status + " · " + h.excerpt);
+      group(es ? "Otros límites" : "Related limits", evidence.requestBounds, h => h.kind);
+      const skipped = SPEC.project?.appliedRules?.skipped?.find(s => s.rule === "rate-limiting" && s.entries?.length);
+      if (!rows.length && !skipped) return "";
+      return '<section class="col" data-repository-signals><b>' + (es ? "Indicios del repositorio" : "Repository evidence") +
+        '</b><span class="xs muted">' + (es ? "Confirme qué componentes están activos y qué límites se aplican a las solicitudes." :
+          "Verify which components are active and which limits apply to incoming requests.") + '</span>' +
+        (skipped ? '<span class="xs">' + esc(skipped.reason) + '</span>' : "") +
+        (rows.length ? '<div class="grid-2">' + rows.join("") + '</div>' : "") + '</section>';
+    }
+
     function reviewContext() {
       const active = SPEC.activeAssessment;
       const meta = SPEC.scanMeta;
@@ -3356,7 +3381,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         '<span class="xs mono muted">Scanner ' + esc(meta?.toolBuild || "unknown") + ' · Source ' + esc(meta?.commitSha || "unverified") + '</span>' +
         (active?.outsideScope ? '<span class="xs muted">' + active.outsideScope +
           (LOCALE === "es" ? " observaciones fuera de este perfil. Consulte el análisis original." : " observations outside this profile. See the original scan for the full inventory.") + '</span>' : "") +
-        (rows ? '<div class="grid-2">' + rows + '</div>' : "") + excluded + '</div></details>';
+        (rows ? '<div class="grid-2">' + rows + '</div>' : "") + repositorySignals() + excluded + '</div></details>';
     }
 
     function findingRow({ first: f, sites, lines, levels }, index) {

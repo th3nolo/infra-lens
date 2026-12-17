@@ -135,3 +135,20 @@ test("new matches cannot reassign stable references to old observations", t => {
   duplicate.findings[1].id = duplicate.findings[0].id;
   assert.match(issues(duplicate), /Duplicate finding ID/);
 });
+
+test("source verification covers auxiliary listeners, controls, and embedded storage", t => {
+  const root = fixture(t, {
+    "go.mod": "module demo\n",
+    "main.go": 'import ("net/http"; "golang.org/x/time/rate"; "go.etcd.io/bbolt")\nfunc run(){\n' +
+      'bbolt.Open(path, mode, opts)\nrate.NewLimiter(2, 1)\nhttp.MaxBytesReader(w, r.Body, size)\n' +
+      'http.ListenAndServe(":6060", nil)\n}',
+  });
+  const spec = scanRepository(root, "demo");
+  const options = ["--verify-source", "--source", root];
+  assert.equal(issues(spec, ...options), "");
+  for (const group of ["goListeners", "requestBounds", "goLimiters", "embeddedStores"]) {
+    const changed = structuredClone(spec);
+    changed.evidence[group][0].line = 1000;
+    assert.match(issues(changed, ...options), /1000/);
+  }
+});

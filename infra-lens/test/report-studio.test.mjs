@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { renderStudioHtml } from "../src/ui-template.mjs";
+import { scanRepository } from "../src/scanner.mjs";
 import { estimateCost, exportMarkdown, generateTickets } from "../src/engine.mjs";
 import { costHeadline } from "../src/pricing.mjs";
 import { example, operationExample, performanceExample, scratch, ticketExample } from "./assessment-helpers.mjs";
@@ -182,6 +183,30 @@ test("only matching observed targets receive a pass badge and Markdown follows t
   assert.match(views[0].md, /\*\*pass\*\* · service/);
   assert.match(views[1].md, /\*\*mismatch\*\* · service/);
   assert.match(views[1].md, /selected tier standard/);
+});
+
+test("Studio shows repository evidence separately from deployment actions", browser, t => {
+  const dir = scratch(t);
+  writeFileSync(join(dir, "go.mod"), "module service\n");
+  writeFileSync(join(dir, "main.go"), [
+    'import ("net/http"; "go.etcd.io/bbolt"; "golang.org/x/time/rate")',
+    'func main() {', 'bbolt.Open(path, mode, opts)', 'rate.NewLimiter(rate, burst)',
+    'api.SetBatchLimits(batch, size)', 'http.ListenAndServe(":6060", nil)',
+    'http.ListenAndServe(":8080", handler)', '}',
+  ].join("\n"));
+  const spec = scanRepository(dir, "service");
+  const shown = studio(t, spec, one => {
+    one('[data-tab="iam"]').click();
+    const evidence = one("[data-repository-signals]");
+    evidence.closest("details").querySelector("summary").click();
+    return { text: evidence.innerText, visible: evidence.offsetHeight > 0, actions: one("#findings-page").innerText };
+  });
+  assert.equal(shown.visible, true);
+  for (const text of ["bbolt · open · main.go:3", "rate.NewLimiter · main.go:4", "batch · main.go:5",
+    "HTTP · debug · main.go:6", "HTTP · application · main.go:7", "Request-path enforcement requires verification."]) {
+    assert.ok(shown.text.includes(text), shown.text);
+  }
+  assert.ok(!shown.actions.includes("Verify request limits"));
 });
 
 test("Studio routes operator, maintainer and reviewer exports to the same rows as the CLI", browser, t => {

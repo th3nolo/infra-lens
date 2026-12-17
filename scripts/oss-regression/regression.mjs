@@ -43,6 +43,21 @@ function checkEvidence({ id, target, codeowners }, { evidence, findings, project
   const controls = evidence.controlScopes.find(s => s.subject.entry === target.entry);
   const images = evidence.imageCoverage;
   const image = images.artifacts.find(a => a.file === target.artifact);
+  const listener = (file, line, role, protocol = "HTTP") =>
+    assert.ok(evidence.goListeners.some(h => h.file === file && h.line === line && h.role === role && h.protocol === protocol),
+      file + ":" + line + " " + role + " " + protocol);
+  const engine = (name, file, line, component = ".") =>
+    assert.ok(evidence.embeddedStores.some(h => h.engine === name && h.kind === "open" &&
+      h.file === file && h.line === line && h.component === component), name + " at " + file + ":" + line);
+  for (const scope of evidence.controlScopes) {
+    if (!scope.subject.entry.endsWith(".go")) continue;
+    assert.match(scope.rateLimit.skipReason, /Go.*verification/);
+    assert.ok(project.appliedRules.skipped.some(r => r.rule === "rate-limiting" && r.entries.includes(scope.subject.entry)));
+    assert.ok(!findings.some(f => rule(f) === "rate-limiting" && f.subject.entry === scope.subject.entry));
+  }
+  for (const h of evidence.goListeners.filter(h => h.role !== "application")) {
+    assert.ok(!evidence.controlScopes.some(c => c.entrySignal?.file === h.file && c.entrySignal.line === h.line));
+  }
   if (id === "fastapi") {
     assert.equal(controls.otel.status, "conditional");
     assert.equal(image.pullRequest, "configured");
@@ -58,6 +73,9 @@ function checkEvidence({ id, target, codeowners }, { evidence, findings, project
     assert.deepEqual(job.events.slice().sort(), ["schedule", "workflow_dispatch"]);
     assert.equal(image.pullRequest, "unknown");
   } else if (id === "boutique") {
+    listener("src/shippingservice/main.go", 99, "application", "gRPC");
+    listener("src/checkoutservice/main.go", 146, "application", "gRPC");
+    assert.ok(project.appliedRules.applied.includes("rate-limiting"));
     assert.equal(controls.otel.status, "conditional");
     const { guard, startup, provider } = controls.otel.signal;
     assert.deepEqual([guard, startup, provider], [113, 115, 189].map(line => ({ file: target.entry, line })));
@@ -72,6 +90,44 @@ function checkEvidence({ id, target, codeowners }, { evidence, findings, project
     assert.ok(images.excluded.some(file => file.includes("libsecp256k1")));
     assert.ok(images.unresolved.some(b => b.workflow === ".gitea/workflows/release.yml" && b.line === 225));
     assert.equal(findings.find(f => rule(f) === "docker-ci").file, ".gitea/workflows/release.yml:225");
+    assert.equal(project.kindSignal, "Network server detected at node/rpcstack.go:168");
+    listener("node/rpcstack.go", 168, "application");
+    listener("cmd/geth/snapshot.go", 326, "debug");
+    listener("metrics/exp/exp.go", 65, "metrics");
+    assert.ok(evidence.requestBounds.some(b => b.kind === "batch" && b.file === "node/node.go" && b.line === 105));
+    const rpc = evidence.controlScopes.find(s => s.subject.entry === "node/rpcstack.go");
+    assert.equal(rpc.rateLimit.status, "unknown");
+    assert.equal(rpc.rateLimit.signal, undefined);
+    assert.ok(evidence.goLimiters.some(h => h.status === "configured" && h.file === "p2p/dnsdisc/client.go"));
+    engine("LevelDB", "ethdb/leveldb/leveldb.go", 123);
+    engine("Pebble", "ethdb/pebble/pebble.go", 359);
+    assert.ok(!nodes.some(n => /^db-|^queue-/.test(n.id)));
+  } else if (id === "caddy") {
+    listener("modules/caddyhttp/app.go", 634, "application");
+    listener("admin.go", 444, "administrative");
+    listener("admin.go", 615, "administrative");
+    assert.equal(project.kindSignal, "Network server detected at modules/caddyhttp/app.go:634");
+    assert.ok(evidence.requestBounds.some(b => b.kind === "body bytes" && b.file === "modules/caddyhttp/requestbody/requestbody.go"));
+  } else if (id === "prometheus") {
+    listener("web/web.go", 799, "application");
+    assert.equal(project.kindSignal, "Network server detected at web/web.go:799");
+    assert.ok(project.appliedRules.applied.includes("iac"));
+  } else if (id === "etcd") {
+    listener("server/embed/serve.go", 201, "application", "gRPC");
+    listener("server/embed/serve.go", 208, "application");
+    listener("server/embed/etcd.go", 889, "metrics");
+    engine("bbolt", "server/storage/backend/backend.go", 236, "server");
+  } else if (id === "minio") {
+    listener("internal/http/server.go", 132, "application");
+    assert.ok(evidence.goLimiters.some(h => h.status === "configured" &&
+      h.file === "internal/bucket/bandwidth/monitor.go" && h.line === 205));
+    assert.equal(evidence.controlScopes[0].rateLimit.status, "unknown");
+    assert.equal(evidence.controlScopes[0].rateLimit.signal, undefined);
+  } else if (id === "nginx") {
+    assert.match(controls.rateLimit.skipReason, /does not cover C\./);
+  } else if (id === "redis") {
+    assert.equal(image.file, "docker/Dockerfile.noble");
+    assert.ok(!nodes.some(n => n.id === "queue-redis"));
   } else if (id === "rg") {
     assert.equal(project.kind, "cli");
   }
@@ -85,7 +141,9 @@ function checkActions(spec, project, profile) {
   if (["public", "one-host"].includes(profile)) expected.push("plan/availability");
   assert.deepEqual(items.map(rule).sort(), expected.sort(), profile + " actions");
   const scannerCount = items.filter(f => f.origin.kind === "scanner").length;
-  const excluded = project.target.role === "service" ? 0 : spec.findings.length;
+  // Native observations with no established entry path stay in the inventory.
+  const excluded = project.target.role === "service" ? 0 :
+    spec.findings.filter(f => !project.target.entry || f.category !== "Native code").length;
   assert.equal(result.dispositions.inapplicable, excluded);
   assert.equal(result.outsideScope, spec.findings.length - scannerCount - excluded);
   for (const f of items) {
@@ -93,7 +151,7 @@ function checkActions(spec, project, profile) {
     if (["rate-limiting", "observability-otel"].includes(key)) assert.equal(f.subject.entry, project.target.entry);
     if (key === "docker-ci") assert.ok(f.subject.artifacts.includes(project.target.artifact));
     const blocker = key === "plan/availability" && profile === "one-host";
-    const high = key.startsWith("plan/") || (key === "rate-limiting" && profile !== "internal");
+    const high = key.startsWith("plan/") || key === "nginx-security-headers" || (key === "rate-limiting" && profile !== "internal");
     assert.equal(f.assessment.status, blocker ? "blocker" : key === "observability-otel" ? "hardening" : "verify");
     assert.equal(f.assessment.priority, blocker ? "critical" : high ? "high" : "medium");
     assert.equal(f.origin.kind, key.startsWith("plan/") ? "operator" : "scanner");
@@ -149,6 +207,7 @@ for (const project of corpus) {
       counts[key] = (counts[key] || 0) + 1;
     }
     assert.deepEqual(counts, project.rules);
+    assert.equal(scan.project.kind, project.kind);
     checkEvidence(project, scan);
     assert.equal(dispatchTool(scan, "infra_cost").status, "NOT_ASSESSED");
     assert.equal(dispatchTool(scan, "infra_capacity").status, "NOT_ASSESSED");
@@ -180,29 +239,34 @@ for (const project of corpus) {
     assert.deepEqual(actual, JSON.parse(JSON.stringify(dispatchTool(saved, "infra_findings", {}))));
     assert.equal(actual.profile, input.defaultProfile);
     assert.equal(actual.total, selected.total);
+    if (!isService) assert.equal(selected.total, 0, "Local consumers have no service work");
     outcomes.push([selected.decisions, external.decisions, noFallback.decisions]);
-    rows.push([project.name, project.before, scan.findings.length, selected.total,
+    rows.push([project.name, project.baseline.raw, scan.findings.length, project.baseline.actions, selected.total,
       external.total, noFallback.total, noFallback.decisions.blocker]);
   });
 }
 
-test("all eight projects retain the expected deployment outcomes", () => {
-  assert.equal(new Set(corpus.map(project => project.repo)).size, 8);
-  assert.equal(rows.length, 8);
-  assert.equal(new Set(rows.map(row => row[0])).size, 8);
+test("all sixteen projects retain the expected deployment outcomes", () => {
+  assert.equal(new Set(corpus.map(project => project.repo)).size, 16);
+  assert.equal(rows.length, 16);
+  assert.equal(new Set(rows.map(row => row[0])).size, 16);
+  const historical = corpus.filter(p => p.originalRaw != null);
+  assert.equal(historical.length, 8);
+  assert.equal(historical.reduce((n, p) => n + p.originalRaw, 0), 40);
   const totals = rows[0].slice(1).map((_, i) => rows.reduce((sum, row) => sum + row[i + 1], 0));
-  assert.deepEqual(totals, [40, 96, 16, 21, 21, 5]);
+  assert.deepEqual(totals, [1156, 1148, 31, 30, 41, 41, 11]);
   const scenarios = ["Private, downtime accepted", "Public, fallback unknown", "Public, one host and no fallback"];
   const decisions = scenarios.map((_, i) => ["verify", "hardening", "blocker", "defect"]
     .map(status => outcomes.reduce((sum, result) => sum + result[i][status], 0)));
-  assert.deepEqual(decisions, [[12, 4, 0, 0], [17, 4, 0, 0], [12, 4, 5, 0]]);
+  assert.deepEqual(decisions, [[25, 5, 0, 0], [36, 5, 0, 0], [25, 5, 11, 0]]);
   const summary = [
     "## Open-source regression results", "",
-    "Before is the frozen 65aa82d scan. The remaining columns come from this run.",
+    "Baseline measurements use bd25be4 on the same commits and deployment plans. Current results come from this run.",
+    "Raw counts cover each repository. Actions cover the selected internal service or local use.",
     "Both public profiles require host-loss tolerance. Only the last one explicitly rules out a fallback.",
     "Blockers apply to that hypothetical design. Libraries and the CLI keep their local roles throughout.", "",
-    "| Project | Before raw | Current raw | Internal or local | Public | One host without fallback | Design blockers |",
-    "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    "| Project | Baseline raw | Current raw | Baseline actions | Current actions | Public | One host without fallback | Design blockers |",
+    "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ...[...rows, ["Total", ...totals]].map(row => "| " + row.join(" | ") + " |"), "",
     "| Service assumptions | Verify | Harden | Block | Defect |", "| --- | ---: | ---: | ---: | ---: |",
     ...scenarios.map((name, i) => "| " + name + " | " + decisions[i].join(" | ") + " |"), "",
