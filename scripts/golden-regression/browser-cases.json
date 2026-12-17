@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "repos": [
+    {
+      "folder": "chromium-pinned",
+      "repo": "chromium/chromium",
+      "revision": "76fa3c1782406c63308c70b54f228fd39c7aaa71",
+      "tree": "19fa40f99a73c8195cccc6ec9c33e8c503484694",
+      "blobs": {
+        "DEPS": "f527d6b0d4b7843d2116104da22661a2025f3599",
+        "gin/BUILD.gn": "f01c47bd512c3be3e2371d8e6a0911d9f3583056",
+        "gin/isolate_holder.cc": "b3416c90c9071d8d32d30ecf257b64f133b2ae07"
+      }
+    },
+    {
+      "folder": "v8-pinned",
+      "repo": "v8/v8",
+      "revision": "5297e56d91816747d539abca52b578e5832135f0",
+      "tree": "f8f51c7da8cff7126a786d6480ff562b8caaed9e",
+      "blobs": {
+        "BUILD.gn": "9a2b2cdd94f9b9365b87995617b91ad8b777bf58",
+        "src/api/api.cc": "545c1093ee7544da3878637e11c557e3964b8835"
+      }
+    },
+    {
+      "folder": "firefox-pinned",
+      "repo": "mozilla-firefox/firefox",
+      "revision": "2300983ce3db17171ce897da69650fd11543a51a",
+      "tree": "70f450037da30040be9de067a7f562cb8dd8b047",
+      "blobs": {
+        "dom/media/moz.build": "762e9eddd1f51a4066cfe4f052bb8d5cbe53db77",
+        "dom/media/webrtc/moz.build": "dc450de8e11cd3ae7ede71a6c5733533cf2ea00b",
+        "dom/media/webrtc/third_party_build/webrtc.mozbuild": "915cb546895ad04a5883ed834f5d37043f7e9bc8",
+        "dom/media/webrtc/libwebrtcglue/moz.build": "7f486f9b58737b17b72a525c7f454bf891d0245a",
+        "dom/media/webrtc/libwebrtcglue/WebrtcCallWrapper.h": "261062a05eb87e9af7452bf31c41515749ac1ac4",
+        "dom/media/webrtc/libwebrtcglue/WebrtcCallWrapper.cpp": "7f781f591e2574a0b48915c72c235ede2f8247d3",
+        "third_party/libwebrtc/moz.build": "3b168273315513634cd570dd02dd6113514f1273",
+        "third_party/libwebrtc/README.mozilla.last-vendor": "0bb5e72044d0dba478a6896040e4ca02e7a01a66",
+        "third_party/libwebrtc/api/adaptation/resource_adaptation_api_gn/moz.build": "847afd5241f623a1e9504a600a0e36013f7538be",
+        "third_party/libwebrtc/api/adaptation/resource.cc": "dac03fe019d89482e91a29242b3027da80f28c8b",
+        "third_party/libwebrtc/call/call_gn/moz.build": "2e3d04ba9d0abb961e9b7917ea5ec038fc9176c5",
+        "third_party/libwebrtc/call/call.h": "258e0e0460cbd06b87dcfb8eefd4399637d2760e",
+        "third_party/libwebrtc/call/call.cc": "92b5a76173794bde9ba712503acdcb4ef519ded7"
+      }
+    }
+  ]
+}

@@ -47,9 +47,9 @@ function networkGit(root, args, input) {
   });
 }
 
-export async function fetchReviewedStore(root, repo, revision, blobs) {
+export async function fetchReviewedStore(root, repo, revision, blobs, { bare = true } = {}) {
   assert.ok(safePath(repo) && repo.includes("/") && oid.test(revision));
-  networkGit(root, ["init", "--quiet", "--bare", "--template="]);
+  networkGit(root, ["init", "--quiet", ...(bare ? ["--bare"] : []), "--template="]);
   networkGit(root, ["remote", "add", "origin", "https://github.com/" + repo + ".git"]);
   const fetch = ["-c", "fetch.fsckObjects=true", "fetch", "--quiet", "--no-tags",
     "--no-recurse-submodules", "--no-auto-maintenance", "--filter=blob:none"];
