@@ -267,6 +267,12 @@ package manifests, and committed submodule pins without running repository code.
 Use `--revision <full-commit>` for reproducible inspection. The JSON is
 versioned, reports file counts and bounded evidence samples, and includes the
 commit and each sampled file's Git blob ID.
+Agents with host-approved `--allow-repository` can call the existing MCP
+`infra_scan_repo` tool with `{repoPath, mode: "discover", revision}`; its default
+scan behavior is unchanged. The equivalent CLI/materialized wrapper accepts
+`scan <repoPath> --mode discover --revision <commit>`. Default snapshot
+mode still refuses every repository tool, including discovery.
+
 
 Use the returned signals to select a reader. For Go, pass a **host-approved**
 local catalog to `go-resolve` to inspect cross-repository imports at declared

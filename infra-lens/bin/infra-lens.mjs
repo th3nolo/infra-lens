@@ -645,6 +645,15 @@ try {
 
     case "scan": {
       const target = merged.repoPath || rest[0] || ".";
+      if (merged.mode === "discover") {
+        const data = JSON.stringify(discoverRepository(resolve(target), merged.revision), null, 2) + "\n";
+        if (merged.out) writeFileSync(resolve(merged.out), data, "utf8");
+        else process.stdout.write(data);
+        break;
+      }
+      if ((merged.mode !== undefined && merged.mode !== "scan") || merged.revision !== undefined) {
+        throw new Error("Use --mode discover for a pinned revision, or --mode scan for an ordinary scan.");
+      }
       let scanned = scanRepository(target, merged.projectName || merged.name, merged.orgName || merged.org, {
         kind: merged.kind,
         includeExcerpts: parseBoolFlag(merged["include-excerpts"] ?? merged.includeExcerpts, false),
