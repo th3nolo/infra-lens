@@ -21,3 +21,15 @@ Omit `--from` to report imports from all catalog entries. Add `--import go.etcd.
 - Supports stable semantic-version tags and a conservative subset of go.mod syntax. Pseudo-versions, pre-release tags, and modules stored in an alternate major-version subdirectory are not resolved in this version. Relevant replace and exclude directives stay unresolved.
 - The kind is `go-import-at-declared-version`, **not** a verified build-list dependency or a call graph. A `require` is a minimum under [Go's MVS algorithm](https://go.dev/ref/mod#minimal-version-selection); a workspace, vendor mode, another module or build configuration can change the real selection. Build tags and platform activation are not evaluated. The report explicitly sets `buildSelectionVerified: false`.
 - The package declaration is a proof that package source exists at that pin, not a symbol-level trace or proof that a target was built or invoked. The etcd pilot independently verified the bootstrap calls into Raft and the storage open call into bbolt by reading the relevant pinned source.
+
+## Look up incoming imports in an authorized organization inventory
+
+When you have pinned checkouts but not a list of Go modules, provide an inventory instead of a catalog. The inventory is a finite, operator-supplied allowlist, not a GitHub API query or proof that the organization has no other repositories. Copy the structure from [the etcd-io inventory](../infra-lens/examples/etcd-org-inventory.json); paths are relative to that file. An inaccessible known repository may be listed with `"availability": "unavailable"` and no checkout or commit.
+
+```bash
+infra-lens go-resolve --inventory etcd-org-inventory.json --import go.etcd.io/raft/v3
+```
+
+This scans the pinned Git trees for eligible root and nested Go modules. A module is eligible as a destination only if exactly one supported stable tag for its directory points at the pinned commit in the local checkout. Repositories with no eligible module and explicitly unavailable repositories appear in `inventory.repositories`; an absent match is not proof that other repositories have no imports. Invalid checkout pins, manifests or limits fail the command instead of returning a partially trusted graph. Scope and output never include checkout paths.
+
+To constrain results to a specific destination revision, add `--to <versioned-id>` from the report's `snapshots` list. IDs in inventory mode are local to that inventory: they depend on repository and module order. A source that imports the same package at a different known declared release is reported as unresolved for this query (`different-declared-pin`), not as an incoming edge. Source references are **import locations**, not symbol call sites; no runtime or build claim follows. The default scan, Studio, and snapshot MCP tools remain unchanged; the opt-in organization report is a separate CLI JSON artifact.

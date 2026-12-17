@@ -43,7 +43,7 @@ import { describeCoverage } from "../src/scan-inputs.mjs";
 import { renderStudioHtml } from "../src/ui-template.mjs";
 import { TOOL_VERSION as CLI_VERSION } from "../src/scan-provenance.mjs";
 import { assessmentView, withAssessment } from "../src/assessment.mjs";
-import { resolveGoRepositories } from "../src/go-repo-resolver.mjs";
+import { resolveGoOrganization, resolveGoRepositories } from "../src/go-repo-resolver.mjs";
 import { discoverRepository } from "../src/repo-discovery.mjs";
 import { validateEvidence } from "../src/evidence-integrity.mjs";
 
@@ -258,7 +258,7 @@ function printHelp() {
     `  scan [repoPath]     [--repoPath <dir>] [--name|--projectName <project>] [--org|--orgName <org>] [--kind ${VALID_REPO_KINDS.join("|")}] [--include-excerpts] [--include-vendored] [--save] [--state <dir>] [--since <prev.json>] [--out <spec.json>]`,
     "  scan <repoPath> --mode firefox-build --revision <commit> [--build-file <path> --build-target <path>] [--out <spec.json>] Pinned Firefox build slice",
     "  repo-discover <repoPath> [--revision <commit>] Inventory pinned build-file and workspace signals as JSON",
-    `  go-resolve          --catalog <file.json> [--from <catalog-id>] [--import <exact-go-package>] [--out <report.json>]`,
+    `  go-resolve          (--catalog <file.json> | --inventory <file.json>) [--from <catalog-id>] [--to <versioned-id>] [--import <exact-go-package>] [--out <report.json>]`,
     "  changes             [--project <id>] [--spec <cur.json>] [--previous <prev.json>] [--state <dir>] [--json|--ndjson|--tsv|--md] Diff two persisted repository scan graphs over time",
     "  build-ui            --spec <spec.json> [--out <studio.html>] [--no-compress] Build standalone offline Studio HTML",
     "  export-md           --spec <spec.json> [--out <report.md>] [--full-findings] [--scenario <id> and cost overrides] Group findings above 200 by default",
@@ -638,10 +638,16 @@ try {
     }
 
     case "go-resolve": {
-      if (typeof merged.catalog !== "string" || !merged.catalog) throw Error("Pass --catalog <file.json>.");
-      const location = resolve(merged.catalog);
-      const result = resolveGoRepositories(JSON.parse(readFileSync(location, "utf8")), dirname(location),
-        { from: merged.from, importPath: merged.import });
+      if ([merged.catalog, merged.inventory].filter(value => value !== undefined).length !== 1 ||
+          typeof (merged.catalog ?? merged.inventory) !== "string" || !(merged.catalog ?? merged.inventory)) {
+        throw Error("Pass exactly one of --catalog <file.json> or --inventory <file.json>.");
+      }
+      if (merged.inventory && merged.from !== undefined) throw Error("Use --from with --catalog.");
+      const location = resolve(merged.catalog ?? merged.inventory);
+      const input = JSON.parse(readFileSync(location, "utf8"));
+      const options = { from: merged.from, to: merged.to, importPath: merged.import };
+      const result = (merged.inventory ? resolveGoOrganization : resolveGoRepositories)(
+        input, dirname(location), options);
       const json = JSON.stringify(result, null, 2) + "\n";
       if (merged.out) writeFileSync(resolve(merged.out), json, "utf8");
       else process.stdout.write(json);

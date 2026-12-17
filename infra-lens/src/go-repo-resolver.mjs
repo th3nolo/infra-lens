@@ -17,7 +17,7 @@ const within = (value, prefix) => value === prefix || value.startsWith(prefix + 
 const rootFile = (dir, file) => dir === "." ? file : dir + "/" + file;
 const env = {
   ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key))),
-  GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0",
+  GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0",
   GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null",
 };
 function git(root, args, input) {
@@ -96,15 +96,11 @@ function manifest(text, file) {
   return { name, require, replace, exclude };
 }
 
-function snapshot(entry, base) {
-  const { id, repo, checkout, revision, version, moduleDir = "." } = entry;
+function pinnedRepository({ id, repo, checkout, revision }, base) {
   if (typeof id !== "string" || !/^[\w.-]+$/.test(id) || typeof repo !== "string" || !project.test(repo) ||
       repo.split("/").some(part => part === "." || part === "..") || typeof checkout !== "string" ||
-      !checkout || typeof revision !== "string" || !sha.test(revision) || typeof moduleDir !== "string" ||
-      (moduleDir !== "." && (!/^[\w.-]+(?:\/[\w.-]+)*$/.test(moduleDir) ||
-        moduleDir.split("/").some(part => part === "." || part === ".." || part === ".git"))) ||
-      (version !== undefined && (typeof version !== "string" || !stable.test(version) || /(?:^|\/)v\d+$/.test(moduleDir)))) {
-    throw Error("Invalid catalog entry; use a local Git root, full commit, safe module directory and optional stable release.");
+      !checkout || typeof revision !== "string" || !sha.test(revision)) {
+    throw Error("Invalid catalog entry; use a local Git root and full commit.");
   }
   const root = resolve(base, checkout);
   if (gitText(root, ["rev-parse", "--show-prefix"]) !== "" ||
@@ -114,6 +110,18 @@ function snapshot(entry, base) {
   const remote = gitText(root, ["config", "--local", "--get", "remote.origin.url"]);
   const expected = remote.match(/^(?:https:\/\/github\.com\/|git@github\.com:)([^/]+\/[^/]+?)(?:\.git)?\/?$/i)?.[1];
   if (expected?.toLowerCase() !== repo.toLowerCase()) throw Error(`Catalog origin mismatch: ${id}.`);
+  return root;
+}
+
+function snapshot(entry, base) {
+  const { id, repo, revision, version, moduleDir = "." } = entry;
+  if (typeof moduleDir !== "string" ||
+      (moduleDir !== "." && (!/^[\w.-]+(?:\/[\w.-]+)*$/.test(moduleDir) ||
+        moduleDir.split("/").some(part => part === "." || part === ".." || part === ".git"))) ||
+      (version !== undefined && (typeof version !== "string" || !stable.test(version) || /(?:^|\/)v\d+$/.test(moduleDir)))) {
+    throw Error("Invalid catalog module directory or release version.");
+  }
+  const root = pinnedRepository(entry, base);
   // Go tags for nested modules are prefixed with their repository subdirectory.
   if (version && gitText(root, ["rev-parse", "--verify", `refs/tags/${rootFile(moduleDir, version)}^{commit}`]) !== revision) {
     throw Error(`Catalog release tag does not point at the pinned commit: ${id}.`);
@@ -132,6 +140,54 @@ function snapshot(entry, base) {
   return { id, repo, root, revision, version, moduleDir, file, entries, mod };
 }
 
+// A caller supplies an allowlist, not a request to traverse a remote host.
+export function resolveGoOrganization(inventory, base, { importPath, to } = {}) {
+  if (!inventory || inventory.version !== 1 || typeof inventory.organization !== "string" ||
+      !/^[a-z0-9][a-z0-9-]*$/i.test(inventory.organization) || !Array.isArray(inventory.repositories) ||
+      inventory.repositories.length < 1 || inventory.repositories.length > 100) {
+    throw Error("Expected a version 1 organization inventory with 1–100 pinned repositories.");
+  }
+  const snapshots = [], scope = [], seen = new Set();
+  for (const [index, entry] of inventory.repositories.entries()) {
+    const { repo, revision, checkout, availability } = entry ?? {};
+    if (typeof repo !== "string" || !project.test(repo) ||
+        [".", ".."].includes(repo.split("/")[1]) ||
+        repo.split("/")[0].toLowerCase() !== inventory.organization.toLowerCase()) {
+      throw Error("Organization inventory contains a repository outside the authorized owner.");
+    }
+    const key = repo.toLowerCase() + "@" + (revision ?? "");
+    if (seen.has(key)) throw Error("Duplicate pinned organization repository.");
+    seen.add(key);
+    if (availability === "unavailable" && checkout === undefined && revision === undefined) {
+      scope.push({ repo, status: "unavailable", modules: [] });
+      continue;
+    }
+    if (availability !== undefined) throw Error("Unsupported repository availability.");
+    const baseEntry = { repo, revision, checkout, id: "org-" + (index + 1) };
+    const root = pinnedRepository(baseEntry, base);
+    const rows = git(root, ["ls-tree", "-r", "-z", "--full-tree", revision]).toString("utf8").split("\0");
+    const modulePaths = rows.flatMap(row =>
+      /^100(?:644|755) blob [a-f0-9]+\t((?:[\w.-]+\/)*go\.mod)$/.exec(row)?.[1] ?? [])
+      .filter(file => file.split("/").slice(0, -1).every(part => !/^(?:[._]|vendor$|testdata$)/.test(part))).sort();
+    const tags = gitText(root, ["for-each-ref", "--points-at=" + revision, "--format=%(refname:strip=2)", "refs/tags/"]).split("\n");
+    const modules = [];
+    for (const [j, file] of modulePaths.entries()) {
+      const moduleDir = posix.dirname(file), id = baseEntry.id + "." + (j + 1);
+      const prefix = moduleDir === "." ? "" : moduleDir + "/";
+      const versions = tags.filter(tag => tag.startsWith(prefix)).map(tag => tag.slice(prefix.length)).filter(v => stable.test(v));
+      const version = versions.length === 1 && !/(?:^|\/)v\d+$/.test(moduleDir) ? versions[0] : undefined;
+      snapshots.push({ ...baseEntry, id, moduleDir, version });
+      modules.push({ id, file, ...(version ? { version } : {
+        release: versions.length > 1 ? "ambiguous-local-release" :
+          versions.length ? "unsupported-module-release-layout" : "no-stable-release-at-pin",
+      }) });
+    }
+    scope.push({ repo, revision, status: modules.length ? "go-modules-observed" : "no-eligible-go-module-observed", modules });
+  }
+  const result = resolveGoRepositories({ version: 1, snapshots }, base, { importPath, to, allowEmpty: true });
+  return { ...result, inventory: { organization: inventory.organization, completeness: "authorized-input-only", repositories: scope } };
+}
+
 function inModule(s, file) {
   const relative = posix.relative(s.moduleDir, file);
   if (relative.startsWith("../")) return false;
@@ -143,9 +199,9 @@ function inModule(s, file) {
 const ref = (s, file, line) => ({ repo: s.repo, revision: s.revision, file, line });
 const production = file => /\.go$/.test(file) && !/(?:^|\/)[._][^/]*$|_test\.go$/.test(file);
 
-export function resolveGoRepositories(catalog, base, { from, importPath } = {}) {
+export function resolveGoRepositories(catalog, base, { from, importPath, to, allowEmpty = false } = {}) {
   if (!catalog || catalog.version !== 1 || !Array.isArray(catalog.snapshots) ||
-      !catalog.snapshots.length || catalog.snapshots.length > 100 ||
+      (!allowEmpty && !catalog.snapshots.length) || catalog.snapshots.length > 100 ||
       catalog.snapshots.some(entry => !entry || typeof entry !== "object") ||
       (importPath !== undefined && (typeof importPath !== "string" || !modulePath.test(importPath)))) {
     throw Error("Expected a version 1 catalog with 1–100 snapshots and an optional exact import path.");
@@ -154,6 +210,11 @@ export function resolveGoRepositories(catalog, base, { from, importPath } = {}) 
   if (new Set(ids).size !== ids.length) throw Error("Duplicate catalog IDs.");
   if (from !== undefined && !ids.includes(from)) throw Error("Unknown source catalog ID.");
   const snapshots = catalog.snapshots.map(entry => snapshot(entry, base));
+  const selected = snapshots.find(s => s.id === to);
+  if (to !== undefined && (!selected || !selected.version)) throw Error("Unknown or unversioned target catalog ID.");
+  if (selected && importPath !== undefined && !within(importPath, selected.mod.name)) {
+    throw Error("Requested import does not belong to the target module.");
+  }
   const edges = [], unresolved = [], scanned = [];
   for (const s of snapshots.filter(entry => from === undefined || entry.id === from)) {
     const files = [...s.entries.keys()].filter(file => production(file) && inModule(s, file)).sort();
@@ -162,7 +223,8 @@ export function resolveGoRepositories(catalog, base, { from, importPath } = {}) 
     for (const file of files) {
       const imports = goSource(file, blobs.get(s.entries.get(file)))?.imports ?? [];
       for (const imp of imports) {
-        if (importPath !== undefined && imp.path !== importPath) continue;
+        if ((importPath !== undefined && imp.path !== importPath) ||
+            (selected && !within(imp.path, selected.mod.name))) continue;
         if (!sites.has(imp.path)) sites.set(imp.path, []);
         sites.get(imp.path).push(ref(s, file, imp.line));
       }
@@ -194,6 +256,9 @@ export function resolveGoRepositories(catalog, base, { from, importPath } = {}) 
         continue;
       }
       const [t] = targets;
+      if (selected && t.id !== selected.id) {
+        miss("different-declared-pin", { requirement, to: t.id }); continue;
+      }
       const dir = rootFile(t.moduleDir, path.slice(req.module.length).replace(/^\//, "")).replace(/\/$/, "") || ".";
       const targetFiles = [...t.entries.keys()].filter(file => posix.dirname(file) === dir &&
         production(file) && inModule(t, file)).sort();
@@ -210,7 +275,7 @@ export function resolveGoRepositories(catalog, base, { from, importPath } = {}) 
   return { version: 1, scope: "static-declared-requirements", buildSelectionVerified: false,
     snapshots: snapshots.map(({ id, repo, revision, version, moduleDir, mod }) => ({
       id, repo, revision, version, moduleDir, module: mod.name,
-    })), scanned, query: { from: from ?? null, importPath: importPath ?? null,
+    })), scanned, query: { from: from ?? null, importPath: importPath ?? null, ...(selected ? { to, direction: "incoming" } : {}),
       status: edges.length || unresolved.length ? "observed" : "no-matching-external-import-observed",
     }, edges, unresolved };
 }
