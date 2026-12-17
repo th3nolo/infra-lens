@@ -254,7 +254,7 @@ function printHelp() {
     "  self-hosted         Inspect self-hosted/bare-metal playbook & cloud graduation triggers",
     `  scan [repoPath]     [--repoPath <dir>] [--name|--projectName <project>] [--org|--orgName <org>] [--kind ${VALID_REPO_KINDS.join("|")}] [--include-excerpts] [--include-vendored] [--save] [--state <dir>] [--since <prev.json>] [--out <spec.json>]`,
     "  repo-discover <repoPath> [--revision <commit>] Inventory pinned build-file and workspace signals as JSON",
-    `  go-resolve          (--catalog <file.json> | --inventory <file.json>) [--from <catalog-id>] [--to <versioned-id>] [--import <exact-go-package>] [--out <report.json>]`,
+    `  go-resolve          (--catalog <file.json> | --inventory <file.json>) [--from <catalog-id>] [--to <versioned-id>] [--import <exact-go-package>] [--symbol <exported-func>] [--out <report.json>]`,
     "  changes             [--project <id>] [--spec <cur.json>] [--previous <prev.json>] [--state <dir>] [--json|--ndjson|--tsv|--md] Diff two persisted repository scan graphs over time",
     "  build-ui            --spec <spec.json> [--out <studio.html>] [--no-compress] Build standalone offline Studio HTML",
     "  export-md           --spec <spec.json> [--out <report.md>] [--full-findings] [--scenario <id> and cost overrides] Group findings above 200 by default",
@@ -640,7 +640,7 @@ try {
       if (merged.inventory && merged.from !== undefined) throw Error("Use --from with --catalog.");
       const location = resolve(merged.catalog ?? merged.inventory);
       const input = JSON.parse(readFileSync(location, "utf8"));
-      const options = { from: merged.from, to: merged.to, importPath: merged.import };
+      const options = { from: merged.from, to: merged.to, importPath: merged.import, symbol: merged.symbol };
       const result = (merged.inventory ? resolveGoOrganization : resolveGoRepositories)(
         input, dirname(location), options);
       const json = JSON.stringify(result, null, 2) + "\n";

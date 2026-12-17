@@ -219,3 +219,50 @@ test("unavailable-only scope and ambiguous release tags make no claims of absenc
   assert.deepEqual(r.edges, []);
   assert.equal(r.unresolved[0].reason, "missing-pinned-version");
 });
+
+const optionalGo = /^go version go/.test(spawnSync("go", ["version"], { encoding: "utf8", timeout: 1000 }).stdout ?? "");
+test("symbol lookup requires exact import and destination and does not infer a wrong-pin call", t => {
+  const f = fixture(t, { version: "v2.2.0" });
+  const pins = [f.consumer, f.lib].map(repoPin);
+  assert.notEqual(orgRun(f, pins, "--symbol", "Open", "--to", "org-2.1").status, 0);
+  const run = orgRun(f, pins, "--symbol", "Open", "--import", imported, "--to", "org-2.1");
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(JSON.parse(run.stdout).symbolEvidence.status, "no-eligible-cross-repository-edges");
+});
+test("symbol evidence confirms the pinned function and rejects local shadowing, members and quoted examples", { skip: !optionalGo }, t => {
+  const f = fixture(t, { source: {
+    "cmd/main.go": `package main
+import named "${imported}"
+func main() {
+  named.Open(1)
+  _ = named.Open
+  _ = "named.Open()"
+  // named.Open()
+  local := struct { Open func() }{}
+  local.Open()
+  named := local
+  named.Open()
+}`,
+    "cmd/example.go": `package main
+import "${imported}"
+func another() {
+  //line arbitrary.go:900
+  lib.Open()
+}`,
+  } });
+  write(join(f.base, "app"), "cmd/main.go", "package main\n");
+  const run = orgRun(f, [f.consumer, f.lib].map(repoPin), "--to", "org-2.1", "--import", imported, "--symbol", "Open");
+  assert.equal(run.status, 0, run.stderr);
+  const { rows } = JSON.parse(run.stdout).symbolEvidence;
+  assert.equal(rows[0].status, "observed");
+  assert.deepEqual(rows[0].calls.map(x => [x.file, x.line]), [["cmd/example.go", 5], ["cmd/main.go", 4]]);
+  assert.deepEqual(rows[0].definitions, [{ repo: f.lib.repo, revision: f.lib.revision, file: "pkg/lib.go", line: 3 }]);
+});
+test("symbol lookup cannot turn package types into callable definitions", { skip: !optionalGo }, t => {
+  const f = fixture(t, { target: { "pkg/lib.go": "package lib\ntype Open int\n" } });
+  const run = orgRun(f, [f.consumer, f.lib].map(repoPin), "--to", "org-2.1", "--import", imported, "--symbol", "Open");
+  assert.equal(run.status, 0, run.stderr);
+  const { rows } = JSON.parse(run.stdout).symbolEvidence;
+  assert.equal(rows[0].status, "missing-or-ambiguous-function");
+  assert.deepEqual(rows[0].calls, []);
+});

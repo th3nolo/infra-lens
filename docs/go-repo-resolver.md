@@ -33,3 +33,23 @@ infra-lens go-resolve --inventory etcd-org-inventory.json --import go.etcd.io/ra
 This scans the pinned Git trees for eligible root and nested Go modules. A module is eligible as a destination only if exactly one supported stable tag for its directory points at the pinned commit in the local checkout. Repositories with no eligible module and explicitly unavailable repositories appear in `inventory.repositories`; an absent match is not proof that other repositories have no imports. Invalid checkout pins, manifests or limits fail the command instead of returning a partially trusted graph. Scope and output never include checkout paths.
 
 To constrain results to a specific destination revision, add `--to <versioned-id>` from the report's `snapshots` list. IDs in inventory mode are local to that inventory: they depend on repository and module order. A source that imports the same package at a different known declared release is reported as unresolved for this query (`different-declared-pin`), not as an incoming edge. Source references are **import locations**, not symbol call sites; no runtime or build claim follows. The default scan, Studio, and snapshot MCP tools remain unchanged; the opt-in organization report is a separate CLI JSON artifact.
+
+### Optional direct function call evidence
+
+With Go 1.22+ installed (tested with Go 1.27.5), add an exported function name and both exact target
+filters. The helper compiles only Infra Lens's standard-library parser, with
+module proxies, checksum network access, cgo and toolchain downloads disabled.
+It never compiles or runs the target code.
+
+```bash
+infra-lens go-resolve --inventory etcd-org-inventory.json --to org-2.1 \
+  --import go.etcd.io/raft/v3 --symbol StartNode
+```
+
+`symbolEvidence` reports direct package-qualified calls, their source lines
+and the unique exported top-level function declaration at the pinned destination.
+The qualifier must resolve to the imported package, not a local value with the
+same name. Import-only uses, method calls, dot imports, generic instantiations
+and function aliases are not direct call evidence here. Source parsing gaps are
+explicit. The optional stage reads up to 8 MiB of source input per query and
+does not perform a type-correct build or establish actual execution.
