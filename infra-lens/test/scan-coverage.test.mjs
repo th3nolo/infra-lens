@@ -775,3 +775,50 @@ test("reused sequential finding IDs cannot hide changes in the PR diff", (t) => 
   assert.match(md, /strcpy/);
   assert.match(md, /gets/);
 });
+
+const sharedKvm = "KVM ?= ../../../virt/kvm\nkvm-y := $(KVM)/kvm_main.o\n";
+const x86Kvm = "include $(srctree)/virt/kvm/Makefile.kvm\nobj-$(CONFIG_KVM_X86) += kvm.o\n";
+
+test("Kbuild defaults in a directly included fragment resolve in the includer's directory with all receipts", t => {
+  const root = fixture(t, {
+    "arch/x86/Kbuild": "obj-$(CONFIG_KVM) += kvm/\n",
+    "arch/x86/kvm/Makefile": x86Kvm,
+    "virt/kvm/Makefile.kvm": sharedKvm,
+    "virt/kvm/kvm_main.c": "",
+  });
+  const out = join(fixture(t, {}), "snapshot.json");
+  run([cli, "scan", root, "--include-excerpts", "--out", out]);
+  run([validator, out, "--strict"]);
+  const { environments: { detected: { nodes, edges } } } = JSON.parse(readFileSync(out));
+  const x86 = nodes.find(n => n.location === "arch/x86/kvm").id;
+  const kvm = nodes.find(n => n.location === "virt/kvm").id;
+  const object = edges.find(e => e.source === "virt/kvm/kvm_main.c");
+  assert.deepEqual([object.from, object.to, object.file, object.target],
+    [x86, kvm, "virt/kvm/Makefile.kvm:2", "$(KVM)/kvm_main.o"]);
+  assert.deepEqual(object.definitions, ["arch/x86/kvm/Makefile:1", "virt/kvm/Makefile.kvm:1"]);
+  assert.equal(object.buildResolution, "declared-default");
+  const path = JSON.parse(run([cli, "path", "--spec", out, "--from", x86, "--to", kvm, "--json"]).stdout);
+  const pathEdge = [path, ...path.alternatives].flatMap(r => r.edges).find(e => e.buildResolution === "declared-default");
+  assert.deepEqual(pathEdge.definitions, object.definitions);
+  assert.equal(pathEdge.source, object.source);
+  assert.match(pathEdge.evidence.excerpt, /kvm_main\.o/);
+});
+
+test("static include defaults do not evaluate functions, overrides, conditions or out-of-tree paths", t => {
+  for (const [fragment, main] of [
+    [sharedKvm, x86Kvm + "KVM = ../../../alternate\n"],
+    [sharedKvm + "KVM += alternate\n", x86Kvm],
+    ["ifdef CONFIG_OTHER\n" + sharedKvm + "endif\n", x86Kvm],
+    [sharedKvm.replace("../../../virt/kvm", "$(shell missing)"), x86Kvm],
+    [sharedKvm.replace("../../../virt/kvm", "../../../../virt/kvm"), x86Kvm],
+    [sharedKvm, "ifdef CONFIG_OTHER\n" + x86Kvm + "endif\n"],
+    [sharedKvm, x86Kvm + "include $(DYNAMIC)\n"],
+    [sharedKvm, x86Kvm.replace("Makefile.kvm", "Makefile.kvm $(DYNAMIC)")],
+  ]) {
+    const { environments, evidence } = scanRepository(fixture(t, {
+      "arch/x86/kvm/Makefile": main, "virt/kvm/Makefile.kvm": fragment, "virt/kvm/kvm_main.c": "",
+    }));
+    assert.ok(!environments.detected.edges.some(e => e.source === "virt/kvm/kvm_main.c"));
+    assert.ok(evidence.unresolvedBuildReferences.some(r => r.target === "$(KVM)/kvm_main.o"));
+  }
+});

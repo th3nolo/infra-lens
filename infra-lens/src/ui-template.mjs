@@ -1716,7 +1716,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         }
 
         return '<g class="edge-group' + (isDimmed ? ' is-dimmed' : '') + (isStepDimmed ? ' is-step-dimmed' : '') + (isBlastDimmed ? ' is-blast-dimmed' : '') + '" data-from="' + esc(e.from) + '" data-to="' + esc(e.to) + '" opacity="' + baseOpacity + '">' +
-          (e.file ? '<title>' + esc([e.variable || e.kind, e.target, e.file, e.source, ...(e.definitions || [])].filter(Boolean).join(" · ")) + '</title>' : '') +
+          (e.file ? '<title>' + esc([e.variable || e.kind, e.target, e.buildResolution, e.file, e.source, ...(e.definitions || [])].filter(Boolean).join(" · ")) + '</title>' : '') +
           '<path d="' + pathD + '" fill="none" stroke="' + stroke + '" stroke-width="' + strokeW + '" ' +
           dashAttr + ' marker-end="url(#' + marker + '-' + uid + ')" stroke-linejoin="round" stroke-linecap="round"/>' +
           labelSvg + '</g>';
@@ -2283,7 +2283,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         const { edge, from, to } = item;
         const peer = section === "incoming" ? from : to;
         const label = peer.path || peer.name;
-        const citation = [edge.file, ...(edge.definitions || []), (from !== to || !page.focus.node) && edge.source]
+        const citation = [edge.buildResolution, edge.file, ...(edge.definitions || []), (from !== to || !page.focus.node) && edge.source]
           .filter(Boolean).map(esc).join(" · ");
         const endpoints = !page.focus.node && section === "local"
           ? '<div class="build-nav">' + buildButton("go", from.key, from.path || from.name) +
