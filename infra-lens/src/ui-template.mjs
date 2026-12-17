@@ -1716,7 +1716,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         }
 
         return '<g class="edge-group' + (isDimmed ? ' is-dimmed' : '') + (isStepDimmed ? ' is-step-dimmed' : '') + (isBlastDimmed ? ' is-blast-dimmed' : '') + '" data-from="' + esc(e.from) + '" data-to="' + esc(e.to) + '" opacity="' + baseOpacity + '">' +
-          (e.file ? '<title>' + esc([e.variable || e.kind, e.target, e.buildResolution, e.file, e.source, ...(e.definitions || [])].filter(Boolean).join(" · ")) + '</title>' : '') +
+          (e.file ? '<title>' + esc([e.variable || e.kind, e.target, e.buildResolution, e.file, e.source, ...(e.definitions || []), e.sourceCall && "Static source call only; runtime unverified"].filter(Boolean).join(" · ")) + '</title>' : '') +
           '<path d="' + pathD + '" fill="none" stroke="' + stroke + '" stroke-width="' + strokeW + '" ' +
           dashAttr + ' marker-end="url(#' + marker + '-' + uid + ')" stroke-linejoin="round" stroke-linecap="round"/>' +
           labelSvg + '</g>';

@@ -53,3 +53,27 @@ same name. Import-only uses, method calls, dot imports, generic instantiations
 and function aliases are not direct call evidence here. Source parsing gaps are
 explicit. The optional stage reads up to 8 MiB of source input per query and
 does not perform a type-correct build or establish actual execution.
+
+### View a single source query offline
+
+Add `--snapshot` to a symbol query to export a separate read-only
+`infra-spec.json`; the default report format remains unchanged. The saved
+graph has one direction: caller module → pinned destination. Its topology is
+static source evidence, not a runtime deployment. Use the same IDs from the
+inventory report:
+
+```bash
+infra-lens go-resolve --inventory etcd-org-inventory.json --to org-2.1 \
+  --import go.etcd.io/raft/v3 --symbol StartNode --snapshot --out calls.json
+infra-lens path --spec calls.json --from org-1.8 --to org-2.1
+infra-lens mcp --spec calls.json  # existing read-only infra_path
+infra-lens build-ui --spec calls.json --out calls.html
+```
+
+The CLI and MCP path results carry call site, requirement and target definition
+with repository and commit. A reverse query is outside the queried direction.
+A searched source with no direct qualified call is different from a source
+with no evaluated matching import or incomplete parsing. See `sourceScope`
+in path responses and node notes in the Studio. No checkout paths or source
+excerpts are exported. Bounds and unknowns apply beyond this single pinned
+symbol query.
