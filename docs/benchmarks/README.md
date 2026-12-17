@@ -68,6 +68,31 @@ presence of the citation, not browser behavior or complete report parity.
 No CI replacement, runtime assessment, history, or browser test was
 added. Piper and the private Windows source remain unavailable.
 
+## Current, scoped evidence
+
+The [verified coverage overlay](verified-coverage-17da54d.json) adds scoped
+post-baseline receipts without modifying the historical inventory. Generate
+the full target × capability matrix with:
+
+```sh
+node docs/benchmarks/project-verified-coverage.mjs --json
+```
+
+The overlay verifies 27 cells out of 728 **within the exact scopes named**:
+Linux Kbuild, Odoo addons, LLVM source attribution and CI Compose, declared
+etcd imports and the separate direct-call replay, Chromium/V8, and Firefox's
+patched vendored WebRTC. It does not carry a historical scan forward as
+current evidence. The other 673 accessible cells are `not_run` in this view;
+the 28 cells for Piper and Windows remain `unavailable`. The view describes
+recorded receipts at their scanner commits, not a continuously updated report
+about HEAD or every capability in a repository.
+
+The [sources suite](golden-regression.md) and [browser suite](golden-browser-regression.md)
+retain their separate replay contracts. The direct Go call replay is not a
+Golden CI claim. The [Next.js transport receipt](next-mixed-workspace-receipt.md)
+documents a scoped defect at the older scanner revision; it is not promoted to
+current support or marked corrected by surface parity.
+
 ## Reproduce the post-merge receipt
 
 Run with Git and Node 20+ against a trusted local copy of the pinned
