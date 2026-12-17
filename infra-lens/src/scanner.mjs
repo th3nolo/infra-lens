@@ -472,9 +472,15 @@ const serverLangChecks = [
     re: /^[ \t]*(?:require\s*\(?\s*["'](?:sinatra(?:\/base)?|rails\/all|grape)["']|class\s+\w+\s*<\s*(?:::)?Rails::Application\b)/m,
   },
 ];
-const mcpPattern = /@modelcontextprotocol\/sdk|\bFastMCP\s*\(|(?:from|import)\s+mcp\.server|\bStdioServerTransport\b|method\s*===?\s*["']tools\/list["']/i;
-const nonLoopbackBindPattern = /(?:bind|listen|host)\s*[:=(]\s*["']?(?:0\.0\.0\.0|::)["']?|--host\s+0\.0\.0\.0/i;
-const loopbackBindPattern = /(?:127\.0\.0\.1|localhost|::1)/i;
+const mcpPattern = /\bFastMCP\s*\(|\bnew\s+(?:StdioServerTransport|StreamableHTTPServerTransport)\s*\(/;
+const mcpServerImport = /(?:\bfrom|\brequire\s*\()\s*["'](?:[\w@./-]+\/)?@modelcontextprotocol\/sdk\/server(?:\/[^"']*)?["']/;
+// Templates and specifically named test/analysis/CLI contexts are inventory,
+// not entry points of the adjacent production service.
+const nonProductTransportPath = /(?:^|\/)(?:testmode|[\w-]+-test-app|templates?|cli\/internal|build\/analyze)(?:\/|$)/i;
+const mcpName = /\bmcp\b/i;
+const isTypeDeclaration = file => /\.d\.[cm]?ts$/i.test(file);
+const nonLoopbackBindPattern = /\.(?:listen|bind)\s*\(\s*(?:[\w.]+\s*,\s*|\{[^{}\n]*\bhost\s*:\s*)?["'](?:0\.0\.0\.0|::)(?::[0-9]+)?["']/i;
+const loopbackBindPattern = /\.(?:listen|bind)\s*\(\s*(?:[\w.]+\s*,\s*|\{[^{}\n]*\bhost\s*:\s*)?["'](?:127\.0\.0\.1|localhost|::1)(?::[0-9]+)?["']/i;
 
 function sourceSignal(path, text, pattern) {
   if (!pattern?.test(text)) return null;
@@ -486,7 +492,7 @@ function sourceSignal(path, text, pattern) {
       : /`(?:\\[\s\S]|[^`\\])*(?:`|$)|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g;
   const code = text.replace(trivia, (token) => {
     // Keep framework module names, but discard text such as "http.createServer()".
-    if (/^["'][\w@./-]+["']$/.test(token)) return token;
+    if (/^["'][\w@./:-]+["']$/.test(token)) return token;
     return token.replace(/[^\n]/g, " ");
   });
   return firstMatch(path, code, pattern);
@@ -500,6 +506,7 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
   const excerpts = new Map();
   const ownerFiles = new Map();
   const dataDeclarations = new Map();
+  const transportSites = [], isolatedTransports = [], nextDevWiring = new Map(), nextHandlers = new Map();
   const servers = [], goListeners = [], embeddedStores = [], requestBounds = [], goLimiters = [];
   const sourceFiles = [];
   const goFiles = [], odooAddons = [];
@@ -676,11 +683,16 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
         (found.status === "configured" && controls[key].status === "declared"))) controls[key] = found;
     }
     const info = language === "Go" && !types.has("manifest") ? goSource(path, text) : null;
-    const server = go ? go.listeners.filter(h => h.role === "application")
-      .sort((a, b) => listenerRank(b) - listenerRank(a))[0] : language && !types.has("manifest") && findServer(path, text);
+    const listener = go ? go.listeners.filter(h => h.role === "application")
+      .sort((a, b) => listenerRank(b) - listenerRank(a))[0] : language && !types.has("manifest") && !isTypeDeclaration(path) && findServer(path, text);
     const tcp = language === "Rust" && !types.has("manifest") && sourceSignal(path, text, /\bTcpListener::bind\s*\(/);
-    if (tcp) signals.tcp ??= tcp;
-    const entry = inspectEntry(path, text, language, types, local, server || tcp);
+    const isDevelopment = nonProductTransportPath.test(path);
+    if (isDevelopment && (listener || tcp)) {
+      isolatedTransports.push({ ...(listener || tcp), kind: "server", scope: "auxiliary-source" });
+    }
+    const server = isDevelopment ? null : listener;
+    if (tcp && !isDevelopment) signals.tcp ??= tcp;
+    const entry = inspectEntry(path, text, language, types, local, server || (isDevelopment ? null : tcp));
     if (entry) entries.push(entry);
     for (const type of types) record(type);
     if (language) {
@@ -697,16 +709,37 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
       }
       if (NATIVE_LANGUAGES.has(language)) nativeSources.push(path);
       if (server) servers.push(server);
-      hit("mcp", mcpPattern);
-      if (!types.has("manifest")) hit("nonLoopback", nonLoopbackBindPattern);
-      hit("loopback", loopbackBindPattern);
-      // Only the root-name fallback consumes this signal. scanInputs visits
-      // root files before subdirectories, so a root source may precede its
-      // manifest. Do not treat C headers or helper names as transports.
-      if (rootNamesHaveMcp || !path.includes("/")) hit("stdio", /jsonrpc|\bstdio\b(?!\.h\b)|tools\/list/i);
+      if (!types.has("manifest") && !isTypeDeclaration(path)) {
+        const mcp = sourceSignal(path, text, mcpPattern) ||
+          (sourceSignal(path, text, mcpServerImport) && sourceSignal(path, text, /\bnew\s+Server\s*\(/));
+        const handler = sourceSignal(path, text, /\bnew\s+McpServer\s*\(/);
+        const stdio = rootNamesHaveMcp || !path.includes("/")
+          ? sourceSignal(path, text, /\b(?:jsonrpc|stdio)\b(?!\.h\b)|tools\/list/i) : null;
+        const bind = pattern => sourceSignal(path, text, pattern);
+        transportSites.push(...[
+          [mcp, "mcp-server"], [handler, "mcp-handler"], [stdio, "stdio-marker"],
+          [bind(nonLoopbackBindPattern), "non-loopback-bind"], [bind(loopbackBindPattern), "loopback-bind"],
+        ].flatMap(([site, kind]) => site ? [{ ...site, kind, scope: isDevelopment ? "auxiliary-source" : "source" }] : []));
+        // Bounded static witness for the Next dev middleware. A constructor,
+        // path comparison, or SDK import alone does not establish activation.
+        if (path.endsWith("/server/mcp/get-mcp-middleware.ts")) {
+          const route = sourceSignal(path, text, /removeTrailingSlash\(pathname\)\s*!==\s*["']\/_next\/mcp["']/);
+          const transport = sourceSignal(path, text, /\bnew\s+StreamableHTTPServerTransport\s*\(/);
+          const request = sourceSignal(path, text, /\btransport\.handleRequest\(req, res,/);
+          if (route && transport && request) nextHandlers.set(path, { route, transport, request });
+        }
+        if (path.endsWith("/server/dev/hot-reloader-turbopack.ts")) {
+          const guard = sourceSignal(path, text, /nextConfig\.experimental\.mcpServer\s*\?\s*\[\s*getMcpMiddleware\s*\(/);
+          const imported = sourceSignal(path, text, /import\s*\{\s*getMcpMiddleware\s*\}\s*from\s*["']\.\.\/mcp\/get-mcp-middleware["']/);
+          if (guard && imported) nextDevWiring.set(posix.join(dirname(path), "../mcp/get-mcp-middleware.ts"), guard);
+        }
+      }
     }
     if (manifest) {
-      manifests.push({ ...manifest, mcp: firstMatch(path, config, mcpPattern) });
+      const runtimeMcp = (manifest.prodDeps ?? manifest.deps ?? []).map(normalizeDepName)
+        .find(dep => dep === "@modelcontextprotocol/sdk" || dep === "mcp");
+      const line = runtimeMcp && (manifest.ecosystem === "node" ? nodeDependencyLines(text).get(runtimeMcp) : firstMatch(path, config, /\bmcp\b/)?.line);
+      manifests.push({ ...manifest, mcp: line ? { file: path, line } : null });
       if (manifest.isRoot) workspaces.push(...(manifest.workspaces || []));
     }
     if (types.has("build")) recordBuild(path, text, bytes);
@@ -767,7 +800,7 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
     vendored, goFiles, odooAddons, sourceInventory,
     coverage, excerpts, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls, entries, ci, ciComposeBuilders,
     versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities, dataDeclarations, ownerFiles, rootNamesHaveMcp,
-    goListeners, embeddedStores, requestBounds, goLimiters,
+    goListeners, embeddedStores, requestBounds, goLimiters, transportSites, isolatedTransports, nextDevWiring, nextHandlers,
   };
 }
 
@@ -1025,7 +1058,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     vendored, goFiles, odooAddons, sourceInventory,
     coverage, excerpts, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls, entries, ci, ciComposeBuilders,
     versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities, dataDeclarations, ownerFiles, rootNamesHaveMcp,
-    goListeners, embeddedStores, requestBounds, goLimiters,
+    goListeners, embeddedStores, requestBounds, goLimiters, transportSites, isolatedTransports, nextDevWiring, nextHandlers,
   } = collectEvidence(root, name, revision, includeExcerpts, includeVendored);
   const contact = contactResolver(ownerFiles);
   const coverageText = describeCoverage(coverage);
@@ -1070,7 +1103,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   // Compare deployment units first. A large helper package within a Go
   // module must not displace stronger evidence from a serving field.
   function serverOwnerRank(site) {
-    const owner = ownerBySource.get(site.file);
+    const owner = ownerBySource.get(site.file) || { dir: dirname(site.file), owned: 0 };
     const dir = owner.go?.moduleDir;
     return dir == null ? owner : { dir, owned: count(dir) };
   }
@@ -1091,15 +1124,44 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
 
   const rootHasCliBin = rootManifests.some((m) => m.bin && m.bin.length > 0);
   const hasCliArtifact = rootHasCliBin || actionFiles.length > 0 || preCommitHookFiles.length > 0;
-  const mcpHit = eligible.find((m) => m.mcp)?.mcp || signals.mcp;
-  const isMcpRepo = mcpHit || (rootNamesHaveMcp && signals.stdio);
-  const bindsNonLoopback = Boolean(signals.nonLoopback);
+  const ownerDir = site => ownerBySource.get(site.file)?.dir ?? manifests.find(m => m.manifestFile === site.file)?.dir;
+  const devRoutes = [...nextHandlers].flatMap(([path, handler]) => {
+    const guard = nextDevWiring.get(path);
+    const owner = ownerDir(handler.route);
+    return guard && owner && ownerDir(guard) === owner ? [{
+      kind: "mcp-route", owner, endpoint: "/_next/mcp", transport: "streamable-http", scope: "conditional-development",
+      activation: "nextConfig.experimental.mcpServer", caseSensitive: true, stripTrailingSlash: true,
+      route: handler.route, transportEvidence: handler.transport, request: handler.request, guard,
+    }] : [];
+  });
+  const developmentMcpDirs = devRoutes.map(route => dirname(route.route.file));
+  const productionSites = transportSites.filter(site => site.scope === "source" &&
+    !(site.kind === "mcp-server" && developmentMcpDirs.some(dir => site.file.startsWith(dir + "/"))));
+  const mcpSourceSites = productionSites.filter(s => s.kind === "mcp-server");
+  const auxiliaryMcp = transportSites.filter(s => s.kind === "mcp-server" && s.scope !== "source")
+    .map(site => ({ ...site, owner: ownerDir(site) ?? null }));
+  const mcpManifest = eligible.find(m => m.mcp && [m.name, ...m.bin].some(value => mcpName.test(value)));
+  const rootStdio = rootNamesHaveMcp && productionSites.find(s => s.kind === "stdio-marker" && ownerDir(s) === ".");
+  const mcpHit = mcpSourceSites[0] || mcpManifest?.mcp || rootStdio;
+  const mcpOwner = mcpHit && ownerDir(mcpHit);
+  const scopedBind = kind => productionSites.find(s => s.kind === kind && ownerDir(s) === mcpOwner);
+  const nonLoopback = mcpHit && scopedBind("non-loopback-bind");
+  const loopback = mcpHit && scopedBind("loopback-bind");
+  const isMcpRepo = Boolean(mcpHit);
+  const bindsNonLoopback = Boolean(nonLoopback);
   // Keep in-process persistence separate from external services and avoid
   // inventing a network edge to a library. Retain the import or open site.
   for (const store of embeddedStores) store.component = ownerBySource.get(store.file)?.dir || ".";
   const evidence = {
     controls, goListeners, embeddedStores, requestBounds, goLimiters,
     unresolvedBuildReferences: native.unresolved,
+    ...(devRoutes.length ? { developmentRoutes: devRoutes } : {}),
+    ...(isolatedTransports.length ? { isolatedTransports } : {}),
+    ...(auxiliaryMcp.length ? { auxiliaryMcp } : {}),
+    ...(productionSites.some(s => s.kind === "mcp-handler") ? {
+      mcpHandlers: productionSites.filter(s => s.kind === "mcp-handler")
+        .map(s => ({ ...s, owner: ownerDir(s) ?? null, binding: "unverified" })),
+    } : {}),
     deployManifest: Boolean(composeFiles.length || isK8s || byType.cloudformation),
     iac: usesIac,
     datastore: Boolean(embeddedStores.length || dataFiles.Pg || dataFiles.Mysql || dataFiles.SqlServer || dataFiles.Dynamo || dataFiles.Mongo),
@@ -1133,8 +1195,8 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     repoKind = "mcp-server";
     const ev = mcpHit;
     const bindNote = bindsNonLoopback
-      ? `non-loopback bind at ${signals.nonLoopback.file}:${signals.nonLoopback.line}`
-      : (signals.loopback ? `loopback/stdio only (${signals.loopback.file}:${signals.loopback.line})` : "stdio transport");
+      ? `non-loopback bind at ${nonLoopback.file}:${nonLoopback.line}`
+      : (loopback ? `loopback bind signal (${loopback.file}:${loopback.line}); other binds unverified` : "bind scope unverified");
     kindSignal = ev ? `MCP server detected at ${ev.file}:${ev.line} (${bindNote})` : `MCP package manifest (${bindNote})`;
   } else if (usesIac || composeFiles.length > 0 || Boolean(proxyKind) || hasHttpServer || signals.tcp) {
     repoKind = "service";
@@ -1177,7 +1239,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     appliedRules.applied.push("iac", "observability-otel");
   } else {
     const whySkip = repoKind === "mcp-server"
-      ? "Skipped for stdio/loopback-only mcp-server (not network-exposed)"
+      ? "No package-scoped non-loopback MCP bind was observed; network exposure is unverified"
       : `Skipped for repository kind "${repoKind}" (applies to network services only)`;
     appliedRules.skipped.push(
       { rule: "iac", reason: whySkip },
@@ -1206,6 +1268,17 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   if (!packages.size && primaryAnchorFile) {
     packages.set(".", { dir: ".", name, files: [primaryAnchorFile], inferred: true });
   }
+  const serverByDir = new Map();
+  for (const server of servers) {
+    const dir = ownerDir(server);
+    if (dir !== undefined && !serverByDir.has(dir)) serverByDir.set(dir, server);
+  }
+  const mcpDirs = new Set([mcpOwner, ...mcpSourceSites.map(ownerDir)].filter(dir => dir !== undefined));
+  const manifestByDir = new Map(manifests.map(m => [m.dir, m]));
+  const manifestHttpDir = manifestServerHit && manifests.find(m => m.manifestFile === manifestServerHit.file)?.dir;
+  const packageTransport = svc => mcpDirs.has(svc.dir) ? "JSON-RPC"
+    : serverByDir.has(svc.dir) || manifestHttpDir === svc.dir ? "HTTP"
+      : (signals.tcp && ownerDir(signals.tcp) === svc.dir) ? "Invoke" : null;
   const serverOwner = httpServerMatch && ownerBySource.get(httpServerMatch.file);
   const goServer = httpServerMatch && sourceLanguage(httpServerMatch.file) === "Go";
   for (const tree of vendored.trees) {
@@ -1242,7 +1315,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     rules[id] ??= { version, threshold, limitation, severityRule: severityRule ?? `Every match of ${id} v${version} is assigned ${severity}.` };
   }
   for (const f of vendored.findings) storeRule(f.rule);
-  const serviceSignal = repoKind === "mcp-server" ? signals.nonLoopback : httpServerMatch || signals.tcp;
+  const serviceSignal = repoKind === "mcp-server" ? nonLoopback : httpServerMatch || signals.tcp;
   const trigger = serviceSignal && sourceLanguage(serviceSignal.file)
     ? { kind: "service", file: serviceSignal.file, line: serviceSignal.line } : null;
   const addFinding = (rule, repo, category, nodeIds, title, evidence, impact, fix, subject, service = trigger) => {
@@ -1296,7 +1369,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   // Zone 1: Edge / Clients (+ optional CI/CD node when workflows exist)
   const clientY = hasCiNode ? 76 : Math.round(vbH / 2 - 44);
   const clientLabel = repoKind === "cli" ? "CLI / User" : repoKind === "mcp-server" ? "MCP Client" : repoKind === "library" ? "Consumers" : "Clients / Edge";
-  const clientSub = repoKind === "cli" ? "Local Shell / Hook" : repoKind === "mcp-server" ? "Stdio / Local IPC" : repoKind === "library" ? "Package Imports" : "Service calls";
+  const clientSub = repoKind === "cli" ? "Local Shell / Hook" : repoKind === "mcp-server" ? "Transport unverified" : repoKind === "library" ? "Package Imports" : "Service calls";
   const clientNode = {
     id: "client", x: 24, y: clientY, w: 152, h: 88,
     label: clientLabel, sub: clientSub, status: "ok", repo: "cross",
@@ -1369,6 +1442,12 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     let suffix = 2;
     while (usedIds.has(id)) id = `${baseId}-${suffix++}`;
     usedIds.add(id);
+    const route = packageTransport(svc);
+    const devRoute = devRoutes.find(row => row.owner === svc.dir);
+    const networkRepo = repoKind === "service" || repoKind === "mcp-server";
+    const role = route === "JSON-RPC" ? "mcp-server" : route ? "service"
+      : manifestByDir.get(svc.dir)?.bin.length ? "cli"
+        : networkRepo && packages.size > 1 ? "library" : repoKind;
     const node = {
       id, x: appColX, y: rows[idx], w: 196, h: 92,
       ...contact(svc.go ? svc.files : svc.manifest || svc.files[0], svc.owner),
@@ -1376,27 +1455,34 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
       sub: trunc(svc.native ? `${svc.sourceCount} native source${svc.sourceCount === 1 ? "" : "s"}` : `${stackHint} · ${svc.dir}`, 26),
       status: "ok",
       repo: slugify(svc.name),
-      badge: svc.native ? "Build module" : svc.inferred ? "Inferred" : trunc(iacTools[0] || repoKind, 18),
+      badge: svc.native ? "Build module" : svc.inferred ? "Inferred" : trunc(iacTools[0] || role, 18),
       manifest: svc.manifest,
       location: svc.dir,
       ...(svc.native ? { buildFiles: svc.buildFiles, declarations: svc.declarations, sourceCount: svc.sourceCount } : {}),
       ...(svc.inferred ? { inferred: true } : {}),
-      role: svc.native ? `Native module in ${svc.dir}` : `${repoKind} package (${svc.dir})`,
+      role: svc.native ? `Native module in ${svc.dir}` : `${role} package (${svc.dir})`,
       tech: stackHint,
       scaling: "Not assessed",
       files: svc.files,
-      notes: svc.native ? `${svc.dir} · Native sources ${svc.sourceCount} · Build files ${svc.buildFiles.length}` : kindSignal,
+      notes: svc.native ? `${svc.dir} · Native sources ${svc.sourceCount} · Build files ${svc.buildFiles.length}` : route && serverByDir.has(svc.dir) ?
+        `Source signal at ${serverByDir.get(svc.dir).file}:${serverByDir.get(svc.dir).line}; runtime exposure unverified.`
+        : role === repoKind && (!networkRepo || packages.size === 1) ? kindSignal : "No package-scoped transport established.",
     };
+    if (devRoute) node.notes += ` Conditional development route ${devRoute.endpoint} (${devRoute.transport}); runtime exposure unverified.`;
     nodes.push(node);
     appNodes.push(node);
     nodesByDir.set(svc.dir, node);
     if (svc.odooOnly) Object.assign(node, { badge: "Odoo addon", role: "Odoo addon", notes: "Static addon manifest; declared dependencies are not runtime calls." });
     if (svc.go) Object.assign(node, describeGo(svc));
-    if (showClient && !svc.odooOnly && (!svc.buildOnly || idx === 0) && (!svc.go || idx === 0 || svc.dir === serverOwner?.dir)) {
-      const label = repoKind === "cli" ? "CLI / Hook" : repoKind === "mcp-server" ? "JSON-RPC" : repoKind === "library" ? "Import" : hasHttpServer ? "HTTP" : "Invoke";
+    // Do not copy a repository-level protocol to every package. A configured
+    // deployment with no source owner retains one explicitly inferred entry.
+    const ownNetworkEdge = route || overrideKind || (idx === 0 && (hasProxy || usesIac || composeFiles.length || overrideKind) &&
+      !serverByDir.size && !mcpDirs.size && !manifestHttpDir);
+    if (showClient && (!networkRepo || ownNetworkEdge) && !svc.odooOnly && (!svc.buildOnly || idx === 0) && (!svc.go || idx === 0 || svc.dir === serverOwner?.dir)) {
+      const label = route || (role === "cli" ? "CLI / Hook" : repoKind === "library" ? "Import" : "Invoke");
       const reason = proxyNode
         ? "A detected proxy is paired with the package by convention. Its routing is unverified."
-        : `A caller is assumed for repository kind "${repoKind}". No client binding was observed.`;
+        : "A caller is inferred from package-scoped source or deployment signals. No client binding was observed.";
       edges.push(buildOrthogonalEdge(proxyNode || clientNode, node, label, ["browser"], { inferred: true, reason }, idx, svcList.length));
     }
   });
@@ -1601,6 +1687,8 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     ...goListeners.map(s => "- " + s.protocol + " listener · " + s.role + " at `" + s.file + ":" + s.line + "`"),
     ...requestBounds.map(b => "- Related limit · " + b.kind + " at `" + b.file + ":" + b.line + "`. Request rate remains unverified."),
     ...goLimiters.map(l => "- Limiter " + l.status + " at `" + l.file + ":" + l.line + "`. Check which workload it controls."),
+    ...(devRoutes.length ? devRoutes.map(route =>
+      `- Conditional development route \`${route.endpoint}\` · ${route.transport} at \`${route.route.file}:${route.route.line}\`, gated at \`${route.guard.file}:${route.guard.line}\`. Runtime exposure unverified.`) : []),
     `- **Server signals** ${evidence.files.httpServer.join(", ") || "Not detected"}`,
     `- Repository inventory · ${describeControls(controls)}`,
     ...appliedRules.skipped.filter(s => s.entries).map(s => "- Skipped " + s.rule + " · " + s.reason + " Affected entries · " + s.entries.join(", ")),

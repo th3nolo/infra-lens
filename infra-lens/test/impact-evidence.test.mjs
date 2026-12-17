@@ -358,3 +358,85 @@ test("strict validation rejects an edge with a fabricated location or a contradi
   edge.reason = "double claim";
   assert.notEqual(check().status, 0);
 });
+
+test("transport evidence stays with its owning workspace package and development paths", t => {
+  const { repo } = fixture(t, {
+    "package.json": '{"name":"root","private":true,"workspaces":["packages/*"]}',
+    "packages/next/package.json": '{"name":"next","devDependencies":{"@modelcontextprotocol/sdk":"1"}}',
+    "packages/next/types/compiled.d.ts": 'declare module "compiled" { export * from "@modelcontextprotocol/sdk/server/mcp"; }',
+    "packages/next/src/experimental/testmode/proxy/server.ts": "export const server = http.createServer();\n",
+    "packages/handler/package.json": '{"name":"handler","dependencies":{"@modelcontextprotocol/server":"2"}}',
+    "packages/handler/src/route.ts": 'export function route() { return new McpServer(); }',
+    "packages/next/src/lib.ts": 'import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp";\nexport const value = 1;\n',
+    "packages/next/src/cli/internal/trace.ts": 'const transport = new StreamableHTTPServerTransport({});\nhttp.createServer().listen(3000, "localhost");\n',
+    "packages/codemod/package.json": '{"name":"codemod","bin":"./cli.js"}',
+    "packages/codemod/cli.js": "console.log('codemod');\n",
+    "packages/core/Cargo.toml": '[package]\nname = "next-core"\nversion = "0.0.0"\n',
+    "packages/core/src/lib.rs": "pub fn run() {}\n",
+    "packages/core/templates/vite-server.mjs": 'console.log("http://localhost:3000");\nhttp.createServer().listen(3000);',
+    "packages/api/package.json": '{"name":"api"}',
+    "packages/api/main.js": "http.createServer().listen(8080);",
+  });
+  const spec = scanRepository(repo);
+  const env = spec.environments.detected;
+  assert.equal(spec.project.kind, "service");
+  assert.deepEqual(spec.evidence.files.httpServer, ["packages/api/main.js:1"]);
+  assert.deepEqual(spec.evidence.isolatedTransports.map(row => row.file).sort(),
+    ["packages/core/templates/vite-server.mjs", "packages/next/src/cli/internal/trace.ts", "packages/next/src/experimental/testmode/proxy/server.ts"]);
+  assert.equal(spec.evidence.auxiliaryMcp[0].owner, "packages/next");
+  assert.equal(spec.evidence.mcpHandlers[0].owner, "packages/handler");
+  assert.equal(spec.evidence.mcpHandlers[0].binding, "unverified");
+  assert.deepEqual(env.edges.filter(edge => edge.from === "client").map(({ to, label }) => [to, label]), [["pkg-api", "HTTP"]]);
+  assert.match(env.nodes.find(node => node.id === "pkg-codemod").role, /^cli package/);
+  assert.doesNotMatch(env.nodes.find(node => node.id === "pkg-next-core").role, /service|mcp-server/);
+});
+
+test("guarded Next middleware retains an exact static route but neither a live bind nor production activation", t => {
+  const handler = "packages/next/src/server/mcp/get-mcp-middleware.ts";
+  const wiring = "packages/next/src/server/dev/hot-reloader-turbopack.ts";
+  const route = [
+    'import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp";',
+    'if (removeTrailingSlash(pathname) !== "/_next/mcp") { return next(); }',
+    'const transport = new StreamableHTTPServerTransport({});',
+    'await transport.handleRequest(req, res, parsedBody);',
+  ].join("\n");
+  const { repo } = fixture(t, {
+    "packages/next/package.json": '{"name":"next","devDependencies":{"@modelcontextprotocol/sdk":"1"}}',
+    [handler]: route,
+    [wiring]: 'import { getMcpMiddleware } from "../mcp/get-mcp-middleware";\nconst handlers = [...(nextConfig.experimental.mcpServer ? [getMcpMiddleware({})] : [])];\n',
+  });
+  const spec = scanRepository(repo);
+  assert.equal(spec.project.kind, "library");
+  assert.equal(spec.evidence.developmentRoutes.length, 1);
+  const declared = spec.evidence.developmentRoutes[0];
+  assert.equal(declared.endpoint, "/_next/mcp");
+  assert.equal(declared.transport, "streamable-http");
+  assert.equal(declared.owner, "packages/next");
+  assert.equal(declared.scope, "conditional-development");
+  assert.equal(declared.caseSensitive, true);
+  assert.equal(declared.route.file, handler);
+  assert.equal(declared.route.line, 2);
+  assert.equal(declared.guard.file, wiring);
+  assert.equal(declared.guard.line, 2);
+  assert.ok(!spec.environments.detected.edges.some(edge => ["HTTP", "JSON-RPC"].includes(edge.label)));
+  writeFileSync(join(repo, handler), route.replace("/_next/mcp", "/_next/MCP"));
+  assert.equal(scanRepository(repo).evidence.developmentRoutes, undefined);
+  writeFileSync(join(repo, handler), route);
+  writeFileSync(join(repo, wiring), "// nextConfig.experimental.mcpServer ? [getMcpMiddleware({})] : []");
+  assert.equal(scanRepository(repo).evidence.developmentRoutes, undefined);
+});
+
+test("a real MCP host is retained without permitting another package or a log to attest its bind", t => {
+  const { repo } = fixture(t, {
+    "packages/host/package.json": '{"name":"host"}',
+    "packages/host/server.js": 'const transport = new StdioServerTransport();\nconsole.log("http://localhost:8000");\n',
+    "packages/sibling/package.json": '{"name":"sibling","bin":"cli.js"}',
+    "packages/sibling/cli.js": 'server.listen(3000, "0.0.0.0");\n',
+  });
+  const spec = scanRepository(repo);
+  const env = spec.environments.detected;
+  assert.equal(spec.project.kind, "mcp-server");
+  assert.match(spec.project.kindSignal, /bind scope unverified/);
+  assert.doesNotMatch(spec.project.kindSignal, /localhost|non-loopback/);
+  assert.deepEqual(env.edges.filter(edge => edge.label === "JSON-RPC").map(edge => edge.to), ["pkg-host"]);
+});
