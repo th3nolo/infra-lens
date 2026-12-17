@@ -118,10 +118,11 @@ function workflow(file, lines) {
     }
     if (script >= 0 && indent <= script) script = -1;
     if (/^(?:script|before_script):\s*$/.test(value) && provider === "gitlab") { script = indent; continue; }
-    if (/^working-directory:/.test(value)) {
-      const directory = clean(value.slice("working-directory:".length));
+    const directoryField = /^(-\s+)?working-directory:\s*(.*)$/.exec(value);
+    if (directoryField) {
+      const directory = clean(directoryField[2]);
       if (!job) defaultDir = directory;
-      else if (lines[i - 1]?.value === "run:") jobDir = directory;
+      else if (!directoryField[1] && lines[i - 1]?.value === "run:") jobDir = directory;
       else stepDir = directory;
     }
     const action = /^(?:-\s*)?uses:\s*(.+)/.exec(value)?.[1];
@@ -299,6 +300,12 @@ export function collectCI() {
         const base = relative(".", step.directory);
         const paths = [...step.command.matchAll(/(?:^|\s)(?:-f|--file)(?:=|\s+)("[^"]+"|'[^']+'|[^\s;&|]+)/g)]
           .map(m => relative(base, clean(m[1])));
+        // If the invocation cannot be assigned to a literal location, it
+        // cannot rule out runtime use of a candidate corroborated elsewhere.
+        if (!base || paths.includes(null)) {
+          for (const path of candidates) conflicting.add(path);
+          continue;
+        }
         if (!paths.length) {
           // A default-file invocation could operate on a CI-path candidate.
           for (const path of candidates) if (base === posix.dirname(path)) conflicting.add(path);

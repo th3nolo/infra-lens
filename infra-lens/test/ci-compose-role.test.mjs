@@ -81,3 +81,36 @@ test("classification preserves ordinary Compose precedence when a CI-path candid
   assert.deepEqual(spec.evidence.files.deployManifest, [compose, "apps/service/compose.yaml"]);
   assert.equal(spec.project.kindSignal, `Container service compose detected (${compose})`);
 });
+
+function workflowWithDirectory(dir, commands, nameFirst = false) {
+  return "on: push\njobs:\n  image:\n    runs-on: ubuntu-latest\n    steps:\n" + commands.map(command =>
+    (nameFirst ? "      - name: Container step\n        " : "      - ") +
+    "working-directory: " + dir + "\n        run: " + command + "\n").join("");
+}
+
+test("a working-directory step resolves the same relative Compose citation in either key order", t => {
+  for (const nameFirst of [false, true]) {
+    const spec = scanRepository(fixture(t, [], {
+      [ci]: workflowWithDirectory(dirname(compose), [
+        "docker compose -f docker-compose.yml build builder",
+        "docker compose -f docker-compose.yml push builder",
+      ], nameFirst),
+    }));
+    assert.equal(spec.project.kind, "library");
+    assert.deepEqual(spec.evidence.files.deployManifest, []);
+    assert.deepEqual(spec.evidence.ciComposeBuilders, [{file: ci, line: nameFirst ? 8 : 7, compose}]);
+  }
+});
+
+test("a relative runtime command or unresolved working directory cannot corroborate CI-only Compose", t => {
+  const buildWorkflow = workflowWithDirectory(dirname(compose), ["docker compose -f docker-compose.yml build builder"], true);
+  for (const directory of [dirname(compose), "${{ inputs.directory }}"]) {
+    const spec = scanRepository(fixture(t, [], {
+      [ci]: buildWorkflow + "      - working-directory: " + directory +
+        "\n        run: docker compose -f docker-compose.yml up -d\n",
+    }));
+    assert.equal(spec.project.kind, "service");
+    assert.ok(spec.evidence.files.deployManifest.includes(compose));
+    assert.equal(spec.evidence.ciComposeBuilders, undefined);
+  }
+});

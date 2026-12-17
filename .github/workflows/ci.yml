@@ -99,7 +99,7 @@ jobs:
         run: node --test infra-lens/test/path.test.mjs
 
       - name: Check control and image ownership
-        run: node --test infra-lens/test/scope-and-builds.test.mjs
+        run: node --test infra-lens/test/scope-and-builds.test.mjs infra-lens/test/ci-compose-role.test.mjs
 
       - name: Check source evidence and observation identity
         run: node --test infra-lens/test/evidence-integrity.test.mjs
