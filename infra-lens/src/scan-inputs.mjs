@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { extname, join, posix } from "node:path";
+import { detectNativeWorkspace, LICENSE_MARKER } from "./native-workspace.mjs";
 import { recordEmbeddedAssets } from "./go-packages.mjs";
 
 const IGNORE_DIRS = new Set([
@@ -95,7 +96,7 @@ function* walk(root, skipped, includes, buildPaths, vendorTrees) {
   const visited = new Set();
   const deferred = [];
   const fragments = new Map();
-  let tracked;
+  let tracked, workspaceOwns;
   while (pending.length) {
     const { path, ignored, ambiguous, kbuild, parentBuild, generated, upstream, goParent } = pending.pop();
     const full = join(root, path);
@@ -113,14 +114,15 @@ function* walk(root, skipped, includes, buildPaths, vendorTrees) {
       skipped.push({ path, reason: "unreadable-directory" });
       continue;
     }
+    if (!path) workspaceOwns = detectNativeWorkspace(root, entries);
     // Classify the outermost dependency once. A project's own license and
     // build description at the scan root say nothing about its ownership.
     let vendor = upstream;
     if (path && !ignored && !vendor) {
       const named = /(?:^|\/)(?:vendor|third[_-]party)$/i.test(path);
       const build = entries.find(e => e.isFile() && e.name === "CMakeLists.txt");
-      const license = entries.find(e => e.isFile() && /^(?:COPYING|LICEN[CS]E)(?:\.txt|\.md)?$/i.test(e.name));
-      if (named || (build && license)) {
+      const license = entries.find(e => e.isFile() && LICENSE_MARKER.test(e.name));
+      if (named || (build && license && !workspaceOwns?.(path, license.name))) {
         vendor = { path, basis: named ? "directory" : "build-and-license",
           markers: named ? [] : [build.name, license.name], fileCount: 0, nativeFiles: [] };
         vendorTrees.push(vendor);

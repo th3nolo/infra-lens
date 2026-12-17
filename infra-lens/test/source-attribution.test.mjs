@@ -424,3 +424,49 @@ test("a Go helper cannot certify other image targets or hide unresolved siblings
     check(spec);
   }
 });
+
+const workspaceGrant = "====\nThe LLVM Project is under the Apache License v2.0 with LLVM Exceptions:\n====\n";
+const workspaceCMake = [
+  "project(LLVM LANGUAGES C CXX)",
+  'set(LLVM_ALL_PROJECTS "clang;mlir;third-party;unmatched")',
+  'set(LLVM_EXTRA_PROJECTS "libc" "flang")',
+  'set(LLVM_KNOWN_PROJECTS "${LLVM_ALL_PROJECTS};${LLVM_EXTRA_PROJECTS}")',
+  'set(LLVM_EXTERNAL_${upper_proj}_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../${proj}" CACHE PATH "")',
+].join("\n");
+function workspaceFixture(cmake = workspaceCMake) {
+  const files = {"LICENSE.TXT": workspaceGrant, "llvm/CMakeLists.txt": cmake};
+  for (const path of ["llvm", "clang", "mlir", "flang", "other", "third-party", "unmatched", "clang/embedded"]) {
+    files[path + "/LICENSE.TXT"] = path === "unmatched" ? "Another upstream's license" : workspaceGrant + path;
+    files[path + "/source.c"] = native;
+    if (path !== "llvm") files[path + "/CMakeLists.txt"] = "project(Component)";
+  }
+  return files;
+}
+
+test("LLVM's declared sibling projects stay in product coverage; explicit and unverified vendors do not", t => {
+  const {repo, check} = tree(t, workspaceFixture());
+  const opts = { repoPath: repo, includeVendored: true };
+  const fromCli = JSON.parse(execFileSync(process.execPath, [cli, "scan", "--include-vendored", repo, "--json"], {encoding: "utf8"}));
+  const fromMcp = dispatchTool({}, "infra_scan_repo", opts);
+  for (const result of [fromCli, fromMcp]) {
+    const files = s => s.map(f => f.evidence.file).sort();
+    assert.deepEqual(files(result.findings), ["clang/source.c", "flang/source.c", "llvm/source.c", "mlir/source.c"]);
+    assert.deepEqual(result.vendored.trees.map(tree => tree.path), ["clang/embedded", "other", "third-party", "unmatched"]);
+    assert.deepEqual(files(result.vendored.findings), ["clang/embedded/source.c", "other/source.c", "third-party/source.c", "unmatched/source.c"]);
+    check(result);
+  }
+});
+
+test("same license or a commented/duplicated sibling declaration does not unquarantine dependencies", t => {
+  for (const cmake of [
+    workspaceCMake.replace(/set\(LLVM_KNOWN_PROJECTS.*\)/, ""),
+    workspaceCMake.replace("set(LLVM_ALL_PROJECTS", "# set(LLVM_ALL_PROJECTS"),
+    workspaceCMake + '\nset(LLVM_ALL_PROJECTS "other")',
+    "#[=[\n" + workspaceCMake + "\n]=]",
+  ]) {
+    const {repo} = tree(t, workspaceFixture(cmake));
+    const result = scanRepository(repo);
+    assert.equal(result.findings.length, 0);
+    assert.ok(result.vendored.trees.some(tree => tree.path === "clang"));
+  }
+});
