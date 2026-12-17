@@ -74,6 +74,9 @@ jobs:
       - name: Test offline finding explanations, provenance and CLI parity
         run: node --test infra-lens/test/why-finding.test.mjs
 
+      - name: Test pinned repository discovery and Go cross-repository evidence
+        run: node --test infra-lens/test/repo-discovery.test.mjs infra-lens/test/go-repo-resolver.test.mjs
+
       - name: Verify portable snapshots and deny repository access over stdio
         run: node --test infra-lens/test/snapshot.test.mjs
 

@@ -159,6 +159,10 @@ See [evidence in adoption reviews](docs/assessment-evidence.md) for focused revi
 
 To replay the [16-project regression suite](scripts/oss-regression/README.md) from a source checkout, run `pnpm run test:oss`. It fetches pinned Git objects and checks scans, source evidence and deployment decisions. Subsequent runs can use `pnpm run test:oss:offline`.
 
+### Trace Go imports across repositories
+
+Use [`go-resolve`](docs/go-repo-resolver.md) with a local catalog of pinned Git checkouts. It links observed imports to exact declared release snapshots and cites both sides. It reports unresolved edges separately and does not claim a verified build dependency or runtime call.
+
 ### Query, simulate, and export
 
 Set `INFRA_LENS_SPEC` once (or pass `--spec <path>`) to keep pipelines short:

@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import * as core from "./core.mjs";
 import { autoLayoutSpec, autoLayoutView } from "./layout.mjs";
 import { scanRepository, VALID_REPO_KINDS } from "./scanner.mjs";
+import { discoverRepository } from "./repo-discovery.mjs";
 import { whyFinding } from "./why-finding.mjs";
 import { findPath, DEFAULT_PATH_HOPS, MAX_PATH_HOPS } from "./path.mjs";
 import { assessmentView } from "./assessment.mjs";
@@ -343,12 +344,14 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: "infra_scan_repo",
-    description: "Classifies repositories including OS kernels, parses manifests and workspaces, and generates an architecture spec with source evidence.",
+    description: "Generate an architecture spec with source evidence, or inventory pinned Git build signals with mode=discover. Requires host repository access.",
     inputSchema: {
       type: "object",
       required: ["repoPath"],
       properties: {
         repoPath: { type: "string", description: "Absolute or relative path to the repository to scan" },
+        mode: { type: "string", enum: ["scan", "discover"], default: "scan", description: "Use discover for an offline pinned inventory without reading source." },
+        revision: { type: "string", description: "Full commit ID, valid only with mode=discover. Defaults to local HEAD." },
         projectName: { type: "string", description: "Display name for the project" },
         orgName: { type: "string", description: "Organization name (optional)" },
         kind: { type: "string", enum: VALID_REPO_KINDS, description: "Optional override for repository kind classification" },
@@ -545,6 +548,10 @@ export function dispatchTool(spec, name, args = {}, { readOnly = spec?.readOnly 
     case "infra_self_hosted":
       return core.querySelfHosted(spec);
     case "infra_scan_repo":
+      if (args.mode === "discover") return discoverRepository(args.repoPath, args.revision);
+      if ((args.mode !== undefined && args.mode !== "scan") || args.revision !== undefined) {
+        throw new Error("Use mode=discover for a pinned revision, or mode=scan for an ordinary scan.");
+      }
       return scanRepository(args.repoPath, args.projectName, args.orgName, {
         kind: args.kind, includeExcerpts: args.includeExcerpts === true, includeVendored: args.includeVendored === true,
       });

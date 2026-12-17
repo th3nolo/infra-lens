@@ -259,3 +259,30 @@ Select-String -Path .mcpfs/resources/* -Pattern "KMS|GDPR|WAF"
 The server handles one request at a time per process. It checks the spec’s file identity, size and timestamps and reloads the JSON when any of them change. In read-only mode, requests that need the spec fail if the current file is unreadable. With `--allow-repository`, `infra_why_finding`, `infra_blast_radius` and `infra_path` also require the current file.
 
 With `--allow-repository`, the full set of **21 MCP tools** is `infra_nodes`, `infra_findings`, `infra_why_finding`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff`, `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `get_service_internals`, `get_flow_walkthrough`, `infra_layout`, `infra_blast_radius`, `infra_path`, `infra_export_mermaid`, `infra_changes`.
+
+### Start with a repository the agent hasn't seen
+
+Run `infra-lens repo-discover /path/to/checkout` to inventory build systems,
+package manifests, and committed submodule pins without running repository code.
+Use `--revision <full-commit>` for reproducible inspection. The JSON is
+versioned, reports file counts and bounded evidence samples, and includes the
+commit and each sampled file's Git blob ID.
+Agents with host-approved `--allow-repository` can call the existing MCP
+`infra_scan_repo` tool with `{repoPath, mode: "discover", revision}`; its default
+scan behavior is unchanged. The equivalent CLI/materialized wrapper accepts
+`scan <repoPath> --mode discover --revision <commit>`. Default snapshot
+mode still refuses every repository tool, including discovery.
+
+
+Use the returned signals to select a reader. For Go, pass a **host-approved**
+local catalog to `go-resolve` to inspect cross-repository imports at declared
+releases. For other build systems, read the pinned manifests first. A
+`BUILD.gn`, `DEPS`, or `moz.build` filename by itself doesn't prove a
+dependency. Do not run project build scripts to fill gaps automatically.
+
+For organization-wide work, enumerate the accessible repositories through the
+approved provider first, freeze each revision, and run discovery per checkout.
+Report the scopes indexed and skipped separately. A repository or version that
+wasn't accessible should stay unknown, not count as absent. This command doesn't
+enumerate organizations, retrieve dependency checkouts, resolve non-Go edges,
+or change the MCP server's read-only permissions.
