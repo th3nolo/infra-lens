@@ -46,3 +46,44 @@ reproduction command and limits with each new receipt.
 The [existing pinned OSS suite](../../scripts/oss-regression/README.md)
 remains the CI regression gate. The baseline does not replace it or fetch
 these 50 repositories on every PR.
+
+## Post-merge receipts
+
+[Replay at scanner commit `9fe7c9b`](postmerge-9fe7c9b.json) records new,
+bounded evidence for four targets without changing the original 52 rows.
+The receipt names the commit, tree and regular blobs under test; feature
+states apply only to the recorded scope. Unlisted features were not run in
+this replay. This is not a new full-scan timing or coverage baseline.
+
+| Target and input scope | Verified outcome and limits |
+| --- | --- |
+| Linux, four pinned KVM files | Followed the x86 KVM Makefile include and the fragment's default to `virt/kvm/kvm_main.c`. Strict spec passed. Directed path and dependent impact matched read-only stdio MCP; reverse path absent only in the subset. Not an evaluated kernel configuration. |
+| Odoo, two pinned addon manifests | Found `sale_management → sale` at line 38 through CLI and read-only stdio MCP. Strict validation rejected the generated edge ([#83](https://github.com/th3nolo/infra-lens/issues/83)). No installed addons, Python inheritance or runtime calls were verified. |
+| PyTorch, pinned committed tree | Discovery and trusted-repository stdio MCP agreed on 22,342 tracked entries, 34 Gitlinks and the exact sampled FP16 pin. No submodule checkout, submodule authenticity or relationship inference. |
+| etcd server, exact catalog of etcd/Raft/bbolt | CLI reports four package imports at declared versions, with 97 unresolved paths. Two call sites and two definitions were checked separately against pinned blobs; the CLI does not resolve symbols, Go build selection, or runtime behavior. No MCP or Studio surface for this report was tested. |
+
+Studio HTML and Markdown contain the recorded graph citation file for
+the Linux and Odoo subset. That verifies artifact generation and the
+presence of the citation, not browser behavior or complete report parity.
+No CI replacement, runtime assessment, history, or browser test was
+added. Piper and the private Windows source remain unavailable.
+
+## Reproduce the post-merge receipt
+
+Run with Git and Node 20+ against a trusted local copy of the pinned
+repositories. See [the frozen inventory](real-repository-baseline.json)
+for the exact commits. Pass an input directory containing `linux`,
+`odoo`, `pytorch`, `etcd`, `raft`, and `bbolt`. `linux` and `odoo`
+can be bare or partial Git repositories with the listed blobs already
+present. The other four require Git checkout roots; the Go destination
+release tags must be present as described in the
+[resolver guide](../go-repo-resolver.md). No dependencies or target code
+are installed, run, or checked out by the replay.
+
+To reproduce the historical scanner exactly, run this script from
+`docs/benchmarks/` in a detached worktree at the recorded scanner commit
+(copy the script there; it did not exist at that commit):
+
+```sh
+node docs/benchmarks/replay-postmerge.mjs /path/to/pinned-inputs
+```
