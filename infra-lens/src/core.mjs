@@ -1360,12 +1360,15 @@ function citationRank(edge) {
 }
 
 export function edgeProvenance(edge) {
+  const build = edge.buildResolution === "declared-default" && edge.definitions?.length
+    ? { buildResolution: edge.buildResolution, definitions: edge.definitions, source: edge.source } : {};
   const ref = edgeReference(edge);
   if (ref && typeof ref.excerpt === "string" && ref.excerpt.trim()) {
-    return { evidence: { ...ref, kind: ref.kind || "declaration" } };
+    return { ...build, evidence: { ...ref, kind: ref.kind || "declaration" } };
   }
   if (ref) {
     return {
+      ...build,
       reference: { file: ref.file, line: ref.line, kind: ref.kind || "declaration" },
       reason: ref.excerptUnavailable || "Impact inferred from a recorded reference with no excerpt in this snapshot.",
       inferred: true,

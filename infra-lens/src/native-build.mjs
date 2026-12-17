@@ -23,11 +23,13 @@ function* logicalLines(text) {
   }
 }
 
-const ASSIGNMENT = /^\s*(?:(?:override|export|private)\s+)*([\w./$(){}+-]+?)\s*(?:::=|[:+?!]?=)\s*/;
+const ASSIGNMENT = /^\s*(?:(?:override|export|private)\s+)*([\w./$(){}+-]+?)\s*(:::=|[:+?!]?=)\s*/;
 const GROUP = /^([\w./-]+)-(?:objs|[ym]|\$\(CONFIG_\w+\))$/;
 const FLAGS = /(?:^|[-_])(?:host)?(?:cc|c|cxx|cpp|as|ld|rust)?(?:flags|opts|options)(?:$|[-_])/i;
 const GROUP_FLAGS = /^(?:subdir-|KBUILD_|USER_|host)?(?:cc|c|cxx|cpp|as|ld|rust)?(?:flags|opts|options)$/i;
 const SOURCE_LIST = /^(?:srcs?|sources?)[_-]|(?:objs?|objects?|srcs?|sources?)$|(?:^|[-_])(?:headers?|definitions?)$/i;
+const PREFIX_OBJECT = /^\$(?:\(([\w]+)\)|\{([\w]+)\})\/([\w./+-]+\.o)$/;
+const RELATIVE_PATH = /^[\w.+-]+(?:\/[\w.+-]+)*\/?$/;
 const KBUILD = /^(?:obj|lib|subdir)-(?:[ym]|\$\(CONFIG_\w+\))$/;
 
 // A Make expansion can span words. Keep it together so an argument to
@@ -60,7 +62,13 @@ export function parseBuildFile(path, text) {
   const kconfig = /^Kconfig(?:[._-]|$)/.test(basename(path));
   const declarations = [];
   const refs = [];
+  const variableObjects = [];
+  const directoryDefaults = new Map();
+  const assigned = new Set();
   let inRule = false;
+  let depth = 0;
+  let includeCount = 0;
+  let opaqueBindings = false;
   for (const { line, starts } of logicalLines(text)) {
     const file = `${path}:${starts[0].number}`;
     let physical = 0;
@@ -88,7 +96,13 @@ export function parseBuildFile(path, text) {
       kind = "recipe";
     } else if (assignment) {
       inRule = false;
-      const key = assignment[1];
+      const [, key, operator] = assignment;
+      if (/^\w+$/.test(key)) {
+        const value = line.slice(assignment[0].length);
+        if (assigned.has(key) || depth || operator !== "?=" || !RELATIVE_PATH.test(value)) directoryDefaults.delete(key);
+        else directoryDefaults.set(key, { value, file, line: starts[0].number });
+        assigned.add(key);
+      }
       offset = assignment[0].length;
       if (KBUILD.test(key)) {
         kind = key;
@@ -111,6 +125,7 @@ export function parseBuildFile(path, text) {
       inRule = false;
       kind = "include";
       offset = include[0].length;
+      includeCount += Math.max(1, [...words(line, offset)].length);
     } else if (target) {
       offset = target[0].length;
       if (ASSIGNMENT.test(line.slice(offset))) {
@@ -120,7 +135,16 @@ export function parseBuildFile(path, text) {
       inRule = true;
       kind = "prerequisite";
       declarations.push({ kind: "target", name: target[1], file });
-    } else if (/^\s*(?:ifeq|ifneq|ifdef|ifndef|else|endif)\b/.test(line)) {
+    } else if (/^\s*(?:ifeq|ifneq|ifdef|ifndef)\b/.test(line)) {
+      depth++;
+      continue;
+    } else if (/^\s*endif\b/.test(line)) {
+      depth = Math.max(0, depth - 1);
+      continue;
+    } else if (/^\s*else\b/.test(line)) {
+      continue;
+    } else if (/^\s*(?:(?:override|export|private)\s+)*(?:define|undefine)\b/.test(line)) {
+      opaqueBindings = true;
       continue;
     } else {
       // A dynamic target can introduce a recipe but is not a literal node.
@@ -131,7 +155,15 @@ export function parseBuildFile(path, text) {
     let declared = false;
     for (const token of words(line, offset)) {
       const ref = literalReference(kind, token.value, citation(token.index));
-      if (!ref) continue;
+      if (!ref) {
+        const prefix = (object || KBUILD.test(kind)) && token.value.match(PREFIX_OBJECT);
+        if (prefix) variableObjects.push({
+          kind, file: citation(token.index), line: starts[0].number, variable, object,
+          target: token.value, prefix: prefix[1] || prefix[2], suffix: prefix[3],
+        });
+        continue;
+      }
+      if (kind === "include" && !depth && /^\s*include\b/.test(line)) ref.direct = true;
       const { target } = ref;
       if (kind === "assignment" && !SOURCE_LIST.test(variable) && !target.endsWith(".o")) continue;
       if (kind !== "include" && !kind.startsWith("subdir-") &&
@@ -148,7 +180,7 @@ export function parseBuildFile(path, text) {
       refs.push(ref);
     }
   }
-  return { path, dir: dirname(path), declarations, refs };
+  return { path, dir: dirname(path), declarations, refs, variableObjects, directoryDefaults, assigned, includeCount, opaqueBindings };
 }
 
 // Source owners and build-only directories share an identity. Only connect
@@ -157,6 +189,7 @@ export function nativeModules(sources, builds, projectName) {
   const modules = new Map();
   const sourcePaths = new Set(sources);
   const objects = new Map();
+  const ambiguousObjects = new Set();
   const composites = new Map();
   const buildPaths = new Set(builds.map((b) => b.path));
   const edges = [];
@@ -174,7 +207,11 @@ export function nativeModules(sources, builds, projectName) {
     const mod = get(dirname(path));
     mod.sourceCount++;
     if (!mod.files.size) mod.files.add(path);
-    if (!/\.(h|hh|hpp|hxx|inl)$/i.test(path)) objects.set(path.slice(0, -extname(path).length) + ".o", path);
+    if (!/\.(h|hh|hpp|hxx|inl)$/i.test(path)) {
+      const object = path.slice(0, -extname(path).length) + ".o";
+      if (objects.has(object)) ambiguousObjects.add(object);
+      objects.set(object, path);
+    }
   }
   for (const build of builds) {
     const mod = get(build.dir);
@@ -221,6 +258,42 @@ export function nativeModules(sources, builds, projectName) {
       }
       mod.files.add(file);
       edges.push({ fromDir: build.dir, toDir: dest, kind, target, file, source, variable, object, definitions });
+    }
+  }
+  // Support a narrow Kbuild pattern, not Make evaluation: a direct
+  // srctree include contributes object references relative to the includer.
+  // Report the checked-in ?= default, not the path selected by a live build.
+  const fragments = new Map(builds.filter(b => b.variableObjects.length).map(b => [b.path, b]));
+  const contexts = new Map();
+  for (const build of builds) {
+    if (build.includeCount !== 1 || build.opaqueBindings) continue;
+    const includes = build.refs.filter(r => r.kind === "include");
+    if (includes.length !== 1) continue;
+    const [ref] = includes;
+    if (!ref.rooted || !ref.direct) continue;
+    const fragment = fragments.get(posix.normalize(ref.target));
+    if (!fragment || fragment === build || fragment.includeCount || fragment.opaqueBindings) continue;
+    if (!contexts.has(fragment.path)) contexts.set(fragment.path, []);
+    contexts.get(fragment.path).push({ build, include: ref.file });
+  }
+  for (const fragment of fragments.values()) {
+    for (const { kind, target, file, line, variable, object, prefix, suffix } of fragment.variableObjects) {
+      const binding = fragment.directoryDefaults.get(prefix);
+      let resolved = false;
+      if (binding && binding.line < line) {
+        for (const { build, include } of contexts.get(fragment.path) || []) {
+          if (build.assigned.has(prefix)) continue;
+          const local = join(build.dir, binding.value, suffix);
+          const source = !local.startsWith("../") && !ambiguousObjects.has(local) && objects.get(local);
+          if (!source) continue;
+          const dest = dirname(source);
+          modules.get(dest).files.add(file);
+          edges.push({ fromDir: build.dir, toDir: dest, kind, target, file, source, variable, object,
+            definitions: [include, binding.file], buildResolution: "declared-default" });
+          resolved = true;
+        }
+      }
+      if (!resolved) unresolved.push({ file, kind, target, variable, object });
     }
   }
   // An otherwise opaque include or empty Kconfig is only a node if a real

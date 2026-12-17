@@ -520,11 +520,12 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
         new RegExp("^" + key + "[ \\t]*=[ \\t]*\\d+[ \\t]*(?:#.*)?$", "m").test(text));
     }
     const build = parseBuildFile(path, text);
-    if (includeExcerpts && build.refs.length) {
-      // References are in physical line order, including continuations.
-      captureExcerpts(excerpts, bytes, build.refs.map(ref => ({
+    if (includeExcerpts) {
+      // Include literal and default-expanded references in physical line order.
+      const locations = [...build.refs, ...build.variableObjects].map(ref => ({
         file: path, line: Number(ref.file.slice(path.length + 1)),
-      })), false);
+      })).sort((a, b) => a.line - b.line);
+      if (locations.length) captureExcerpts(excerpts, bytes, locations, false);
     }
     builds.push(build);
     for (const { rooted, kind, target } of build.refs) {
@@ -920,7 +921,7 @@ function routePackageLinks(edges, nodesByDir, links, excerpts) {
   // Keep the literal target and citation even for a local object file whose
   // source and build rule live in the same module.
   const routed = new Map();
-  for (const { fromDir, toDir, kind, target, file, source, variable, object, definitions, sites, importCount } of links) {
+  for (const { fromDir, toDir, kind, target, file, source, variable, object, definitions, buildResolution, sites, importCount } of links) {
     const from = nodesByDir.get(fromDir);
     const to = nodesByDir.get(toDir);
     const lane = routed.get(fromDir) || 0;
@@ -937,6 +938,7 @@ function routePackageLinks(edges, nodesByDir, links, excerpts) {
       from: from.id, to: to.id, label, flows: [imported ? "imports" : "build"],
       ...(imported ? { sites, importCount: importCount || 1 } : {}),
       kind, target, file, source, variable, object, definitions, evidence,
+      ...(buildResolution ? { buildResolution } : {}),
       pts: [[x, Math.min(y, from.y + 80)], [x + 8, Math.min(y, from.y + 80)], [x + 8, y], [bend, y], [bend, end], [x, end]],
       lx: x + 110, ly: y,
     });
