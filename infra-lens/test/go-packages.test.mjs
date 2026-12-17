@@ -204,3 +204,36 @@ test("#45 unresolved import aliases never invent an owner; non-Go fallback inven
   assert.ok(spec.project.repos.some(r => r.location === "sidecar"));
   validate(t, spec);
 });
+
+test("#66 mixed-language helpers belong to their nearest Go package without inventing a root", t => {
+  const spec = scan(t, {
+    "sub/go.mod": "module example.test/sub\n",
+    "sub/main.go": "package main\nfunc main() {}",
+    "sub/helper.py": "VALUE = 1",
+    "sub/scripts/schema.py": "VALUE = 2",
+    "sub/ui/package.json": '{"name":"ui"}',
+    "sub/ui/tool.js": "const value = 3;",
+  });
+  const nodes = spec.environments.detected.nodes;
+  assert.equal(nodes.some(n => n.location === "."), false);
+  assert.equal(spec.project.repos.some(n => n.location === "."), false);
+  const owner = nodes.find(n => n.location === "sub");
+  assert.equal(owner.go.importPath, "example.test/sub");
+  assert.deepEqual(owner.files.slice().sort(), ["sub/helper.py", "sub/main.go", "sub/scripts/schema.py"]);
+  assert.ok(nodes.some(n => n.location === "sub/ui" && !n.go));
+  assert.equal(spec.evidence.go.importCount, 0);
+  validate(t, spec);
+});
+
+test("#66 genuinely unowned sources still get an inferred root", t => {
+  const spec = scan(t, {
+    "root.py": "VALUE = 1",
+    "sub/go.mod": "module example.test/sub\n",
+    "sub/main.go": "package main\nfunc main() {}",
+    "sub/helper.py": "VALUE = 2",
+  });
+  const nodes = spec.environments.detected.nodes;
+  assert.deepEqual(nodes.find(n => n.location === ".").files, ["root.py"]);
+  assert.ok(nodes.find(n => n.location === "sub").files.includes("sub/helper.py"));
+  validate(t, spec);
+});

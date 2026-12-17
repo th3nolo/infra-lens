@@ -887,14 +887,22 @@ function discoverPackages({ manifests, workspaces, byType, sourceFiles, go, odoo
   const inferred = new Map();
   for (const path of sourceFiles) {
     let dir = dirname(path);
-    if (sourceLanguage(path) === "Go" && go.packages.has(dir)) {
+    const language = sourceLanguage(path);
+    if (language === "Go" && go.packages.has(dir)) {
       const goPackage = go.packages.get(dir);
       goPackage.owned = (goPackage.owned || 0) + 1;
       ownerBySource.set(path, goPackage);
       continue;
     }
-    while (dir !== "." && !packages.has(dir)) dir = dirname(dir);
+    // Resolve mixed-language helpers before Go packages enter the inventory.
+    // The nearest manifest wins at its own directory without creating an import.
+    const mixed = language !== "Go";
+    while (dir !== "." && !packages.has(dir) && !(mixed && go.packages.has(dir))) dir = dirname(dir);
     let owner = packages.get(dir);
+    if (!owner && mixed) {
+      owner = go.packages.get(dir);
+      if (owner) owner.files.push(path);
+    }
     if (!owner) {
       // In a manifestless app the entry point, routes and data sources may
       // be siblings. Only split common monorepo boundaries here.
@@ -903,7 +911,7 @@ function discoverPackages({ manifests, workspaces, byType, sourceFiles, go, odoo
         inferred.set(group, { dir: group, name: group === "." ? name : basename(group), files: [], inferred: true });
       }
       owner = inferred.get(group);
-      if (!NATIVE_LANGUAGES.has(sourceLanguage(path)) && !owner.files.length) owner.files.push(path);
+      if (!NATIVE_LANGUAGES.has(language) && !owner.files.length) owner.files.push(path);
     }
     owner.owned = (owner.owned || 0) + 1;
     ownerBySource.set(path, owner);
