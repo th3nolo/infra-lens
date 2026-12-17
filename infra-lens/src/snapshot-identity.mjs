@@ -24,7 +24,7 @@ function scannerBuild() {
   if (buildId !== undefined) return buildId;
   try {
     const modules = ["scanner", "scan-inputs", "scan-provenance", "snapshot-identity", "control-evidence",
-      "scoped-controls", "ci-coverage", "go-packages", "native-build", "native-checks", "native-bounds", "source-profile", "assessment"];
+      "scoped-controls", "ci-coverage", "go-evidence", "go-packages", "native-build", "native-checks", "native-bounds", "source-profile", "assessment"];
     buildId = digest(modules.map(name => [name, sha256(readFileSync(new URL("./" + name + ".mjs", import.meta.url)))]));
   } catch {
     buildId = null;

@@ -106,6 +106,41 @@ Every scan records its time, tool version, configuration, coverage totals and ru
 
 Run `node --test infra-lens/test/why-finding.test.mjs` from the repository root to verify both interfaces and the portable snapshot.
 
+## Trace impact with evidence
+
+Use `infra_blast_radius` with `{"env":"recommended","nodeId":"db"}` or the equivalent CLI command. An optional `view` selects a child view and takes precedence over `env`. Studio shows the same graph with `B`.
+
+```sh
+node bin/infra-lens.mjs blast-radius --spec examples/acme-saas.json --env recommended --node db --json
+```
+
+Start with `origin`, `directImpacted` and `transitiveImpacted`. Each result lists the node's recorded `owner` and its own `findings` as ID and severity pairs. Each hop identifies the original `edge`, its `direction` and the preceding node (`via`). Trace `via` back to the origin, staying in the same direction. On a cycle, use the predecessor's `alternateHop` if its primary direction differs. Each node appears once. Upstream walks follow callers and downstream walks follow targets. A reachable node warrants investigation. Only runtime checks can confirm a failure.
+
+- **Declaration.** With `--include-excerpts`, a hop can quote the exact matched line in `evidence` with `file`, `line` and `kind`. The scanner recognizes native build references and selected direct drivers in the primary package's `package.json` dependencies. A declared driver cannot establish a live connection. The excerpt limit is 8 KiB. A single minified line may include unrelated private values.
+- **Inference.** Other hops return `inferred: true` and a `reason`. For example, discovering a CI workflow does not tell us which package it builds. When the location is known but no literal line was saved, the hop keeps `reference` and explains the missing quote. Excerpts remain off by default. Older reports work without a checkout.
+- **Unknown dependents.** `notVerified` lists IDs with no recorded incoming declaration from another node. It can include the origin or a reachable node. A self-reference or an assumed caller does not count as a dependent. `unaffectedNodeIds` is limited to nodes outside the modeled paths that do have a recorded dependent. Neither list establishes safety. Check `found` first.
+- **Contacts.** A package's explicit `owner` takes precedence over a local [CODEOWNERS](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners) match. `ownerSource` identifies the anchor. The scanner supports common literal paths, directories, `*`, `?` and `**`, checking `.github/`, root, then `docs/`. The last matching rule wins. A group needs agreement across its files. Account access and on-call rotations are unknown. Missing contacts read `no owner recorded`. Review names and email addresses before sharing even a source-free report.
+
+Use JSON for the full result, NDJSON for one row per reached node or TSV for a flattened summary with locations and no quoted lines. Run `node --test infra-lens/test/impact-evidence.test.mjs` from the repository root to check the contract.
+
+## Find a directed path
+
+To ask how one component could reach another, call `infra_path` with `{"from":"browser","to":"db","env":"staging"}` or run the equivalent command.
+
+```sh
+node bin/infra-lens.mjs path --spec examples/acme-saas.json --env staging --from browser --to db
+```
+
+In this example, `nodes` lists `browser → proxy → api → db`. The three `edges` are inferences because the authored diagram has no saved declarations. A path describes the model. Only runtime data can confirm actual traffic.
+
+- **Scope.** Supply exact node IDs. `view` selects one environment or child view and takes precedence over `env`. Without either option, the query uses the default environment. Paths follow outgoing edges only. An existing node reaches itself in zero hops.
+- **Evidence.** Each edge includes its zero-based `index` in the view, endpoints, label and the [same evidence or inference](#trace-impact-with-evidence) as an impact hop. A saved location without an excerpt stays in `reference`. The query never opens source files.
+- **Ties.** Breadth-first search follows edges in snapshot order. The first shortest route wins. Up to four more shortest routes appear in `alternatives`. Different node sequences take priority. Remaining slots show parallel edges with distinct indices so you can inspect other declarations for the same hop. Check `alternativesTruncated` before treating the list as exhaustive.
+- **No result.** Check `reason` when `found` is false. `disconnected` means the reachable graph was exhausted. `lastReachable` and `frontier` describe the final breadth-first layer (up to the last 32 IDs, with the full count in `frontierSize`). `different-views` means the IDs share no view. `outside-view` means they coexist elsewhere. Check `fromViews` and `toViews` for available scopes. Missing IDs and views return `unknown-node` and `unknown-view`.
+- **Limits.** `maxHops` (CLI `--max-hops`) defaults to 12 and accepts integers from 0 to 64. Searches visit up to 10,000 nodes and index views with up to 100,000 edges. `hop-limit`, `node-limit`, `edge-limit` and `incomplete-view` leave reachability unresolved.
+
+Run `node --test infra-lens/test/path.test.mjs` from the repository root to check the MCP, CLI and materialized tools.
+
 ## Assess a deployment
 
 Run `node bin/infra-lens.mjs assess --spec raw.json --plan examples/production-plan.json --out assessed.json`. The [example plan](examples/production-plan.json) is hypothetical. Replace its profiles with your own entry point, image, exposure and recovery objectives. Read `findings --spec assessed.json --profile public --json`, then compare the same scan using `--profile internal` or `--profile all`. Studio uses the same decisions offline. See the [full guide](../docs/production-assessments.md) for plan fields and source validation.
@@ -132,6 +167,10 @@ node bin/infra-lens.mjs cost --spec examples/acme-saas.json --scenario pilot
 node bin/infra-lens.mjs internals --spec examples/acme-saas.json --env recommended --node api
 node bin/infra-lens.mjs flow --spec examples/acme-saas.json --flow web
 
+# Select review tasks and inspect capacity evidence for one tier
+node bin/infra-lens.mjs tickets --spec examples/acme-saas.json --owner reviewer
+node bin/infra-lens.mjs scale --spec examples/acme-saas.json --tier small
+
 # Environment or L3 internal diff (agent-ready ADR update payload), Mermaid export & Jira/Linear CSV tickets
 node bin/infra-lens.mjs export-mermaid --spec examples/acme-saas.json --env recommended
 node bin/infra-lens.mjs export-mermaid --spec examples/acme-saas.json --view recommended-api --flow web
@@ -146,7 +185,7 @@ node bin/infra-lens.mjs compliance --spec examples/acme-saas.json --area dsar
 
 ## Run with `openai/mcpfs` (Linux/macOS FUSE) or Cross-Platform `materialize`
 
-`infra-lens mcp` implements MCP `tools/list` (**20 tools**), `tools/call`, `resources/list`, `resources/read` (**12 base resources + 2 per environment (`topology-*.json` & `diagram-*.mmd`) + 1 per L3 view**), and `prompts/list` / `prompts/get` over stdio JSON-RPC 2.0:
+`infra-lens mcp` implements MCP `tools/list` (**21 tools**), `tools/call`, `resources/list`, `resources/read` (**12 base resources + 2 per environment (`topology-*.json` & `diagram-*.mmd`) + 1 per L3 view**), and `prompts/list` / `prompts/get` over stdio JSON-RPC 2.0:
 
 ```bash
 # Mount live MCP resources/ + executable tools/ via openai/mcpfs (FUSE)
@@ -183,6 +222,6 @@ Select-String -Path .mcpfs/resources/* -Pattern "KMS|GDPR|WAF"
 
 ### Execution & Concurrency Model
 
-The server handles one request at a time per process. It checks the spec’s file identity, size and timestamps and reloads the JSON when any of them change. If the current file is unreadable, `infra_why_finding` returns a tool error to avoid citing a stale snapshot.
+The server handles one request at a time per process. It checks the spec’s file identity, size and timestamps and reloads the JSON when any of them change. If the current file is unreadable, `infra_why_finding`, `infra_blast_radius` and `infra_path` return a tool error to avoid citing a stale snapshot.
 
-The **20 MCP tools** are `infra_nodes`, `infra_findings`, `infra_why_finding`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff`, `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `get_service_internals`, `get_flow_walkthrough`, `infra_layout`, `infra_blast_radius`, `infra_export_mermaid`, `infra_changes`.
+The **21 MCP tools** are `infra_nodes`, `infra_findings`, `infra_why_finding`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff`, `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `get_service_internals`, `get_flow_walkthrough`, `infra_layout`, `infra_blast_radius`, `infra_path`, `infra_export_mermaid`, `infra_changes`.

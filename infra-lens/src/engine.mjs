@@ -4,8 +4,9 @@ import * as core from "./core.mjs";
 import { autoLayoutSpec, autoLayoutView } from "./layout.mjs";
 import { scanRepository, VALID_REPO_KINDS } from "./scanner.mjs";
 import { whyFinding } from "./why-finding.mjs";
+import { findPath, DEFAULT_PATH_HOPS, MAX_PATH_HOPS } from "./path.mjs";
 import { assessmentView } from "./assessment.mjs";
-export { whyFinding };
+export { whyFinding, findPath };
 export { detectGitCommitSha } from "./scan-provenance.mjs";
 
 export * from "./core.mjs";
@@ -222,6 +223,7 @@ export const TOOL_DEFINITIONS = [
         workerVcpu: { type: "number", description: "vCPU per worker instance" },
         activeHours: { type: "number", description: "Active hours/month for request vs instance billing (alias: sseHours)" },
         sseHours: { type: "number", description: "Alias for activeHours (long-lived streaming hours/month)" },
+        concurrentStreams: { type: "number", description: "Concurrent streams in this scenario" },
         storageGb: { type: "number", description: "Database storage in GB" },
         unitCount: { type: "number", description: "Business scale units (orgs, tenants, 1M reqs, services)" },
         queueMode: { type: "string", description: "Queue/cache mode (e.g. none, base, pico, ha)" },
@@ -236,8 +238,10 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: "infra_scale",
-    description: "Return stateless vs. stateful matrix, progressive horizontal scaling roadmap, and capacity/chaos test plan.",
-    inputSchema: { type: "object", properties: {} },
+    description: "Return scaling decisions, modeled estimates and capacity tests for a selected deployment.",
+    inputSchema: { type: "object", properties: {
+      tier: { type: "string" }, env: { type: "string" }, profile: { type: "string" },
+    } },
   },
   {
     name: "infra_clouds",
@@ -315,7 +319,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: "infra_tickets",
-    description: "Generate component-linked engineering tickets (JSON, Jira CSV, Linear CSV, or Markdown) with code evidence, ADR refs, and acceptance criteria, optionally scoped to an environment diff.",
+    description: "Export actionable work with scope, ownership, evidence and completion checks. No tracker requests are sent.",
     inputSchema: {
       type: "object",
       properties: {
@@ -323,6 +327,9 @@ export const TOOL_DEFINITIONS = [
         env: { type: "string", description: "Restrict deployment profiles by environment" },
         sev: { type: "string", enum: ["critical", "high", "medium", "low"] },
         repo: { type: "string", description: "Repository or service name filter" },
+        owner: { type: "string", enum: ["operator", "maintainer", "reviewer"] },
+        scope: { type: "string", enum: ["deployment", "upstream", "review"] },
+        workType: { type: "string", enum: ["verification", "hardening", "defect", "review"] },
         fromEnv: { type: "string", description: "Optional source environment key for diff-scoped tickets" },
         toEnv: { type: "string", description: "Optional target environment key for diff-scoped tickets" },
         format: { type: "string", enum: ["json", "jira-csv", "linear-csv", "md"] },
@@ -364,7 +371,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: "infra_blast_radius",
-    description: "Simulate single-node failure propagation (upstream callers + downstream targets) across any L2 environment or L3/L4 child view, returning direct/transitive impacts, impacted edges, linked findings, and child view impacts.",
+    description: "Trace possible upstream and downstream impacts in one environment or child view. Each hop links to its predecessor and cites saved evidence or explains an inference. Includes recorded owners, findings and nodes with no observed dependents. This graph cannot verify an outage.",
     inputSchema: {
       type: "object",
       required: ["nodeId"],
@@ -372,6 +379,23 @@ export const TOOL_DEFINITIONS = [
         env: { type: "string", description: "Environment key from spec.environments (defaults to spec.defaultEnv)" },
         view: { type: "string", description: "Optional view key (environment or spec.views ID; takes precedence over env)" },
         nodeId: { type: "string", description: "Node ID to simulate failing (e.g. 'db', 'alb', 'api', 'queue')" },
+      },
+    },
+  },
+  {
+    name: "infra_path",
+    description: "Find a shortest directed path in a single snapshot view. Each edge cites saved evidence or explains the inference. Includes bounded alternatives and distinguishes a disconnection from an incomplete search.",
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["from", "to"],
+      properties: {
+        from: { type: "string", minLength: 1, description: "Starting node ID" },
+        to: { type: "string", minLength: 1, description: "Destination node ID" },
+        env: { type: "string", minLength: 1, description: "Environment key, defaults to the snapshot's default environment" },
+        view: { type: "string", minLength: 1, description: "Environment or child view key, takes precedence over env" },
+        maxHops: { type: "integer", minimum: 0, maximum: MAX_PATH_HOPS, default: DEFAULT_PATH_HOPS },
       },
     },
   },
@@ -455,7 +479,7 @@ export function dispatchTool(spec, name, args = {}) {
     case "infra_cost":
       return core.estimateCost(spec, args);
     case "infra_scale":
-      return core.queryScaling(spec);
+      return core.queryScaling(spec, args);
     case "infra_clouds":
       return core.queryClouds(spec, args);
     case "infra_iam":
@@ -539,6 +563,8 @@ export function dispatchTool(spec, name, args = {}) {
       }
       return core.computeBlastRadius(spec, viewKey, nodeId);
     }
+    case "infra_path":
+      return findPath(spec, args);
     case "infra_export_mermaid":
       return core.exportMermaid(spec, {
         env: args.env,

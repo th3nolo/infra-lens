@@ -1,4 +1,9 @@
+import { operationReview } from "./operations.mjs";
+import { describeWork, workFor, workMatches, workOpen } from "./work-items.mjs";
 import { assessmentView, decisionCounts, urgentVerifications } from "./assessment.mjs";
+import { capacityTestResult, modelEstimate } from "./performance.mjs";
+import { reviewSections, sectionText } from "./review-scope.mjs";
+import { availabilityFor, availabilityText, costHeadline, lineCalculation, priceScenario } from "./pricing.mjs";
 
 /**
  * Universal, zero-dependency, browser- and Node-compatible infrastructure analysis core.
@@ -25,9 +30,9 @@ export const CORE_I18N = {
     internalsCols: ["Component", "Kind", "Status", "Tech / Role", "Evidence"],
     flowsTitle: "Numbered Flow Walkthroughs",
     flowsCols: ["Step", "View", "Level", "Route", "Label", "Note"],
-    capacityOverflow: (limit, excess, unit) => `OVERFLOW: exceeds capacity limit (${limit} ${unit}) by ${excess}. Rolling deploys or peak bursts will fail.`,
-    capacityTight: (rem, unit) => `TIGHT: only ${rem} ${unit} of headroom remaining below hard ceiling.`,
-    capacitySafe: (rem, unit) => `SAFE: ${rem} ${unit} of headroom available under peak conditions.`,
+    capacityOverflow: (limit, excess, unit) => `Modeled peak exceeds the ${limit} ${unit} limit by ${excess}. Test the peak workload and rolling deployment.`,
+    capacityTight: (rem, unit) => `The model leaves ${rem} ${unit} below the limit. Check the reserve under load.`,
+    capacitySafe: (rem, unit) => `The model leaves ${rem} ${unit} of headroom at the assumed peak.`,
     slaNone: "No SLA (Best-effort)",
     slaZonal: "Zonal SLA",
     slaRegional: "Regional HA",
@@ -69,9 +74,9 @@ export const CORE_I18N = {
     internalsCols: ["Componente", "Tipo", "Estado", "Tecnología / Rol", "Evidencia"],
     flowsTitle: "Flujos Paso a Paso",
     flowsCols: ["Paso", "Vista", "Nivel", "Ruta", "Etiqueta", "Nota"],
-    capacityOverflow: (limit, excess, unit) => `DESBORDAMIENTO: supera el límite (${limit} ${unit}) por ${excess}. Los deploys o picos rechazarán tráfico.`,
-    capacityTight: (rem, unit) => `AJUSTADO: solo quedan ${rem} ${unit} de margen libre antes del límite.`,
-    capacitySafe: (rem, unit) => `SEGURO: ${rem} ${unit} de margen libre durante picos de carga o rolling deploy.`,
+    capacityOverflow: (limit, excess, unit) => `El pico estimado supera el límite de ${limit} ${unit} por ${excess}. Comprueba la carga máxima durante el despliegue.`,
+    capacityTight: (rem, unit) => `El modelo deja ${rem} ${unit} de margen. Comprueba la reserva bajo carga.`,
+    capacitySafe: (rem, unit) => `El modelo deja ${rem} ${unit} de margen para el pico estimado.`,
     slaNone: "Sin SLA (Best-effort)",
     slaZonal: "SLA Zonal",
     slaRegional: "HA Regional",
@@ -109,12 +114,17 @@ export function getT(spec) {
 }
 
 export function classifySlaTier(tier) {
-  if (!tier) return "none";
-  if (tier.slaTier && ["none", "zonal", "regional"].includes(tier.slaTier)) return tier.slaTier;
-  if (tier.ha === true || /regional|multi-az|ha\b/i.test(String(tier.sla || ""))) return "regional";
-  if (tier.hasSla === false || /no\s*sla|sin\s*sla|best.?effort/i.test(String(tier.sla || ""))) return "none";
-  if (tier.hasSla === true || tier.sla) return "zonal";
-  return "none";
+  return availabilityFor(tier || {}).provider.tier;
+}
+
+function normalizeTier(t) {
+  const availability = availabilityFor(t);
+  const slaTier = availability.provider.tier;
+  const limit = Number(t.maxCapacity ?? t.maxConnections);
+  return {
+    ...t, availability, slaTier, hasSla: slaTier === "unknown" ? null : slaTier !== "none",
+    maxCapacity: limit, maxConnections: Number(t.maxConnections ?? limit),
+  };
 }
 
 export function classifyStatefulness(row) {
@@ -153,13 +163,7 @@ export function classifyGdprCategory(entry) {
 export function normalizeCapacityModel(spec) {
   if (spec?.capacityModel && typeof spec.capacityModel === "object") {
     const cm = spec.capacityModel;
-    const tiers = (cm.tiers || []).map((t) => ({
-      ...t,
-      maxCapacity: Number(t.maxCapacity ?? t.maxConnections ?? 100),
-      maxConnections: Number(t.maxConnections ?? t.maxCapacity ?? 100),
-      slaTier: classifySlaTier(t),
-      hasSla: classifySlaTier(t) !== "none",
-    }));
+    const tiers = (cm.tiers || []).map(normalizeTier);
     return {
       kind: cm.kind || "connection-pool",
       title: cm.title || "Capacity Simulator",
@@ -172,9 +176,7 @@ export function normalizeCapacityModel(spec) {
       apiLabel: cm.apiLabel || "API",
       workerLabel: cm.workerLabel || "Worker",
       jobLabel: cm.jobLabel || "Batch / Migrate Job",
-      tiers: tiers.length
-        ? tiers
-        : [{ id: "default", label: "Standard Tier", maxCapacity: 100, maxConnections: 100, computeUsd: 50, sla: "Zonal SLA", slaTier: "zonal", hasSla: true, ha: false }],
+      tiers,
       current: cm.current || {},
       recommended: cm.recommended || cm.current || {},
       formulaDescription: cm.formulaDescription || "",
@@ -184,13 +186,7 @@ export function normalizeCapacityModel(spec) {
 
   const pg = spec?.pgSimulatorDefaults;
   if (pg && typeof pg === "object") {
-    const tiers = (pg.tiers || []).map((t) => ({
-      ...t,
-      maxCapacity: Number(t.maxConnections ?? t.maxCapacity ?? 100),
-      maxConnections: Number(t.maxConnections ?? t.maxCapacity ?? 100),
-      slaTier: classifySlaTier(t),
-      hasSla: classifySlaTier(t) !== "none",
-    }));
+    const tiers = (pg.tiers || []).map(normalizeTier);
     return {
       kind: "connection-pool",
       title: pg.title || "Database Connection Pool Simulator",
@@ -203,9 +199,7 @@ export function normalizeCapacityModel(spec) {
       apiLabel: pg.apiLabel || "API",
       workerLabel: pg.workerLabel || "Worker",
       jobLabel: pg.jobLabel || "Migrate / CLI Job",
-      tiers: tiers.length
-        ? tiers
-        : [{ id: "standard", label: "Standard DB (max 100)", maxCapacity: 100, maxConnections: 100, computeUsd: 50, sla: "Zonal SLA", slaTier: "zonal", hasSla: true, ha: false }],
+      tiers,
       current: { workerInstances: 1, ...(pg.current || {}) },
       recommended: { workerInstances: 1, ...(pg.recommended || pg.current || {}) },
       formulaDescription: pg.formulaDescription || "",
@@ -213,24 +207,7 @@ export function normalizeCapacityModel(spec) {
     };
   }
 
-  return {
-    kind: "connection-pool",
-    title: "Capacity Simulator",
-    subtitle: "Rolling deploy peak utilization",
-    unit: "connections",
-    rollingMultiplier: 2,
-    adminReserve: 5,
-    listenLabel: "",
-    listenLegend: "",
-    apiLabel: "API",
-    workerLabel: "Worker",
-    jobLabel: "Job",
-    tiers: [{ id: "standard", label: "Standard Tier (max 100)", maxCapacity: 100, maxConnections: 100, computeUsd: 50, sla: "Zonal SLA", slaTier: "zonal", hasSla: true, ha: false }],
-    current: { maxInstances: 1, workerInstances: 1, apiPool: 5, workerPool: 5, jobPool: 2, listenConnectionsPerApi: 0, tier: "standard" },
-    recommended: { maxInstances: 1, workerInstances: 1, apiPool: 5, workerPool: 5, jobPool: 2, listenConnectionsPerApi: 0, tier: "standard" },
-    formulaDescription: "",
-    customMetrics: [],
-  };
+  return { tiers: [], current: {}, recommended: {} };
 }
 
 export function queryNodes(spec, { env, status, repo } = {}) {
@@ -278,16 +255,14 @@ export function queryFindings(spec, { sev, repo, category, node, profile, env, d
       medium: items.filter((f) => f.sev === "medium").length,
       low: items.filter((f) => f.sev === "low").length,
     },
-    findings: items,
+    findings: items.map(f => f.operation ? { ...f, operationReview: operationReview(f.operation) } : f),
   };
 }
 
 export function simulateCapacity(spec, params = {}) {
-  if (spec.project?.coverage && !spec.capacityModel && !spec.pgSimulatorDefaults) {
-    return { status: "NOT_ASSESSED", reason: "The scan has no capacity model." };
-  }
   const t = getT(spec);
   const cm = normalizeCapacityModel(spec);
+  if (!cm.tiers.length) return { status: "NOT_ASSESSED", reason: "No capacity tiers were supplied." };
   const defaults = cm.current || {};
   const tierId = params.tier || defaults.tier || cm.tiers[0].id;
   const tier = cm.tiers.find((x) => x.id === tierId);
@@ -297,7 +272,7 @@ export function simulateCapacity(spec, params = {}) {
   const activeTier = tier || cm.tiers[0];
   const limit = Number(activeTier.maxCapacity ?? activeTier.maxConnections ?? 100);
   const reserve = Number(cm.adminReserve ?? 0);
-  const effectiveLimit = Math.max(1, limit - reserve);
+  const effectiveLimit = Math.max(0, limit - reserve);
 
   if (cm.kind === "serverless-concurrency") {
     const rps = Number(params.rps ?? defaults.rps ?? 100);
@@ -311,6 +286,7 @@ export function simulateCapacity(spec, params = {}) {
     const overflow = totalPeak > limit;
     const status = overflow ? "OVERFLOW" : totalPeak > effectiveLimit || utilizationPct >= 75 ? "TIGHT" : "SAFE";
     return {
+      basis: "model",
       kind: cm.kind,
       unit: cm.unit,
       tier: activeTier.id,
@@ -318,7 +294,8 @@ export function simulateCapacity(spec, params = {}) {
       sla: activeTier.sla || "",
       slaTier: activeTier.slaTier,
       hasSla: activeTier.hasSla,
-      ha: Boolean(activeTier.ha),
+      ha: activeTier.availability.ha,
+      availability: activeTier.availability,
       inputs: { rps, avgDurationMs, burstFactor, queueWorkers },
       breakdown: {
         httpConcurrency,
@@ -357,6 +334,7 @@ export function simulateCapacity(spec, params = {}) {
     const overflow = totalPeak > limit;
     const status = overflow ? "OVERFLOW" : totalPeak > effectiveLimit || utilizationPct >= 75 ? "TIGHT" : "SAFE";
     return {
+      basis: "model",
       kind: cm.kind,
       unit: cm.unit,
       tier: activeTier.id,
@@ -364,7 +342,8 @@ export function simulateCapacity(spec, params = {}) {
       sla: activeTier.sla || "",
       slaTier: activeTier.slaTier,
       hasSla: activeTier.hasSla,
-      ha: Boolean(activeTier.ha),
+      ha: activeTier.availability.ha,
+      availability: activeTier.availability,
       inputs: { serviceCount, replicasPerService, cpuPerPod, surgePct },
       breakdown: {
         steadyPods,
@@ -399,6 +378,7 @@ export function simulateCapacity(spec, params = {}) {
     const overflow = totalPeak > limit;
     const status = overflow ? "OVERFLOW" : totalPeak > effectiveLimit || utilizationPct >= 75 ? "TIGHT" : "SAFE";
     return {
+      basis: "model",
       kind: cm.kind,
       unit: cm.unit,
       tier: activeTier.id,
@@ -406,7 +386,8 @@ export function simulateCapacity(spec, params = {}) {
       sla: activeTier.sla || "",
       slaTier: activeTier.slaTier,
       hasSla: activeTier.hasSla,
-      ha: Boolean(activeTier.ha),
+      ha: activeTier.availability.ha,
+      availability: activeTier.availability,
       inputs: { demand, burstMultiplier },
       breakdown: { demand, burstMultiplier, adminReserve: reserve, headroom },
       totalPeak,
@@ -445,6 +426,7 @@ export function simulateCapacity(spec, params = {}) {
   const status = overflow ? "OVERFLOW" : totalPeakConnections > effectiveLimit || utilizationPct >= 75 ? "TIGHT" : "SAFE";
 
   return {
+    basis: "model",
     kind: "connection-pool",
     unit: cm.unit,
     tier: activeTier.id,
@@ -452,7 +434,8 @@ export function simulateCapacity(spec, params = {}) {
     sla: activeTier.sla || "",
     slaTier: activeTier.slaTier,
     hasSla: activeTier.hasSla,
-    ha: Boolean(activeTier.ha),
+    ha: activeTier.availability.ha,
+    availability: activeTier.availability,
     inputs: { maxInstances, workerInstances, apiPool, workerPool, jobPool, listenPerApi, rollingMultiplier: mult },
     breakdown: {
       apiPoolRolling,
@@ -479,359 +462,23 @@ export function simulateCapacity(spec, params = {}) {
   };
 }
 
-/**
- * Evaluates a declarative cost line item for `costModel.mode === "formula"` (works for AWS Lambda/DynamoDB,
- * Azure Functions/Service Bus, Kubernetes clusters, or any custom stack without hardcoded provider logic).
- */
-function evalDeclarativeLineItem(item, values, tier) {
-  if (item.when) {
-    const condVal = values[item.when.dimension];
-    if (item.when.equals !== undefined && condVal !== item.when.equals) return 0;
-    if (item.when.notEquals !== undefined && condVal === item.when.notEquals) return 0;
-    if (item.when.truthy && !condVal) return 0;
-  }
-  let usd = Number(item.baseUsd ?? 0);
-  if (item.useTierCompute && tier) {
-    usd += Number(tier.computeUsd ?? 0);
-  }
-  if (item.cases && item.dimension) {
-    const k = String(values[item.dimension]);
-    if (Object.prototype.hasOwnProperty.call(item.cases, k)) {
-      usd += Number(item.cases[k]);
-    }
-  }
-  for (const term of item.terms || []) {
-    const v = Number(values[term.dimension] ?? 0);
-    const eff = Math.max(0, v - Number(term.freeUnits ?? 0));
-    const mult = term.multiplyByDimension ? Number(values[term.multiplyByDimension] ?? 1) : 1;
-    usd += eff * Number(term.ratePerUnitUsd ?? 0) * mult;
-  }
-  return Math.round(usd);
-}
-
-/**
- * Single Source of Truth cost estimator used identically by CLI, MCP, and HTML Studio.
- * Supports:
- *   1. Generic declarative formula mode (`costModel.mode === "formula"` or `costModel.lineItems` present)
- *   2. Managed Cloud Compute + DB + Queue + Edge mode (100% spec-driven labels, tiers & rates — zero hardcoded cloud names)
- */
 export function estimateCost(spec, params = {}) {
-  if (spec.project?.coverage && !spec.costModel) {
-    return { status: "NOT_ASSESSED", reason: "The scan has no cost model." };
-  }
-  const t = getT(spec);
-  const cm = normalizeCapacityModel(spec);
-  const m = spec.costModel || {};
-  const scenarios = m.scenarios || [];
-
-  // Allow resolving a named scenario preset first, then applying explicit overrides
-  let preset = null;
-  if (params.scenario) {
-    preset = scenarios.find((s) => s.id === params.scenario);
-    if (!preset) {
-      throw new Error(`Unknown cost scenario "${params.scenario}". Available: ${scenarios.map((s) => s.id).join(", ")}`);
-    }
-  } else if (scenarios.length > 0 && Object.keys(params).length === 0) {
-    preset = scenarios[0];
-  }
-  const merged = { ...(preset || {}), ...params };
-
-  // Mode 1: Generic Declarative Formula Cost Model (Serverless, K8s, Custom Cloud)
-  if (m.mode === "formula" || (Array.isArray(m.lineItems) && m.lineItems.length > 0)) {
-    const dims = m.dimensions || [];
-    const values = {};
-    for (const d of dims) {
-      const raw = merged[d.id] !== undefined ? merged[d.id] : d.default;
-      values[d.id] = d.type === "slider" || d.type === "number" ? Number(raw ?? 0) : d.type === "toggle" ? Boolean(raw) : raw;
-    }
-    const tierId = merged.tier || cm.current?.tier || cm.tiers[0]?.id;
-    const tier = cm.tiers.find((x) => x.id === tierId) || cm.tiers[0];
-    const lineItems = (m.lineItems || [])
-      .map((item) => {
-        const monthlyUsd = evalDeclarativeLineItem(item, values, tier);
-        const component = typeof item.label === "string"
-          ? item.label.replace(/\{(\w+)\}/g, (_, k) => (k === "tier" ? (tier?.label || "") : String(values[k] ?? "")))
-          : item.id;
-        return {
-          id: item.id,
-          component,
-          monthlyUsd,
-          detail: item.detail || "",
-          color: item.color || "var(--chart-1)",
-        };
-      })
-      .filter((x) => x.monthlyUsd > 0 || m.showZeroLineItems);
-
-    const totalMonthlyUsd = lineItems.reduce((s, i) => s + i.monthlyUsd, 0);
-    const unitDimId = m.unitMetric?.dimensionId;
-    const unitCount = unitDimId ? Math.max(1, Number(values[unitDimId] ?? 1)) : 1;
-    const unitCostUsd = Number((totalMonthlyUsd / unitCount).toFixed(2));
-    const slaTier = classifySlaTier(tier);
-    return {
-      mode: "formula",
-      cloudName: m.cloudName || "Cloud",
-      currency: m.currency || "USD",
-      scenario: preset?.id || null,
-      tier: tier?.id || null,
-      tierLabel: tier?.label || "",
-      slaTier,
-      billingModeApi: m.billingModeLabel || t.billingMetered,
-      dimensions: values,
-      unitMetricLabel: m.unitMetric?.label || "unit",
-      unitCount,
-      unitCostUsd,
-      totalMonthlyUsd,
-      lineItems,
-    };
-  }
-
-  // Mode 2: Managed Compute + Datastore + Queue + Edge Model (100% Spec-Driven Labels & Rates)
-  const L = m.labels || {};
-  const tierId = merged.tier
-    || (params.sla === false
-      ? (cm.tiers.find((x) => classifySlaTier(x) === "none")?.id || cm.tiers[0].id)
-      : params.sla === true
-        ? (cm.tiers.find((x) => classifySlaTier(x) !== "none")?.id || cm.tiers[0].id)
-        : (cm.recommended?.tier || cm.tiers[0].id));
-  const tier = cm.tiers.find((x) => x.id === tierId);
-  if (merged.tier && !tier) {
-    throw new Error(`Unknown tier "${merged.tier}". Available: ${cm.tiers.map((x) => x.id).join(", ")}`);
-  }
-  const activeTier = tier || cm.tiers[0];
-  const slaTier = classifySlaTier(activeTier);
-
-  const apiInst = Math.max(1, Number(merged.apiInstances ?? merged.inst ?? merged.maxInstances ?? cm.recommended?.maxInstances ?? 1));
-  const apiCpu = Number(merged.apiCpu ?? 1);
-  const wSelStr = String(merged.wSel || "");
-  let workerInst = merged.workerInstances !== undefined ? Number(merged.workerInstances) : undefined;
-  let workerVcpu = merged.workerVcpu !== undefined ? Number(merged.workerVcpu) : undefined;
-  if (wSelStr.includes(":")) {
-    const parts = wSelStr.split(":").map(Number);
-    if (workerInst === undefined) workerInst = Number.isFinite(parts[0]) ? parts[0] : 1;
-    if (workerVcpu === undefined) workerVcpu = Number.isFinite(parts[1]) ? parts[1] : 1;
-  }
-  if (workerInst === undefined) workerInst = Number(cm.recommended?.workerInstances ?? 1);
-  if (workerVcpu === undefined) workerVcpu = 1;
-  workerInst = Math.max(0, workerInst);
-
-  const activeHours = Number(merged.activeHours ?? merged.sseHours ?? merged.sse ?? 220);
-  const concurrentStreams = Number(merged.concurrentStreams ?? merged.streams ?? 0);
-  const storageGb = Number(merged.storageGb ?? merged.ssd ?? m.defaultStorageGb ?? 20);
-  const unitCount = Math.max(1, Number(merged.unitCount ?? merged.orgs ?? 15));
-  const queueMode = String(merged.queueMode ?? merged.valkey ?? (m.hasQueue === false ? "none" : "base"));
-  const stagingMode = String(
-    merged.stagingMode ?? merged.stg ?? (merged.staging === true ? "on" : "off"),
-  );
-  const cdnFrontend = merged.cdnFrontend !== undefined
-    ? Boolean(merged.cdnFrontend)
-    : merged.gcsFrontend !== undefined
-      ? Boolean(merged.gcsFrontend)
-      : merged.gcs !== undefined
-        ? Boolean(merged.gcs)
-        : true;
-  const wafEnabled = merged.wafEnabled !== undefined
-    ? Boolean(merged.wafEnabled)
-    : merged.armor !== undefined
-      ? Boolean(merged.armor)
-      : false;
-  const obsEnabled = merged.observabilityEnabled !== undefined
-    ? Boolean(merged.observabilityEnabled)
-    : merged.obs !== undefined
-      ? Boolean(merged.obs)
-      : true;
-
-  const threshold = Number(m.activeBillingThresholdHours ?? m.sseInstanceBillingThresholdHours ?? 0);
-  const hasActiveBilling = threshold > 0;
-  const useInstanceBilling = !hasActiveBilling || activeHours >= threshold;
-
-  const apiInstBase = Number(m.apiInstanceBillingMonthlyUsd ?? 46);
-  const apiIdleBase = Number(m.apiIdleMonthlyUsd ?? 10);
-  const apiActiveSlope = Number(m.apiActiveSlopeUsd ?? 54);
-  const apiCpuMult = apiCpu >= 2 ? Number(m.apiDoubleCpuMultiplier ?? 1.85) : 1;
-
-  const apiUnitUsd = useInstanceBilling
-    ? Math.round(apiInstBase * apiCpuMult)
-    : Math.round((apiIdleBase + (activeHours / 730) * apiActiveSlope) * apiCpuMult);
-  const apiUsd = apiUnitUsd * apiInst;
-
-  const workerHalfUsd = Number(m.workerHalfCpuMonthlyUsd ?? 11);
-  const workerOneUsd = Number(m.workerOneCpuMonthlyUsd ?? 26);
-  const workerUnitUsd = workerVcpu >= 1 ? workerOneUsd : workerHalfUsd;
-  const workerUsd = workerUnitUsd * workerInst;
-
-  const storageRate = Number(activeTier.ha ? (m.storageHaGbRateUsd ?? 0.34) : (m.storageGbRateUsd ?? 0.17));
-  const backupRate = Number(m.backupGbRateUsd ?? 0.06);
-  const dbComputeUsd = Number(
-    activeTier.computeUsd
-      ?? (slaTier === "none" ? (m.sqlNoSlaMonthlyUsd ?? 26) : (m.sqlSlaMonthlyUsd ?? 50)),
-  );
-  const dbStorageUsd = Math.round(storageGb * storageRate + storageGb * backupRate);
-  const dbUsd = dbComputeUsd + dbStorageUsd;
-
-  const queueBaseUsd = Number(m.queueMonthlyUsd ?? m.valkeyMonthlyUsd ?? 0);
-  const queueHaUsd = Number(m.queueHaMonthlyUsd ?? m.valkeyHaMonthlyUsd ?? 0);
-  const queueUsd = queueMode === "none" ? 0 : queueMode === "ha" ? queueHaUsd : queueBaseUsd;
-
-  const edgeBaseUsd = Number(m.edgeMonthlyUsd ?? m.albMonthlyUsd ?? 0);
-  const wafUsd = wafEnabled ? Number(m.wafMonthlyUsd ?? 12) : 0;
-  const edgeUsd = edgeBaseUsd + wafUsd;
-
-  const feUsd = cdnFrontend
-    ? Number(m.frontendCdnMonthlyUsd ?? m.frontendGcsCdnMonthlyUsd ?? 2)
-    : Number(m.frontendContainerMonthlyUsd ?? m.frontendCloudRunMonthlyUsd ?? 14);
-  const secUsd = Number(m.securityMonthlyUsd ?? m.kmsSecretsRegistryMonthlyUsd ?? 2);
-  const obsBase = Number(m.obsBaseMonthlyUsd ?? 4);
-  const obsPerUnit = Number(m.obsPerUnitMonthlyUsd ?? 0.12);
-  const obsUsd = obsEnabled ? Math.round(obsBase + unitCount * obsPerUnit) : 0;
-  const stagingUsd = stagingMode === "on"
-    ? Number(m.stagingEnvMonthlyUsd ?? 34)
-    : stagingMode === "zero"
-      ? Number(m.stagingZeroMonthlyUsd ?? 10)
-      : 0;
-
-  const concurrencyBase = Number(m.concurrencyBase ?? 80);
-  const streamsPerInst = Math.ceil(concurrentStreams / apiInst);
-  const recommendedConcurrency = Math.max(concurrencyBase, Math.ceil((streamsPerInst + 40) / 20) * 20);
-
-  const dbLabel = L.dbName || t.defaultDbName;
-  const apiLabel = L.apiName || t.defaultApiName;
-  const workerLabel = L.workerName || t.defaultWorkerName;
-  const queueLabel = queueMode === "ha"
-    ? (L.queueHaName || t.defaultQueueHaName)
-    : (L.queueBaseName || t.defaultQueueBaseName);
-  const edgeLabel = L.edgeName || t.defaultEdgeName;
-  const wafLabel = L.wafLabel || t.defaultWafName;
-  const feLabel = cdnFrontend
-    ? (L.frontendCdnName || t.defaultFrontendCdnName)
-    : (L.frontendContainerName || t.defaultFrontendContainerName);
-  const secLabel = L.securityName || t.defaultSecurityName;
-  const obsLabel = L.obsName || t.defaultObsName;
-  const stagingLabel = L.stagingLabel || t.defaultStagingName;
-
-  const lineItems = [
-    {
-      id: "db",
-      component: `${dbLabel} (${activeTier.label})`,
-      monthlyUsd: dbUsd,
-      detail: `$${dbComputeUsd} compute + $${dbStorageUsd} (${storageGb} GB + backups)`,
-      color: "var(--chart-1)",
-    },
-    {
-      id: "api",
-      component: `${apiLabel} (${apiInst}× ${apiCpu} vCPU · ${useInstanceBilling ? t.billingInstance : t.billingRequest})`,
-      monthlyUsd: apiUsd,
-      detail: hasActiveBilling
-        ? `${activeHours} h/mo${concurrentStreams > 0 ? ` · ${streamsPerInst} streams/inst` : ""}`
-        : `${apiInst} × $${apiUnitUsd}/mo`,
-      color: "var(--chart-2)",
-    },
-  ];
-  if (workerUsd > 0) {
-    lineItems.push({
-      id: "worker",
-      component: `${workerLabel} (${workerInst}× ${workerVcpu} vCPU)`,
-      monthlyUsd: workerUsd,
-      detail: `${workerInst} × $${workerUnitUsd}/mo`,
-      color: "var(--chart-3)",
-    });
-  }
-  if (queueUsd > 0) {
-    lineItems.push({
-      id: "queue",
-      component: queueLabel,
-      monthlyUsd: queueUsd,
-      detail: queueMode === "ha" ? "HA / Replica" : "Single node",
-      color: "var(--chart-4)",
-    });
-  }
-  if (edgeUsd > 0) {
-    lineItems.push({
-      id: "edge",
-      component: wafEnabled ? `${edgeLabel} + ${wafLabel}` : edgeLabel,
-      monthlyUsd: edgeUsd,
-      detail: wafEnabled ? `$${edgeBaseUsd} + $${wafUsd} WAF` : `$${edgeBaseUsd}`,
-      color: "var(--chart-5)",
-    });
-  }
-  if (feUsd > 0) {
-    lineItems.push({
-      id: "frontend",
-      component: feLabel,
-      monthlyUsd: feUsd,
-      detail: cdnFrontend ? "Static CDN" : "Container",
-      color: "var(--chart-6)",
-    });
-  }
-  if (obsUsd > 0) {
-    lineItems.push({
-      id: "obs",
-      component: obsLabel,
-      monthlyUsd: obsUsd,
-      detail: `$${obsBase} + ${unitCount} × $${obsPerUnit}`,
-      color: "var(--chart-2)",
-    });
-  }
-  if (secUsd > 0) {
-    lineItems.push({
-      id: "security",
-      component: secLabel,
-      monthlyUsd: secUsd,
-      detail: "KMS + Secrets + Registry",
-      color: "var(--muted-foreground)",
-    });
-  }
-  if (stagingUsd > 0) {
-    lineItems.push({
-      id: "staging",
-      component: `${stagingLabel} (${stagingMode === "on" ? "always-on" : "scale-to-0"})`,
-      monthlyUsd: stagingUsd,
-      detail: stagingMode === "on" ? "24/7" : "Scale-to-0",
-      color: "var(--muted-foreground)",
-    });
-  }
-
-  const totalMonthlyUsd = lineItems.reduce((s, i) => s + i.monthlyUsd, 0);
-  const unitCostUsd = Number((totalMonthlyUsd / unitCount).toFixed(2));
-  const unitMetricLabel = L.unitMetricLabel || (getLocale(spec) === "es" ? "org" : "unit");
-
-  return {
-    mode: "managed",
-    cloudName: m.cloudName || "Cloud",
-    currency: m.currency || "USD",
-    scenario: preset?.id || null,
-    tier: activeTier.id,
-    tierLabel: activeTier.label,
-    sla: activeTier.sla || "",
-    slaTier,
-    ha: Boolean(activeTier.ha),
-    billingModeApi: useInstanceBilling ? "instance-based" : "request-based",
-    activeHoursPerMonth: activeHours,
-    sseHoursPerMonth: activeHours,
-    activeBillingThresholdHours: threshold,
-    sseBillingThresholdHours: threshold,
-    concurrentStreams,
-    streamsPerInst,
-    recommendedConcurrency,
-    apiInstances: apiInst,
-    apiCpu,
-    workerInstances: workerInst,
-    workerVcpu,
-    storageGb,
-    queueMode,
-    stagingMode,
-    cdnFrontend,
-    wafEnabled,
-    observabilityEnabled: obsEnabled,
-    unitMetricLabel,
-    unitCount,
-    unitCostUsd,
-    totalMonthlyUsd,
-    lineItems,
-  };
+  return priceScenario(spec, params, normalizeCapacityModel(spec), getT(spec));
 }
 
-export function queryScaling(spec) {
-  return spec.scaling || { statelessMatrix: [], stages: [], capacityTests: [] };
+export function queryScaling(spec, { tier, env, profile } = {}) {
+  const { activeAssessment, scaling = {} } = assessmentView(spec, { profile, env });
+  const cm = spec.capacityModel || spec.pgSimulatorDefaults;
+  const selected = {
+    tier: tier || (spec.costModel && estimateCost(spec).tier) || cm?.current?.tier || cm?.tiers?.[0]?.id || null,
+    environment: env || activeAssessment?.environment ||
+      (activeAssessment?.profiles?.length === 1 ? activeAssessment.profiles[0].environment : null),
+  };
+  return {
+    statelessMatrix: [], stages: [], ...scaling, selected,
+    capacityTests: (scaling.capacityTests || []).map(plan => capacityTestResult(plan, selected)),
+    estimates: (scaling.estimates || []).map(modelEstimate),
+  };
 }
 
 export function queryClouds(spec, { cloud } = {}) {
@@ -876,6 +523,9 @@ export function queryChecklist(spec, { status, profile, env } = {}) {
 }
 
 export function querySelfHosted(spec) {
+  if (Array.isArray(spec.selfHosted?.operations)) {
+    return { ...spec.selfHosted, operations: spec.selfHosted.operations.map(step => ({ ...step, review: operationReview(step) })) };
+  }
   return spec.selfHosted || {
     notApplicable: null,
     ingressOptions: [],
@@ -886,7 +536,8 @@ export function querySelfHosted(spec) {
 }
 
 function csvCell(v) {
-  const s = String(v ?? "").replace(/\r?\n/g, " ");
+  const value = String(v ?? "").replace(/[\r\n]+/g, " ");
+  const s = /^\s*[=+@-]/.test(value) ? "'" + value : value;
   return /[",]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
@@ -1496,7 +1147,7 @@ export function diffEnvironments(spec, fromKey, toKey) {
   };
 }
 
-export function generateTickets(spec, { sev, repo, profile, env, fromEnv, toEnv, format = "json" } = {}) {
+export function generateTickets(spec, { sev, repo, profile, env, fromEnv, toEnv, owner, scope, workType, format = "json" } = {}) {
   spec = assessmentView(spec, { profile, env });
   const projectKey = spec.project?.issuePrefix || (spec.project?.id || "INFRA").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) || "INFRA";
   const projectName = spec.project?.name || "Project";
@@ -1511,13 +1162,16 @@ export function generateTickets(spec, { sev, repo, profile, env, fromEnv, toEnv,
   findings = findings.filter((f) => {
     if (sev && f.sev !== sev) return false;
     if (repo && String(f.repo || "").toLowerCase() !== String(repo).toLowerCase()) return false;
-    return true;
+    return workOpen(f);
   });
 
   const prioMap = { critical: "Highest", high: "High", medium: "Medium", low: "Low" };
   const linearPrioMap = { critical: 1, high: 2, medium: 3, low: 4 };
 
-  const tickets = findings.map((f, idx) => {
+  const tickets = [];
+  for (const f of findings) {
+    const work = workFor(spec, f);
+    if (!workMatches(work, { owner, scope, workType })) continue;
     // The scanner's file label stops at the line. Use the structured
     // location to distinguish native occurrences on that same line.
     const site = f.evidence;
@@ -1526,60 +1180,52 @@ export function generateTickets(spec, { sev, repo, profile, env, fromEnv, toEnv,
       Number.isInteger(site.line) && site.line > 0 && Number.isInteger(site.column) && site.column > 0
       ? `${site.file}:${site.line}:${site.column}`
       : f.file || "Project scope";
-    const components = (f.nodeIds || []).join(", ") || "infra";
     const decision = f.assessment;
     const priority = decision?.priority || f.sev;
-    const labels = ["infra-audit", priority, decision?.status, f.repo, ...(f.nodeIds || []).map((n) => `node:${n}`)].filter(Boolean);
-    const adrMatch = `${f.title} ${f.impact} ${f.fix} ${f.file}`.match(/ADR\s*\d+/gi);
-    const adrRef = adrMatch ? [...new Set(adrMatch)].join(", ") : (spec.project?.primaryAdr || "Infra ADR");
-    const desc = decision ? [
-      "## " + projectName + " · " + f.id + " · " + decision.status,
-      spec.activeAssessment ? "Deployment profile " + spec.activeAssessment.id : "Repository observation",
-      decision.rationale,
-      decision.condition,
-      "Source or context · " + evidence,
-      "## Verification",
-      "- [ ] " + decision.check,
-      "- [ ] Record the outcome and any contrary evidence in the assessment.",
-    ].join("\n\n") : [
-      `## Context (${projectName}${diffSummary ? ` · Migration ${diffSummary}` : ""})`,
-      `- **Finding ID:** ${f.id} (${String(f.sev || "medium").toUpperCase()})`,
-      `- **Components / Nodes:** ${components}`,
-      `- **Category:** ${f.category}`,
-      `- **ADR Reference:** ${adrRef}`,
-      `- **Code Evidence:** \`${evidence}\``,
-      "",
-      "## Problem & Impact",
-      f.impact,
-      "",
-      "## Proposed Implementation",
-      f.fix,
-      "",
-      "## Acceptance Criteria",
-      `- [ ] Fix implemented and verified against \`${evidence}\``,
-      `- [ ] ADR / infra documentation updated (${adrRef})`,
-      `- [ ] \`infra-lens\` spec updated and passes \`validate-spec.mjs --strict\``,
-    ].join("\n");
+    const labels = [...new Set(["infra-audit", priority, decision?.status, f.repo, "work-" + work.workType,
+      "owner-" + work.owner, "scope-" + work.scope, ...(f.nodeIds || []).map(n => "node:" + n)].filter(Boolean))];
+    const searched = site?.kind === "absent" ? site.scope : null;
+    const operation = f.operation ? operationReview(f.operation) : null;
+    const checks = [...work.checks];
+    if (evidence !== f.file) checks.push("Record what was verified against `" + evidence + "`.");
+    const desc = [
+      "## " + projectName + (diffSummary ? " · " + diffSummary : ""),
+      "- **Finding ID:** " + f.id,
+      "- " + describeWork(work),
+      work.uncertainty,
+      spec.activeAssessment && "Deployment profile · " + spec.activeAssessment.id,
+      searched ? "Searched scope · " + searched.fileCount + " files · " + (searched.globs || []).join(", ") +
+        " · " + searched.pattern + " · anchor " + evidence : "- **Code Evidence:** `" + evidence + "`",
+      decision?.evidence?.revision && "Revision · " + decision.evidence.revision,
+      decision?.rationale, decision?.condition, decision?.requirement, decision?.demonstrated,
+      f.impact, work.adrRef && "Decision record · " + work.adrRef,
+      !decision && f.fix && "Proposed action · " + f.fix,
+      operation && "Operational guidance · " + operation.summary,
+      "## Completion checks",
+      ...checks.map(check => "- [ ] " + check),
+    ].filter(Boolean).join("\n");
 
-    return {
-      seq: idx + 1,
+    tickets.push({
+      ...work, checks, searchedScope: searched || null,
+      ...(operation ? { operation: f.operation, operationReview: operation } : {}),
+      seq: tickets.length + 1,
+      workId: projectKey + "/" + (f.origin?.ref || f.id),
       projectKey,
       findingId: f.id,
-      issueType: (decision ? decision.status === "defect" : f.sev === "critical") ? "Bug" : "Task",
+      issueType: work.workType === "defect" ? "Bug" : "Task",
       priority: prioMap[priority] || "Medium",
       linearPriority: linearPrioMap[priority] || 3,
       ...(decision ? { decision: decision.status, originalSeverity: f.sev } : {}),
       summary: `[${projectKey}][${f.id}] ${f.title}`,
-      components: f.nodeIds || [],
-      componentString: components,
+      components: f.work ? [work.component] : f.nodeIds || [],
+      componentString: work.component,
       repo: f.repo,
       category: f.category,
-      adrRef,
       evidence,
       labels,
       description: desc,
-    };
-  });
+    });
+  }
 
   if (format === "jira-csv") {
     const cols = ["Issue Type", "Summary", "Priority", "Components", "Labels", "Description"];
@@ -1599,14 +1245,14 @@ export function generateTickets(spec, { sev, repo, profile, env, fromEnv, toEnv,
 
   if (format === "md") {
     return tickets
-      .map((t) => `### ${t.summary}\n- **Type:** ${t.issueType} | **Priority:** ${t.priority} | **Components:** \`${t.componentString}\` | **ADR:** ${t.adrRef}\n- **Labels:** ${t.labels.map((l) => `\`${l}\``).join(", ")}\n\n${t.description}`)
+      .map((t) => `### ${t.summary}\n- **Type:** ${t.issueType} | **Priority:** ${t.priority} | **Components:** \`${t.componentString}\`\n- **Labels:** ${t.labels.map((l) => `\`${l}\``).join(", ")}\n\n${t.description}`)
       .join("\n\n---\n\n") + "\n";
   }
 
   return {
     project: projectName,
     projectKey,
-    scope: diffSummary || "all",
+    scope: diffSummary || scope || "all",
     total: tickets.length,
     tickets,
   };
@@ -1695,193 +1341,159 @@ export function exportSingleEnvironment(spec, envKey) {
   };
 }
 
-/**
- * Pure, zero-dependency SRE blast-radius failure simulator ("What fails if nodeId goes down?").
- * Works identically on top-level L2 environments (`spec.environments`) and C4 L3/L4 child views (`spec.views`).
- *
- * Failure propagation semantics (non-zigzagging bidirectional dependency & traffic BFS):
- *   1. Upstream callers (reverse edges `u -> curr`): if a dependency/provider/API/gateway fails,
- *      every caller that depends on it (and transitively its callers) experiences errors/outages.
- *   2. Downstream targets (forward edges `curr -> w`): if an ingress/gateway/proxy/compute/broker node
- *      with outgoing edges fails, downstream services/pipelines fed by it lose traffic or stall.
- *   3. No zig-zagging: upstream propagation stays strictly upstream and downstream stays strictly
- *      downstream, so unrelated sibling branches (e.g. static CDN when API fails, or /ready probe
- *      when auth middleware fails) remain accurately classified as unaffected.
- */
+// A legacy build link may have a physical location but no quoted line.
+// Never promote a label, a target file or an explicitly inferred link into
+// a declaration. The browser and the server both read the saved spec only.
+function edgeReference(edge) {
+  const e = edge.evidence;
+  if (edge.inferred || e?.kind === "absent" || e?.kind === "inferred") return null;
+  if (e && typeof e.file === "string" && e.file.trim() && Number.isSafeInteger(e.line) && e.line > 0) return e;
+  const legacy = typeof edge.file === "string" && edge.file.match(/^(.+):([1-9]\d*)$/);
+  return legacy && Number.isSafeInteger(Number(legacy[2]))
+    ? { file: legacy[1], line: Number(legacy[2]), kind: edge.kind || "declaration" } : null;
+}
+
+function citationRank(edge) {
+  const ref = edgeReference(edge);
+  if (!ref) return 0;
+  return typeof ref.excerpt === "string" && ref.excerpt.trim() ? 2 : 1;
+}
+
+export function edgeProvenance(edge) {
+  const ref = edgeReference(edge);
+  if (ref && typeof ref.excerpt === "string" && ref.excerpt.trim()) {
+    return { evidence: { ...ref, kind: ref.kind || "declaration" } };
+  }
+  if (ref) {
+    return {
+      reference: { file: ref.file, line: ref.line, kind: ref.kind || "declaration" },
+      reason: ref.excerptUnavailable || "Impact inferred from a recorded reference with no excerpt in this snapshot.",
+      inferred: true,
+    };
+  }
+  const reason = typeof edge.reason === "string" && edge.reason.trim()
+    ? edge.reason : "This snapshot links the nodes without recording a source declaration.";
+  return { reason, inferred: true };
+}
+
+function describeHop({ via, hop, direction, edge }) {
+  const { from, to, label = "" } = edge;
+  return { via, hop, direction, edgeLabel: label, edge: { from, to, label }, ...edgeProvenance(edge) };
+}
+
+// Follow callers and downstream targets separately. Each predecessor points
+// one hop nearer the origin in the same pass. Keep one result per node even
+// on cycles, without copying an entire path into every descendant.
 export function computeBlastRadius(spec, viewKey, nodeId) {
-  const envs = spec?.environments || {};
-  const resolvedKey = viewKey || spec?.defaultEnv || Object.keys(envs)[0] || null;
+  const resolvedKey = viewKey || spec?.defaultEnv || Object.keys(spec?.environments || {})[0] || null;
   const view = getView(spec, resolvedKey);
-
-  const emptyResult = (unaffectedIds = []) => ({
-    found: false,
-    viewKey: resolvedKey,
-    origin: null,
-    directImpacted: [],
-    transitiveImpacted: [],
-    impactedNodeIds: [],
-    impactedEdgeKeys: [],
-    unaffectedNodeIds: unaffectedIds,
-    linkedFindings: [],
-    childViewImpacts: [],
-    summary: {
-      directCount: 0,
-      transitiveCount: 0,
-      totalImpacted: 0,
-      unaffectedCount: unaffectedIds.length,
-      findingCount: 0,
-      severity: "low",
-    },
-  });
-
-  if (!view) return emptyResult([]);
-  const nodes = view.nodes || [];
-  const edges = view.edges || [];
-  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  const nodes = view?.nodes || [];
+  const nodeMap = new Map(nodes.map(n => [n.id, n]));
   const originNode = nodeId ? nodeMap.get(nodeId) : null;
+  const notVerifiedReason = "no dependents observed";
   if (!originNode) {
-    return emptyResult(nodes.map((n) => n.id));
+    return {
+      found: false, viewKey: resolvedKey, origin: null,
+      directImpacted: [], transitiveImpacted: [], impactedNodeIds: [], impactedEdgeKeys: [],
+      unaffectedNodeIds: [], notVerified: nodes.map(n => n.id), notVerifiedReason: "origin not found",
+      linkedFindings: [], childViewImpacts: [],
+      summary: {
+        directCount: 0, transitiveCount: 0, totalImpacted: 0, unaffectedCount: 0,
+        notVerifiedCount: nodes.length, findingCount: 0, severity: "low",
+      },
+    };
   }
 
-  // Build forward and reverse adjacency lists
-  const outEdges = new Map();
-  const inEdges = new Map();
-  for (const n of nodes) {
-    outEdges.set(n.id, []);
-    inEdges.set(n.id, []);
-  }
-  for (const e of edges) {
-    if (!nodeMap.has(e.from) || !nodeMap.has(e.to)) continue;
-    if (e.from === e.to) continue;
+  const outEdges = new Map(nodes.map(n => [n.id, []]));
+  const inEdges = new Map(nodes.map(n => [n.id, []]));
+  const hasDependents = new Set();
+  for (const e of view.edges || []) {
+    if (!nodeMap.has(e.from) || !nodeMap.has(e.to) || e.from === e.to) continue;
     outEdges.get(e.from).push(e);
     inEdges.get(e.to).push(e);
+    // Capturing source is optional. Turning quotes off cannot change the
+    // graph or erase the fact that a declaration was located.
+    if (edgeReference(e)) hasDependents.add(e.to);
   }
-
-  const edgeKeyOf = (e) => `${e.from}->${e.to}`;
+  const notVerified = nodes.filter(n => !hasDependents.has(n.id)).map(n => n.id);
   const impactedEdgeSet = new Set();
-
-  // Track best (shortest) hop record per impacted node
-  // id -> { id, hop, via, edgeLabel, direction }
   const impactMap = new Map();
-
-  // Pass 1: Upstream dependency propagation (reverse edges: u -> curr means u depends on curr)
-  {
-    const dist = new Map([[originNode.id, 0]]);
-    const queue = [originNode.id];
-    while (queue.length > 0) {
-      const curr = queue.shift();
-      const d = dist.get(curr);
-      for (const e of inEdges.get(curr) || []) {
-        const caller = e.from;
-        if (caller === originNode.id) continue;
-        const nextDist = d + 1;
-        if (!dist.has(caller)) {
-          dist.set(caller, nextDist);
-          queue.push(caller);
-          impactedEdgeSet.add(edgeKeyOf(e));
-          const prev = impactMap.get(caller);
-          if (!prev || nextDist < prev.hop) {
-            impactMap.set(caller, {
-              id: caller,
-              hop: nextDist,
-              via: curr,
-              edgeLabel: e.label || "",
-              direction: "upstream",
-            });
-          }
-        } else if (dist.get(caller) === nextDist) {
-          impactedEdgeSet.add(edgeKeyOf(e));
-        }
+  const alternate = new Map();
+  function walk(direction, adjacency, nextKey) {
+    const queue = [nodeId];
+    const visited = new Map([[nodeId, { hop: 0 }]]);
+    for (let i = 0; i < queue.length; i++) {
+      const via = queue[i];
+      const hop = visited.get(via).hop + 1;
+      for (const edge of adjacency.get(via)) {
+        const next = edge[nextKey];
+        const known = visited.get(next);
+        if (known && known.hop < hop) continue;
+        impactedEdgeSet.add(edge.from + "->" + edge.to);
+        if (known) {
+          // Parallel edges and diamonds keep all shortest keys. Prefer a
+          // citation for the representative hop, then preserve input order.
+          if (citationRank(edge) <= citationRank(known.edge)) continue;
+        } else queue.push(next);
+        visited.set(next, { via, hop, direction, edge });
       }
     }
-  }
-
-  // Pass 2: Downstream traffic / pipeline propagation (forward edges: curr -> w)
-  // Only propagates when origin has outgoing edges (ingress, proxy, gateway, compute, broker).
-  if ((outEdges.get(originNode.id) || []).length > 0) {
-    const dist = new Map([[originNode.id, 0]]);
-    const queue = [originNode.id];
-    while (queue.length > 0) {
-      const curr = queue.shift();
-      const d = dist.get(curr);
-      for (const e of outEdges.get(curr) || []) {
-        const target = e.to;
-        if (target === originNode.id) continue;
-        const nextDist = d + 1;
-        if (!dist.has(target)) {
-          dist.set(target, nextDist);
-          queue.push(target);
-          impactedEdgeSet.add(edgeKeyOf(e));
-          const prev = impactMap.get(target);
-          if (!prev || nextDist < prev.hop) {
-            impactMap.set(target, {
-              id: target,
-              hop: nextDist,
-              via: curr,
-              edgeLabel: e.label || "",
-              direction: "downstream",
-            });
-          }
-        } else if (dist.get(target) === nextDist) {
-          impactedEdgeSet.add(edgeKeyOf(e));
-        }
-      }
+    visited.delete(nodeId);
+    for (const [id, rec] of visited) {
+      const prev = impactMap.get(id);
+      if (!prev) impactMap.set(id, rec);
+      else if (rec.hop < prev.hop) {
+        alternate.set(id, prev);
+        impactMap.set(id, rec);
+      } else alternate.set(id, rec);
     }
   }
+  walk("upstream", inEdges, "from");
+  walk("downstream", outEdges, "to");
 
   const directImpacted = [];
   const transitiveImpacted = [];
-
-  for (const rec of impactMap.values()) {
-    const n = nodeMap.get(rec.id);
-    if (!n) continue;
-    if (rec.hop === 1) {
-      directImpacted.push({
-        id: n.id,
-        label: n.label || n.id,
-        status: n.status || "ok",
-        hop: 1,
-        edgeLabel: rec.edgeLabel,
-        direction: rec.direction,
-      });
-    } else {
-      transitiveImpacted.push({
-        id: n.id,
-        label: n.label || n.id,
-        status: n.status || "ok",
-        hop: rec.hop,
-        via: rec.via,
-        edgeLabel: rec.edgeLabel,
-        direction: rec.direction,
-      });
-    }
-  }
-
-  // Deterministic ordering: downstream before upstream, then node order in spec
-  const orderIdx = new Map(nodes.map((n, i) => [n.id, i]));
-  directImpacted.sort((a, b) => (orderIdx.get(a.id) ?? 0) - (orderIdx.get(b.id) ?? 0));
-  transitiveImpacted.sort((a, b) => a.hop - b.hop || (orderIdx.get(a.id) ?? 0) - (orderIdx.get(b.id) ?? 0));
-
-  const impactedNodeIds = [
-    originNode.id,
-    ...directImpacted.map((x) => x.id),
-    ...transitiveImpacted.map((x) => x.id),
-  ];
-  const impactedSet = new Set(impactedNodeIds);
-  const unaffectedNodeIds = nodes.filter((n) => !impactedSet.has(n.id)).map((n) => n.id);
-  const impactedEdgeKeys = [...impactedEdgeSet];
-
-  // Unique findings linked to any impacted node, sorted by severity
-  const sevRank = { critical: 0, high: 1, medium: 2, low: 3 };
+  const impactedSet = new Set([nodeId, ...impactMap.keys()]);
+  const findingsByNode = new Map();
   const seenFindingIds = new Set();
+  const sevRank = { critical: 0, high: 1, medium: 2, low: 3 };
   const linkedFindings = (spec?.findings || [])
-    .filter((f) => {
-      if (!f || seenFindingIds.has(f.id)) return false;
-      const hit = (f.nodeIds || []).some((nid) => impactedSet.has(nid));
-      if (hit) seenFindingIds.add(f.id);
-      return hit;
+    .filter(f => {
+      if (!f || seenFindingIds.has(f.id) || !Array.isArray(f.nodeIds) || !f.nodeIds.some(id => impactedSet.has(id))) return false;
+      seenFindingIds.add(f.id);
+      return true;
     })
     .sort((a, b) => (sevRank[a.sev] ?? 9) - (sevRank[b.sev] ?? 9));
+  for (const f of linkedFindings) {
+    for (const id of new Set(f.nodeIds)) {
+      if (!impactedSet.has(id)) continue;
+      if (!findingsByNode.has(id)) findingsByNode.set(id, []);
+      findingsByNode.get(id).push({ id: f.id, sev: f.sev });
+    }
+  }
+  function describeNode(n) {
+    const owner = n.owner || n.owners;
+    const contact = Array.isArray(owner) ? owner.filter(x => typeof x === "string").join(" ") : owner;
+    return {
+      id: n.id, label: n.label || n.id, status: n.status || "ok",
+      owner: typeof contact === "string" && contact.trim() || "no owner recorded",
+      ...(n.ownerSource ? { ownerSource: n.ownerSource } : {}),
+      findings: findingsByNode.get(n.id) || [],
+    };
+  }
+  for (const n of nodes) {
+    const rec = impactMap.get(n.id);
+    if (!rec) continue;
+    const row = { ...describeNode(n), ...describeHop(rec) };
+    // A shared predecessor on a cycle may be closer in the other direction.
+    // Preserve both witnesses so readers can stay on the same directed walk.
+    if (alternate.has(n.id)) row.alternateHop = describeHop(alternate.get(n.id));
+    (rec.hop === 1 ? directImpacted : transitiveImpacted).push(row);
+  }
+  transitiveImpacted.sort((a, b) => a.hop - b.hop);
+  const impactedNodeIds = [nodeId, ...directImpacted.map(x => x.id), ...transitiveImpacted.map(x => x.id)];
+  const unaffectedNodeIds = nodes.filter(n => !impactedSet.has(n.id) && hasDependents.has(n.id)).map(n => n.id);
+  const impactedEdgeKeys = [...impactedEdgeSet];
 
   // Child view impacts for any impacted node (including origin) that drills into spec.views
   const views = spec?.views || {};
@@ -1928,9 +1540,7 @@ export function computeBlastRadius(spec, viewKey, nodeId) {
     found: true,
     viewKey: resolvedKey,
     origin: {
-      id: originNode.id,
-      label: originNode.label || originNode.id,
-      status: originNode.status || "ok",
+      ...describeNode(originNode),
       sub: originNode.sub || "",
       external: Boolean(originNode.external),
     },
@@ -1939,6 +1549,8 @@ export function computeBlastRadius(spec, viewKey, nodeId) {
     impactedNodeIds,
     impactedEdgeKeys,
     unaffectedNodeIds,
+    notVerified,
+    notVerifiedReason,
     linkedFindings,
     childViewImpacts,
     summary: {
@@ -1946,6 +1558,7 @@ export function computeBlastRadius(spec, viewKey, nodeId) {
       transitiveCount,
       totalImpacted,
       unaffectedCount,
+      notVerifiedCount: notVerified.length,
       findingCount,
       severity,
     },
@@ -1961,7 +1574,7 @@ export function groupNativeFindings(findings) {
   const groups = new Map();
   for (const finding of findings) {
     const ev = finding.evidence;
-    if (finding.category !== "Native code" || ev?.kind !== "present" || !ev.file ||
+    if (finding.operation || finding.work || finding.category !== "Native code" || ev?.kind !== "present" || !ev.file ||
         !Number.isInteger(ev.line) || ev.line < 1 || !/^[a-zA-Z_]\w*\(\)$/.test(ev.detail)) {
       rows.push({ first: finding });
       continue;
@@ -2040,7 +1653,7 @@ function groupedFindings(findings, es) {
   ];
 }
 
-export function exportMarkdown(spec, { fullFindings = false, profile, env } = {}) {
+export function exportMarkdown(spec, { fullFindings = false, profile, env, cost = {}, tier } = {}) {
   spec = assessmentView(spec, { profile, env });
   const t = getT(spec);
   const lines = [];
@@ -2085,6 +1698,26 @@ export function exportMarkdown(spec, { fullFindings = false, profile, env } = {}
     }
     lines.push("");
   }
+  if (spec.reviewScope) {
+    lines.push("## Review scope", "", "Intended use · " + findingCell(spec.reviewScope.role), "");
+    for (const s of reviewSections(spec)) lines.push("- " + findingCell(sectionText(s)));
+    lines.push("");
+  }
+  const price = estimateCost(spec, cost);
+  if (spec.costModel || spec.project?.costSummary) {
+    lines.push("## Monthly cost estimate", "", "**" + findingCell(costHeadline(price)) + "**", "");
+    if (price.lineItems) {
+      if (price.status === "INCOMPLETE") lines.push("Unpriced inputs · " + price.missing.map(findingCell).join(", "), "");
+      lines.push("| Component | Quantity and unit price | USD/month |", "| --- | --- | ---: |");
+      for (const line of price.lineItems) {
+        const detail = [lineCalculation(line), line.detail].filter(Boolean).join(" · ");
+        lines.push("| " + findingCell(line.component) + " | " + findingCell(detail) + " | " + (line.monthlyUsd ?? "Unknown") + " |");
+      }
+      lines.push("", "Each line rounds to the nearest USD. " + price.assumptions.map(findingCell).join(" "), "");
+      lines.push("Covered component · " + findingCell(availabilityText(price.availability)), "");
+    }
+    if (spec.project?.costSummary) lines.push("Legacy cost context · " + findingCell(spec.project.costSummary), "");
+  }
   if (active && spec.markdownSections?.length) lines.push("## Repository inventory", "", "The following scan notes cover the original repository.", "");
   for (const sec of spec.markdownSections || []) {
     lines.push(`## ${sec.title}`);
@@ -2112,7 +1745,9 @@ export function exportMarkdown(spec, { fullFindings = false, profile, env } = {}
   const byFile = native.length > 0 && (large || native.some(row => row.sites.length > 1));
   const detailed = byFile ? rows.filter(row => !row.sites).map(row => row.first) : findings;
   if (!findings.length) {
-    lines.push("_No findings emitted for this repository kind and rule set._");
+    const scope = spec.reviewScope?.sections?.findings;
+    lines.push(scope?.status === "assessed" ? "_No findings in the reviewed scope._" :
+      spec.reviewScope ? "_No findings assessment supplied._" : "_No findings emitted for this repository kind and rule set._");
   } else if (!fullFindings && large && (detailed.length || native.length > 200)) {
     lines.push(...groupedFindings(findings, es));
   } else if (detailed.length) {
@@ -2135,6 +1770,17 @@ export function exportMarkdown(spec, { fullFindings = false, profile, env } = {}
   if (byFile) lines.push("", ...nativeSummary(native, es));
   lines.push("");
 
+  const operations = findings.filter(f => f.operation).map(f => [f.id, f.operation]);
+  for (const step of spec.selfHosted?.operations || []) operations.push([step.id, step]);
+  if (operations.length) {
+    lines.push("## Operational guidance", "", "Static checks compare supplied inputs with a versioned contract. Observations apply only to the recorded run.", "");
+    for (const [id, step] of operations) {
+      const detail = operationReview(step).summary;
+      lines.push("- " + findingCell(id) + " · " + findingCell(detail).replace(/</g, "&lt;").replace(/>/g, "&gt;"));
+    }
+    lines.push("");
+  }
+
   if (spec.changesSincePrevious && typeof spec.changesSincePrevious === "object") {
     lines.push(formatScanChangesMarkdown(spec.changesSincePrevious));
     lines.push("");
@@ -2146,11 +1792,29 @@ export function exportMarkdown(spec, { fullFindings = false, profile, env } = {}
     lines.push(`| ${t.scalingCols.join(" | ")} |`);
     lines.push(`| ${t.scalingCols.map(() => "---").join(" | ")} |`);
     for (const s of spec.scaling.statelessMatrix) {
-      lines.push(`| ${s.component} | ${s.classification} | ${s.stateHeld} | ${s.horizontalReady} | ${s.blocker} |`);
+      lines.push(`| ${s.component} | ${s.classification || s.statefulness} | ${s.stateHeld || "—"} | ${s.horizontalReady || "—"} | ${s.blocker || "—"} |`);
     }
     lines.push("");
   }
 
+  if (spec.scaling?.stages?.length) {
+    lines.push("## Scaling stages", "");
+    for (const stage of spec.scaling.stages) lines.push("- " + [stage.stage, stage.target, stage.changes].filter(Boolean).map(findingCell).join(" · "));
+    lines.push("");
+  }
+  const scaling = queryScaling(spec, { tier: tier || price.tier || cost.tier, env });
+  if (scaling.estimates.length) {
+    lines.push("## Assumptions and models", "");
+    for (const item of scaling.estimates) lines.push("- " + findingCell(item.id) + " · " + findingCell(item.summary));
+    lines.push("");
+  }
+  if (scaling.capacityTests.length) {
+    lines.push("## Capacity tests", "");
+    for (const plan of scaling.capacityTests) {
+      lines.push("- **" + plan.status + "** · " + [plan.id, plan.name, plan.summary].map(findingCell).join(" · "));
+    }
+    lines.push("");
+  }
   if (spec.multicloud?.providers?.length) {
     lines.push(`## ${t.multicloudTitle}`);
     lines.push("");
@@ -2159,7 +1823,7 @@ export function exportMarkdown(spec, { fullFindings = false, profile, env } = {}
     for (const p of spec.multicloud.providers) {
       const dbCol = p.database || p.datastore || p.postgres || "—";
       const qCol = p.queue || p.messaging || "—";
-      lines.push(`| ${p.name} | ${p.compute} | ${p.scaleToZero} | ${dbCol} | ${qCol} | ${p.monthlyEst} |`);
+      lines.push(`| ${p.name} | ${p.compute || "—"} | ${p.scaleToZero || "—"} | ${dbCol} | ${qCol} | ${p.monthlyEst || "—"} |`);
     }
     lines.push("");
   }

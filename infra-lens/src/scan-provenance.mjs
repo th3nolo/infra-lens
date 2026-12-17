@@ -72,7 +72,7 @@ export function scanMetadata(revision, kind, kindOverride, coverage, appliedRule
 // Use byte offsets in the original buffer. Native sites arrive in line order.
 // Keep at most one adjacent line on each side. Never truncate a matched line
 // or replace invalid UTF-8 with invented characters.
-export function captureExcerpts(out, bytes, sites) {
+export function captureExcerpts(out, bytes, sites, withContext = true) {
   let line = 1, start = 0, previous = 0;
   for (const site of sites) {
     const key = site.file + ":" + site.line;
@@ -95,7 +95,7 @@ export function captureExcerpts(out, bytes, sites) {
       if (!isUtf8(span)) return null;
       return { excerpt: span.toString("utf8"), excerptStartLine: firstLine };
     }
-    out.set(key, quote(previous, contextEnd, Math.max(1, line - 1)) || quote(start, end, line)
+    out.set(key, (withContext && quote(previous, contextEnd, Math.max(1, line - 1))) || quote(start, end, line)
       || { excerptUnavailable: "The matched line exceeds the byte limit or is not valid UTF-8." });
   }
 }

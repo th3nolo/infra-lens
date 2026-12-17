@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Fetch and verify pinned Git trees for eight open-source projects
+      - name: Fetch and verify pinned Git trees for sixteen open-source projects
         run: node scripts/oss-regression/fetch.mjs
       - name: Check scans, evidence and deployment decisions offline
         run: node --test scripts/oss-regression/regression.mjs
@@ -69,8 +69,16 @@ jobs:
       - name: Test source counts, repository kinds and control evidence
         run: node --test infra-lens/test/scan-profile.test.mjs
 
+      - name: Test Go application and diagnostic listeners, limiters and embedded storage
+        run: node --test infra-lens/test/go-evidence.test.mjs
       - name: Test offline finding explanations, provenance and CLI parity
         run: node --test infra-lens/test/why-finding.test.mjs
+
+      - name: Test impact citations, inferences, cycles and unknown dependents
+        run: node --test infra-lens/test/impact-evidence.test.mjs
+
+      - name: Test directed paths, alternatives and search limits
+        run: node --test infra-lens/test/path.test.mjs
 
       - name: Check control and image ownership
         run: node --test infra-lens/test/scope-and-builds.test.mjs
@@ -82,6 +90,20 @@ jobs:
         env:
           CHROME_BIN: /usr/bin/google-chrome
         run: node --test infra-lens/test/production-assessment.test.mjs
+
+      - name: Check authored reviews, estimates, performance, work items and operations
+        run: >-
+          node --test
+          infra-lens/test/pricing.test.mjs
+          infra-lens/test/review-scope.test.mjs
+          infra-lens/test/performance.test.mjs
+          infra-lens/test/work-items.test.mjs
+          infra-lens/test/operations.test.mjs
+
+      - name: Exercise report controls and exports in offline Studio
+        env:
+          CHROME_BIN: /usr/bin/google-chrome
+        run: node --test infra-lens/test/report-studio.test.mjs
 
       - name: Test offline Studio and exports with 20,000 findings
         env:
@@ -110,6 +132,7 @@ jobs:
           node .agents/skills/infra-lens-onboarding/scripts/validate-spec.mjs /tmp/acme-layout.json --strict
           node infra-lens/bin/infra-lens.mjs blast-radius --spec infra-lens/examples/acme-saas.json --env recommended --node db --json
           node infra-lens/bin/infra-lens.mjs blast-radius --spec infra-lens/examples/acme-saas.json --env recommended --node alb --tsv
+          node infra-lens/bin/infra-lens.mjs path --spec infra-lens/examples/acme-saas.json --env staging --from browser --to db --max-hops 3
           node infra-lens/bin/infra-lens.mjs export-mermaid --spec infra-lens/examples/acme-saas.json --env recommended --out /tmp/acme-rec.mmd
           node infra-lens/bin/infra-lens.mjs export-mermaid --spec infra-lens/examples/acme-saas.json --view recommended-api --flow web --out /tmp/acme-l3.mmd
           node infra-lens/bin/infra-lens.mjs export-mermaid --spec infra-lens/examples/acme-saas.json --all --out /tmp/acme-all-mermaid.md
@@ -127,11 +150,12 @@ jobs:
               { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'infra_layout', arguments: { env: 'recommended', force: true } } },
               { jsonrpc: '2.0', id: 10, method: 'tools/call', params: { name: 'infra_export_mermaid', arguments: { env: 'recommended' } } },
               { jsonrpc: '2.0', id: 11, method: 'tools/call', params: { name: 'infra_why_finding', arguments: { findingId: 'F1' } } },
+              { jsonrpc: '2.0', id: 12, method: 'tools/call', params: { name: 'infra_path', arguments: { env: 'staging', from: 'browser', to: 'db' } } },
             ].map((x) => JSON.stringify(x)).join('\n') + '\n';
             const res = spawnSync('node', ['infra-lens/bin/infra-lens.mjs', 'mcp', '--spec', 'infra-lens/examples/acme-saas.json'], { input: reqs, encoding: 'utf8' });
             const out = res.stdout.trim().split('\n').map((l) => JSON.parse(l));
             if (out[0].result.serverInfo.version !== '2.3.0') throw new Error('Bad MCP version: ' + out[0].result.serverInfo.version);
-            if (out[1].result.tools.length !== 20) throw new Error('Expected 20 MCP tools, got ' + out[1].result.tools.length);
+            if (out[1].result.tools.length !== 21) throw new Error('Expected 21 MCP tools, got ' + out[1].result.tools.length);
             const toolNames = new Set(out[1].result.tools.map((t) => t.name));
             if (!toolNames.has('infra_layout') || !toolNames.has('infra_blast_radius') || !toolNames.has('infra_export_mermaid') || !toolNames.has('infra_changes')) throw new Error('Missing v2.3 MCP tools');
             if (out[2].result.resources.length !== 19) throw new Error('Expected 19 resources (12 base + 2 topology + 2 mermaid + 3 views), got ' + out[2].result.resources.length);
@@ -144,6 +168,9 @@ jobs:
             if (vdiff.exportKind !== 'infra-view-diff' || vdiff.summary.totalChanges <= 0) throw new Error('Bad L3 view diff response');
             const blast = JSON.parse(out[7].result.content[0].text);
             if (!blast.found || blast.summary.totalImpacted <= 0) throw new Error('Bad infra_blast_radius response');
+            const hops = [...blast.directImpacted, ...blast.transitiveImpacted];
+            if (!hops.length || !Array.isArray(blast.notVerified) || hops.some(h => !h.edge || !h.via || !h.owner ||
+                !Array.isArray(h.findings) || !(h.evidence?.excerpt || (h.inferred && h.reason)))) throw new Error('Missing hop evidence');
             const laidOut = JSON.parse(out[8].result.content[0].text);
             if (!laidOut.view?.nodes?.length || !laidOut.spec?.environments?.recommended?.nodes?.length) throw new Error('Bad infra_layout response');
             const mmdText = out[9].result.content[0].text;
@@ -151,7 +178,10 @@ jobs:
             if (!toolNames.has('infra_why_finding')) throw new Error('Missing infra_why_finding');
             const explanation = JSON.parse(out[10].result.content[0].text);
             if (explanation.findingId !== 'F1' || explanation.excerpt !== null || explanation.rule !== null) throw new Error('Unexpected evidence for authored F1');
-            console.log('MCP JSON-RPC 2.0 v2.3.0 (20 tools) protocol checks PASSED');
+            const route = JSON.parse(out[11].result.content[0].text);
+            if (!toolNames.has('infra_path') || !route.found || route.nodes.join('/') !== 'browser/proxy/api/db' ||
+                route.edges.length !== 3 || route.edges.some(e => !e.inferred || !e.reason)) throw new Error('Unexpected infra_path response');
+            console.log('MCP JSON-RPC 2.0 v2.3.0 (21 tools) protocol checks PASSED');
           "
 
       - name: Verify PR Architecture Diff GitHub Action (env-diff & two-spec modes)

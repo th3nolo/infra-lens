@@ -5,11 +5,13 @@ import { nativeModules, parseBuildFile } from "./native-build.mjs";
 import { checkNativeCalls } from "./native-checks.mjs";
 import { kernelProfile, sourceProfile } from "./source-profile.mjs";
 import { controlPattern, createControls, describeControls, inspectControls } from "./control-evidence.mjs";
+import { inspectGo, listenerRank } from "./go-evidence.mjs";
 import { inspectEntry, scopeControls } from "./scoped-controls.mjs";
 import { collectCI } from "./ci-coverage.mjs";
 import { identifyScan, sourceRecord } from "./snapshot-identity.mjs";
 import { assessObservation, assessmentChecklist } from "./assessment.mjs";
 import { beginRevision, captureExcerpts, scanMetadata } from "./scan-provenance.mjs";
+import { contactResolver } from "./ownership.mjs";
 
 const { dirname } = posix;
 export const VALID_REPO_KINDS = ["service", "mcp-server", "cli", "library", "os-kernel", "unknown"];
@@ -36,22 +38,29 @@ const CHECKS = {
     limitation: "Deployment manifests may live in another repository.",
   },
   otel: {
-    id: "observability-otel", version: 2, severity: "medium",
+    id: "observability-otel", version: 3, severity: "medium",
     threshold: "No unconditional instrumentation setup linked to this entry point.",
     limitation: "Startup hooks, runtime agents and dynamically loaded controls may be outside the scan.",
   },
   rateLimit: {
-    id: "rate-limiting", version: 2, severity: "high",
+    id: "rate-limiting", version: 3, severity: "high",
     threshold: "Unresolved request paths or activation conditions for rate limiting.",
     limitation: "Static attachment does not prove live enforcement. Edge policy or unsupported framework wiring can be outside the scan.",
   },
 };
 
+// Scoped request checks only have negative evidence for supported languages.
+// Go calls can configure background traffic as well as request handling.
+function requestLimitSkip(language) {
+  if (language === "Go") return "Go limiter inventory only. Request-path enforcement requires verification.";
+  if (["Node/TS", "Python", "Rust", "Java/JVM"].includes(language)) return null;
+  return "Request-limit detection does not cover " + (language || "an unresolved entry language") + ".";
+}
+
 const SERVER_FRAMEWORK_DEPS = new Set([
   "express", "fastify", "hono", "koa", "@nestjs/core", "@hapi/hapi",
   "fastapi", "uvicorn", "gunicorn", "flask", "django", "starlette", "sanic", "litestar",
   "axum", "actix-web", "warp", "tonic", "rocket", "poem",
-  "github.com/gin-gonic/gin", "github.com/labstack/echo", "github.com/gofiber/fiber", "github.com/go-chi/chi",
   "spring-boot-starter-web", "spring-boot-starter-webflux",
 ]);
 
@@ -131,6 +140,7 @@ function parseManifest(relPath, text, repoName = "app") {
         workspaces,
         isRoot: normDir === ".",
         isPrivate: Boolean(pkg.private),
+        owner: typeof pkg.owner === "string" ? pkg.owner.trim() : undefined,
         deps: Object.keys({ ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) }),
         prodDeps: Object.keys(pkg.dependencies || {}),
       };
@@ -339,7 +349,7 @@ function trunc(str, max) {
 /**
  * Generates clean orthogonal non-overlapping pts/lx/ly between two nodes in different columns.
  */
-function buildOrthogonalEdge(fromNode, toNode, label, flows, laneIdx = 0, totalLanes = 1) {
+function buildOrthogonalEdge(fromNode, toNode, label, flows, provenance, laneIdx = 0, totalLanes = 1) {
   const yStart = Math.round(fromNode.y + fromNode.h * ((laneIdx + 1) / (totalLanes + 1)));
   const yEnd = Math.round(toNode.y + toNode.h * 0.5);
   const xStart = fromNode.x + fromNode.w;
@@ -350,7 +360,7 @@ function buildOrthogonalEdge(fromNode, toNode, label, flows, laneIdx = 0, totalL
     : [[xStart, yStart], [xMid, yStart], [xMid, yEnd], [xEnd, yEnd]];
   const lx = Math.round((xStart + xEnd) / 2);
   const ly = Math.round((yStart + yEnd) / 2) - 12;
-  return { from: fromNode.id, to: toNode.id, label: trunc(label, 22), flows, pts, lx, ly };
+  return { from: fromNode.id, to: toNode.id, label: trunc(label, 22), flows, ...provenance, pts, lx, ly };
 }
 
 // Match the input as a whole but keep only the line that supplied the signal.
@@ -372,12 +382,64 @@ const DATA_PATTERNS = {
   SqlServer: /mssql|Microsoft\.Data\.SqlClient|pyodbc|azuresql|sqlserver|Microsoft\.Sql\/servers/i,
   Dynamo: /dynamodb|AWS::DynamoDB|aws_dynamodb_table/i,
   Mongo: /mongoose|pymongo|mongodb|mongo-driver/i,
-  Redis: /ioredis|bullmq|valkey|\bredis\b|StackExchange\.Redis/i,
+  // A repository, package or label can be named "redis" with no cache.
+  Redis: /\b(?:ioredis|bullmq|go-redis|StackExchange\.Redis|spring-boot-starter-data-redis|jedis|lettuce-core)\b|\b(?:rediss?|valkeys?):\/\/|\bimage:\s*["']?(?:[\w.:/-]+\/)?(?:redis|valkey)(?=[:@"'\s]|$)/im,
   Sqs: /client-sqs|AWS::SQS|aws_sqs_queue|\bsqs\b/i,
   Kafka: /kafkajs|confluent-kafka|sarama|spring-kafka|Confluent\.Kafka|rdkafka|strimzi/i,
   ServiceBus: /@azure\/service-bus|Azure\.Messaging\.ServiceBus|azure-servicebus|Microsoft\.ServiceBus/i,
   Rabbit: /amqplib|pika|rabbitmq|MassTransit\.RabbitMQ/i,
 };
+
+// Only direct, known runtime packages can anchor a Node.js declaration.
+// Substring matches such as redis-mock or postgres-fixtures are ambiguous.
+const NODE_DRIVERS = {
+  Pg: ["pg", "postgres", "pg-native", "pg-promise", "@neondatabase/serverless", "@vercel/postgres"],
+  Mysql: ["mysql", "mysql2", "mariadb"],
+  SqlServer: ["mssql", "tedious"],
+  Dynamo: ["@aws-sdk/client-dynamodb", "@aws-sdk/lib-dynamodb", "dynamodb"],
+  Mongo: ["mongoose", "mongodb"],
+  Redis: ["ioredis", "redis", "@redis/client", "bullmq", "iovalkey"],
+  Sqs: ["@aws-sdk/client-sqs", "sqs"],
+  Kafka: ["kafkajs", "node-rdkafka", "@confluentinc/kafka-javascript"],
+  ServiceBus: ["@azure/service-bus"],
+  Rabbit: ["amqplib", "rabbitmq-client"],
+};
+
+// Ignore comments without changing physical line numbers or quoted values.
+// These are configuration signals, not proof of a live connection.
+function configurationText(text, types) {
+  // Nginx uses # comments. The slashes in a proxy URL or include glob are data.
+  const trivia = types?.has("nginx")
+    ? /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|(?<!\S)#[^\n]*/g
+    : /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|<!--[\s\S]*?(?:-->|$)|\/\*[\s\S]*?(?:\*\/|$)|(?:#|(?<!:)\/\/)[^\n]*/g;
+  return text.replace(trivia, token => /^["']/.test(token) ? token : token.replace(/[^\n]/g, " "));
+}
+
+// JSON.parse already verified this manifest. Only a direct key of its
+// top-level dependencies object can supply a citation. A mention in a
+// description, script or devDependency is not a declaration.
+function nodeDependencyLines(text) {
+  const lines = new Map();
+  let depth = 0, dependencies = false, line = 1;
+  for (const token of text.matchAll(/"(?:\\.|[^"\\])*"|[{}\[\]\n]/g)) {
+    const value = token[0];
+    if (value === "\n") line++;
+    else if (value === "{" || value === "[") depth++;
+    else if (value === "}" || value === "]") depth--;
+    else if (depth <= 2 && /^\s*:/.test(text.slice(token.index + value.length))) {
+      const key = JSON.parse(value);
+      if (depth === 1) {
+        dependencies = key === "dependencies";
+        if (dependencies) lines.clear();
+      } else if (depth === 2 && dependencies) lines.set(key, line);
+    }
+  }
+  return lines;
+}
+
+function declaration(file, line, kind, excerpts) {
+  return { file, line, kind, excerpt: null, ...excerpts.get(file + ":" + line) };
+}
 
 const serverLangChecks = [
   {
@@ -391,10 +453,6 @@ const serverLangChecks = [
   {
     ext: /\.rs$/i,
     re: /^[ \t]*use\s+(?:axum|actix_web|warp|tonic|rocket|poem)\b|\b(?:axum|actix_web|warp|tonic)::|\bHttpServer::new\s*\(/im,
-  },
-  {
-    ext: /\.go$/i,
-    re: /\b(?:gin\.Default|echo\.New|fiber\.New|http\.(?:ListenAndServe(?:TLS)?|Serve))\s*\(|&http\.Server\s*\{|\bfunc\s+(?:New|Start|Run)(?:HTTP|Web)Server\s*\([^)\n]*\)[^{}\n]*\bhttp\.Server\b/,
   },
   {
     ext: /(?:^|\/)bootstrap\/app\.php$/i,
@@ -433,16 +491,15 @@ function sourceSignal(path, text, pattern) {
   return firstMatch(path, code, pattern);
 }
 
-function findServer(path, text, go) {
-  // A quoted module only counts when the Go tokenizer saw an import.
-  const framework = go?.imports.find(i => /^github\.com\/(?:gin-gonic\/gin|labstack\/echo|gofiber\/fiber|go-chi\/chi)(?:\/v\d+)?$/.test(i.path));
-  if (framework) return { file: path, line: framework.line, detail: "import " + framework.path };
+function findServer(path, text) {
   return sourceSignal(path, text, serverLangChecks.find(({ ext }) => ext.test(path))?.re);
 }
 
 function collectEvidence(root, name, revision, includeExcerpts, includeVendored) {
   const excerpts = new Map();
-  const servers = [];
+  const ownerFiles = new Map();
+  const dataDeclarations = new Map();
+  const servers = [], goListeners = [], embeddedStores = [], requestBounds = [], goLimiters = [];
   const sourceFiles = [];
   const goFiles = [];
   const helperCalls = new Map();
@@ -457,12 +514,18 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
   const nativeInputs = new Set();
   const includes = [];
   let versionedMakefile = false;
-  function recordBuild(path, text) {
+  function recordBuild(path, text, bytes) {
     if (path === "Makefile") {
       versionedMakefile = ["VERSION", "PATCHLEVEL", "SUBLEVEL"].every(key =>
         new RegExp("^" + key + "[ \\t]*=[ \\t]*\\d+[ \\t]*(?:#.*)?$", "m").test(text));
     }
     const build = parseBuildFile(path, text);
+    if (includeExcerpts && build.refs.length) {
+      // References are in physical line order, including continuations.
+      captureExcerpts(excerpts, bytes, build.refs.map(ref => ({
+        file: path, line: Number(ref.file.slice(path.length + 1)),
+      })), false);
+    }
     builds.push(build);
     for (const { rooted, kind, target } of build.refs) {
       const base = rooted || kind === "source" ? "." : build.dir;
@@ -496,6 +559,7 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
   const dataFiles = {};
   let searched = 0;
   let checkedNativeSources = false;
+  let rootNamesHaveMcp = false;
 
   const coverage = scanInputs(root, ({ path, language, types, product, tooling, utility, fragment, text, bytes, vendor, buildInput }) => {
     revision?.check(path, bytes);
@@ -517,11 +581,19 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
       }
       return;
     }
-    if (fragment) return recordBuild(path, text);
+    if (types.has("codeowners")) {
+      ownerFiles.set(path, bytes.length < 3 * 1024 * 1024 ? text : "");
+      return;
+    }
+    if (fragment) return recordBuild(path, text, bytes);
+    const config = types.has("build") || !types.size ? text : configurationText(text, types);
+    let sourceCode;
     const record = (key) => (byType[key] ??= []).push(path);
     const hit = (key, pattern) => {
       if (signals[key]) return;
-      const match = firstMatch(path, text, pattern);
+      // On large source trees only strip comments if there is a candidate.
+      if (language && !pattern.test(text)) return;
+      const match = firstMatch(path, language ? (sourceCode ??= configurationText(text)) : config, pattern);
       signals[key] = match;
       if (includeExcerpts && match && ["nginxServer", "proxyPass", "dockerFrom", "ciJobs"].includes(key)) {
         captureExcerpts(excerpts, bytes, [match]);
@@ -557,11 +629,23 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
         utilities.set(m.dir, { name: m.name || basename(m.dir), location: m.dir, manifest: path, tooling: true });
       }
     }
-    const kubernetes = types.has("yaml") && /^[ \t]*kind:\s*(Deployment|StatefulSet|Ingress|Service|VirtualService|HorizontalPodAutoscaler|Gateway)\b/im.test(text);
+    const kubernetes = types.has("yaml") && /^[ \t]*kind:\s*(Deployment|StatefulSet|Ingress|Service|VirtualService|HorizontalPodAutoscaler|Gateway)\b/im.test(config);
     if (!product) return;
     searched++;
     const manifest = types.has("manifest") ? parseManifest(path, text, name) : null;
+    if (manifest?.isRoot && [manifest.name, ...(manifest.bin || [])].some(s => /\bmcp\b/i.test(s))) rootNamesHaveMcp = true;
     const local = createControls();
+    const go = language === "Go" && inspectGo(path, text);
+    if (go) {
+      goListeners.push(...go.listeners);
+      embeddedStores.push(...go.stores);
+      requestBounds.push(...go.bounds);
+      goLimiters.push(...go.rates);
+      if (go.rates.length) {
+        local.rateLimit = go.rates.find(r => r.status === "configured") || go.rates[0];
+        signalFiles.rateLimit.push(path);
+      }
+    }
     inspectControls(local, signalFiles, {
       path, language, types, text, dependencies: manifest?.prodDeps ?? manifest?.deps,
     });
@@ -570,7 +654,8 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
         (found.status === "configured" && controls[key].status === "declared"))) controls[key] = found;
     }
     const info = language === "Go" && !types.has("manifest") ? goSource(path, text) : null;
-    const server = language && !types.has("manifest") && findServer(path, text, info);
+    const server = go ? go.listeners.filter(h => h.role === "application")
+      .sort((a, b) => listenerRank(b) - listenerRank(a))[0] : language && !types.has("manifest") && findServer(path, text);
     const tcp = language === "Rust" && !types.has("manifest") && sourceSignal(path, text, /\bTcpListener::bind\s*\(/);
     if (tcp) signals.tcp ??= tcp;
     const entry = inspectEntry(path, text, language, types, local, server || tcp);
@@ -580,6 +665,7 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
       sourceFiles.push(path);
       if (info) {
         goFiles.push(info);
+        if (includeExcerpts) captureExcerpts(excerpts, bytes, info.imports, false);
         const command = goImageCommand(info, text);
         if (command) imageCommands.set(path, command);
       }
@@ -592,13 +678,16 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
       hit("mcp", mcpPattern);
       if (!types.has("manifest")) hit("nonLoopback", nonLoopbackBindPattern);
       hit("loopback", loopbackBindPattern);
-      hit("stdio", /jsonrpc|stdio|tools\/list/i);
+      // Only the root-name fallback consumes this signal. scanInputs visits
+      // root files before subdirectories, so a root source may precede its
+      // manifest. Do not treat C headers or helper names as transports.
+      if (rootNamesHaveMcp || !path.includes("/")) hit("stdio", /jsonrpc|\bstdio\b(?!\.h\b)|tools\/list/i);
     }
     if (manifest) {
-      manifests.push({ ...manifest, mcp: firstMatch(path, text, mcpPattern) });
+      manifests.push({ ...manifest, mcp: firstMatch(path, config, mcpPattern) });
       if (manifest.isRoot) workspaces.push(...(manifest.workspaces || []));
     }
-    if (types.has("build")) recordBuild(path, text);
+    if (types.has("build")) recordBuild(path, text, bytes);
     if (types.has("workspace")) workspaces.push(...parsePnpmWorkspaces(text));
     if (types.has("docker")) {
       hit("dockerFrom", /^[ \t]*FROM\s+/im);
@@ -612,7 +701,7 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
     if (types.has("nginx") || types.has("traefik") || types.has("caddy") || types.has("envoy")) {
       hit("csp", /Content-Security-Policy/i);
     }
-    const cloudformation = types.has("sam") && /AWSTemplateFormatVersion|AWS::Serverless|provider:\s*\n\s*name:\s*aws/i.test(text);
+    const cloudformation = types.has("sam") && /AWSTemplateFormatVersion|AWS::Serverless|provider:\s*\n\s*name:\s*aws/i.test(config);
     if (cloudformation) record("cloudformation");
     if (kubernetes) record("kubernetes");
     if (kubernetes || types.has("compose")) {
@@ -622,8 +711,23 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
     const iac = kubernetes || cloudformation || ["terraform", "cdk", "bicep", "pulumi", "helm", "kustomize"].some((type) => types.has(type));
     if (iac) hit("istio", /istio|VirtualService|envoy/i);
     if (iac || types.has("compose") || types.has("manifest") || types.has("nginx") || types.has("traefik") || types.has("caddy") || types.has("envoy")) {
+      const npm = manifest?.ecosystem === "node";
+      const deps = npm ? manifest.prodDeps : null;
+      const lines = deps?.length ? nodeDependencyLines(text) : null;
       for (const [key, pattern] of Object.entries(DATA_PATTERNS)) {
-        if (pattern.test(text)) (dataFiles[key] ??= []).push(path);
+        const dep = deps?.find(name => NODE_DRIVERS[key].includes(name));
+        const cacheDriver = key === "Redis" && (manifest?.deps?.some(d => /^(redis|valkey)$/i.test(normalizeDepName(d))) ||
+          (/requirements[^/]*\.txt$/i.test(path) && /^\s*(?:redis|valkey)(?=[\s\[=<>~!]|$)/im.test(config)));
+        if (npm ? !dep : !cacheDriver && !pattern.test(config)) continue;
+        (dataFiles[key] ??= []).push(path);
+        const line = dep && lines?.get(dep);
+        if (line) {
+          if (includeExcerpts) captureExcerpts(excerpts, bytes, [{ file: path, line }], false);
+          dataDeclarations.set(path + ":" + key, {
+            ...declaration(path, line, "manifest", excerpts),
+            limitation: "Driver declaration only. Runtime connectivity is unverified.",
+          });
+        }
       }
     }
   }, { included: explicitlyIncluded, includes, vendorTrees: vendored.trees, includeVendored });
@@ -633,9 +737,10 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
     break;
   }
   return {
-    vendored, goFiles, entries, ci, sourceInventory,
-    coverage, excerpts, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls,
-    versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities,
+    vendored, goFiles, sourceInventory,
+    coverage, excerpts, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls, entries, ci,
+    versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities, dataDeclarations, ownerFiles, rootNamesHaveMcp,
+    goListeners, embeddedStores, requestBounds, goLimiters,
   };
 }
 
@@ -648,7 +753,7 @@ const LAYERS = [
   ["data-repo", "Data & Repositories", /^(db|database|repositories|repos|models|prisma|drizzle|migrations|schemas|dao|store)$/i],
 ];
 
-function serviceInternals(app, owner, paths, server, ingress) {
+function serviceInternals(app, owner, paths, server, ingress, contact) {
   const layers = new Map();
   for (const path of paths) {
     const relative = owner.dir === "." ? path : path.slice(owner.dir.length + 1);
@@ -666,6 +771,7 @@ function serviceInternals(app, owner, paths, server, ingress) {
   const height = Math.max(320, layers.size * 120 + 100);
   const entry = {
     id: "server", x: 344, y: 80, w: 196, h: 88,
+    ...contact(server.file),
     label: "Server", sub: trunc(server.file, 26), status: "ok", repo: app.repo,
     role: "Server source", tech: sourceLanguage(server.file), files: [server.file],
     notes: `Server signal at ${server.file}:${server.line}.`,
@@ -677,16 +783,21 @@ function serviceInternals(app, owner, paths, server, ingress) {
     notes: "Inferred caller of the detected server.",
   };
   const nodes = [external, entry];
-  const edges = [buildOrthogonalEdge(external, entry, "Request", ["browser"])];
+  const edges = [buildOrthogonalEdge(external, entry, "Request", ["browser"], {
+    inferred: true, reason: "The detected server entry point implies an external caller.",
+  })];
   for (const [id, label] of LAYERS) {
     const files = layers.get(id);
     if (!files) continue;
     const node = {
       id, x: 766, y: 80 + (nodes.length - 2) * 120, w: 208, h: 88,
+      ...contact(files),
       label, sub: `${files.length} source file(s)`, status: "ok", repo: app.repo,
       role: label, tech: app.tech, files, notes: "Inferred from the source directory name.",
     };
-    edges.push(buildOrthogonalEdge(entry, node, "Source group", ["sources"], nodes.length - 2, layers.size));
+    edges.push(buildOrthogonalEdge(entry, node, "Source group", ["sources"], {
+      inferred: true, reason: "Directory names group sources by role. No call was traced.",
+    }, nodes.length - 2, layers.size));
     nodes.push(node);
   }
   const view = {
@@ -728,7 +839,7 @@ function discoverPackages({ manifests, workspaces, byType, sourceFiles, go }, na
       continue;
     }
     packages.set(m.dir, {
-      dir: m.dir, name: m.name, manifest: m.manifestFile, files: [m.manifestFile, ...(previous?.files || [])],
+      dir: m.dir, name: m.name, manifest: m.manifestFile, owner: m.owner, files: [m.manifestFile, ...(previous?.files || [])],
     });
   }
   if (!packages.size) {
@@ -805,7 +916,7 @@ function packageRows(svcList, links) {
   return { rows, nextY };
 }
 
-function routePackageLinks(edges, nodesByDir, links) {
+function routePackageLinks(edges, nodesByDir, links, excerpts) {
   // Keep the literal target and citation even for a local object file whose
   // source and build rule live in the same module.
   const routed = new Map();
@@ -819,18 +930,20 @@ function routePackageLinks(edges, nodesByDir, links) {
     const bend = x + 214 + (lane % 8) * 8;
     const end = to.y + (from === to ? 84 : 46);
     const imported = kind === "go-import";
+    const colon = file.lastIndexOf(":");
+    const evidence = declaration(file.slice(0, colon), Number(file.slice(colon + 1)), imported ? kind : "build", excerpts);
     const label = imported ? importCount > 1 ? `${importCount} imports` : "Imports" : trunc(`${variable || kind} ${target}`, 26);
     edges.push({
       from: from.id, to: to.id, label, flows: [imported ? "imports" : "build"],
       ...(imported ? { sites, importCount: importCount || 1 } : {}),
-      kind, target, file, source, variable, object, definitions,
+      kind, target, file, source, variable, object, definitions, evidence,
       pts: [[x, Math.min(y, from.y + 80)], [x + 8, Math.min(y, from.y + 80)], [x + 8, y], [bend, y], [bend, end], [x, end]],
       lx: x + 110, ly: y,
     });
   }
 }
 
-function attachGoViews(views, nodesByDir, projection, imports, serverDir) {
+function attachGoViews(views, nodesByDir, projection, imports, serverDir, excerpts, contact) {
   const outgoing = new Map();
   for (const edge of imports) {
     if (!outgoing.has(edge.fromDir)) outgoing.set(edge.fromDir, []);
@@ -845,10 +958,10 @@ function attachGoViews(views, nodesByDir, projection, imports, serverDir) {
     const nodes = packages.map((pkg, i) => ({
       id: `go-node-${parent.id}-${i + 1}`, x: 44, y: rows[i], w: 196, h: 92,
       label: trunc(pkg.name, 22), status: "ok", repo: slugify(pkg.name),
-      location: pkg.dir, files: pkg.files, ...describeGo(pkg),
+      location: pkg.dir, files: pkg.files, ...contact(pkg.files, pkg.owner), ...describeGo(pkg),
     }));
     const edges = [];
-    routePackageLinks(edges, new Map(nodes.map(n => [n.location, n])), links);
+    routePackageLinks(edges, new Map(nodes.map(n => [n.location, n])), links, excerpts);
     const id = members.has(serverDir) && !views["current-api"] ? "current-api" : `go-${parent.id}`;
     const height = Math.max(nextY + 44, 240);
     parent.childViewId = id;
@@ -874,10 +987,12 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   const includeExcerpts = opts?.includeExcerpts === true;
   const includeVendored = opts?.includeVendored === true;
   const {
-    vendored, goFiles, entries, ci, sourceInventory,
-    coverage, excerpts, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls,
-    versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities,
+    vendored, goFiles, sourceInventory,
+    coverage, excerpts, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls, entries, ci,
+    versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities, dataDeclarations, ownerFiles, rootNamesHaveMcp,
+    goListeners, embeddedStores, requestBounds, goLimiters,
   } = collectEvidence(root, name, revision, includeExcerpts, includeVendored);
+  const contact = contactResolver(ownerFiles);
   const coverageText = describeCoverage(coverage);
   const {
     docker: dockerfiles = [], compose: composeFiles = [], manifest: manifestFiles = [],
@@ -916,20 +1031,20 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     : byType.traefik || signals.traefik ? "Traefik"
     : byType.caddy || signals.caddy ? "Caddy" : null;
 
+  // Compare deployment units first. A large helper package within a Go
+  // module must not displace stronger evidence from a serving field.
+  function serverOwnerRank(site) {
+    const owner = ownerBySource.get(site.file);
+    const dir = owner.go?.moduleDir;
+    return dir == null ? owner : { dir, owned: count(dir) };
+  }
   const httpServerMatch = servers.sort((a, b) =>
-    byOwnership(ownerBySource.get(a.file), ownerBySource.get(b.file)) || a.file.localeCompare(b.file))[0];
+    byOwnership(serverOwnerRank(a), serverOwnerRank(b)) || listenerRank(b) - listenerRank(a) || a.file.localeCompare(b.file))[0];
   let manifestServerHit = null;
   if (!httpServerMatch) {
     for (const m of eligible) {
       const runtimeDeps = m.prodDeps ?? m.deps ?? [];
-      const foundDep = runtimeDeps.find((d) => {
-        const norm = normalizeDepName(d);
-        return SERVER_FRAMEWORK_DEPS.has(norm) ||
-          norm.startsWith("github.com/gin-gonic/gin") ||
-          norm.startsWith("github.com/labstack/echo") ||
-          norm.startsWith("github.com/gofiber/fiber") ||
-          norm.startsWith("github.com/go-chi/chi");
-      });
+      const foundDep = runtimeDeps.find(d => SERVER_FRAMEWORK_DEPS.has(normalizeDepName(d)));
       if (foundDep) {
         manifestServerHit = { dep: normalizeDepName(foundDep), file: m.manifestFile };
         break;
@@ -940,16 +1055,18 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
 
   const rootHasCliBin = rootManifests.some((m) => m.bin && m.bin.length > 0);
   const hasCliArtifact = rootHasCliBin || actionFiles.length > 0 || preCommitHookFiles.length > 0;
-  const rootNamesHaveMcp = rootManifests.some((m) => /\bmcp\b/i.test(m.name || "") || (m.bin || []).some((b) => /\bmcp\b/i.test(b)));
   const mcpHit = eligible.find((m) => m.mcp)?.mcp || signals.mcp;
   const isMcpRepo = mcpHit || (rootNamesHaveMcp && signals.stdio);
   const bindsNonLoopback = Boolean(signals.nonLoopback);
+  // Keep in-process persistence separate from external services and avoid
+  // inventing a network edge to a library. Retain the import or open site.
+  for (const store of embeddedStores) store.component = ownerBySource.get(store.file)?.dir || ".";
   const evidence = {
-    controls,
+    controls, goListeners, embeddedStores, requestBounds, goLimiters,
     unresolvedBuildReferences: native.unresolved,
     deployManifest: Boolean(composeFiles.length || isK8s || byType.cloudformation),
     iac: usesIac,
-    datastore: Boolean(dataFiles.Pg || dataFiles.Mysql || dataFiles.SqlServer || dataFiles.Dynamo || dataFiles.Mongo),
+    datastore: Boolean(embeddedStores.length || dataFiles.Pg || dataFiles.Mysql || dataFiles.SqlServer || dataFiles.Dynamo || dataFiles.Mongo),
     httpServer: hasHttpServer,
     ci: ciFiles.length > 0,
     imageCoverage,
@@ -957,7 +1074,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
       ...signalFiles,
       deployManifest: [...composeFiles, ...(byType.kubernetes || []), ...(byType.helm || []), ...(byType.kustomize || []), ...(byType.cloudformation || [])],
       iac: iacKeys.flatMap((key) => byType[key]),
-      datastore: [...new Set(["Pg", "Mysql", "SqlServer", "Dynamo", "Mongo"].flatMap((key) => dataFiles[key] || []))],
+      datastore: [...new Set(["Pg", "Mysql", "SqlServer", "Dynamo", "Mongo"].flatMap(key => dataFiles[key] || []).concat(embeddedStores.map(s => s.file)))],
       httpServer: httpServerMatch ? [`${httpServerMatch.file}:${httpServerMatch.line}`] : manifestServerHit ? [manifestServerHit.file] : [],
       ci: ciFiles,
     },
@@ -1020,7 +1137,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   const runServiceRules = repoKind === "service" || (repoKind === "mcp-server" && bindsNonLoopback);
   const appliedRules = { applied: [], skipped: [] };
   if (runServiceRules) {
-    appliedRules.applied.push("iac", "observability-otel", "rate-limiting");
+    appliedRules.applied.push("iac", "observability-otel");
   } else {
     const whySkip = repoKind === "mcp-server"
       ? "Skipped for stdio/loopback-only mcp-server (not network-exposed)"
@@ -1112,16 +1229,16 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
 
   const hasProxy = Boolean(proxyKind);
   const datastores = [];
-  if (dataFiles.Pg) datastores.push({ files: dataFiles.Pg, id: "db-pg", label: "PostgreSQL", sub: "Relational DB", tech: "PostgreSQL detected across manifests/IaC", badge: "Verify Pool/HA" });
-  if (dataFiles.SqlServer) datastores.push({ files: dataFiles.SqlServer, id: "db-mssql", label: "SQL Server", sub: "Relational DB", tech: "SQL Server / Azure SQL detected", badge: "Verify Pool/HA" });
-  if (dataFiles.Mysql) datastores.push({ files: dataFiles.Mysql, id: "db-mysql", label: "MySQL / MariaDB", sub: "Relational DB", tech: "MySQL driver detected", badge: "Verify Pool/HA" });
-  if (dataFiles.Dynamo) datastores.push({ files: dataFiles.Dynamo, id: "db-dynamo", label: "DynamoDB", sub: "NoSQL Serverless", tech: "AWS DynamoDB detected", badge: "Verify RCU/WCU" });
-  if (dataFiles.Mongo) datastores.push({ files: dataFiles.Mongo, id: "db-mongo", label: "MongoDB", sub: "Document Store", tech: "MongoDB driver detected", badge: "Verify ReplicaSet" });
-  if (dataFiles.Redis) datastores.push({ files: dataFiles.Redis, id: "queue-redis", label: "Redis / Valkey", sub: "Cache / Queues", tech: "Redis/Valkey detected", badge: "Check AOF" });
-  if (dataFiles.Sqs) datastores.push({ files: dataFiles.Sqs, id: "queue-sqs", label: "Amazon SQS", sub: "Managed Queue", tech: "SQS detected", badge: "Check DLQ" });
-  if (dataFiles.Kafka) datastores.push({ files: dataFiles.Kafka, id: "queue-kafka", label: "Apache Kafka", sub: "Event Streaming", tech: "Kafka client/cluster detected", badge: "Check Partitions" });
-  if (dataFiles.ServiceBus) datastores.push({ files: dataFiles.ServiceBus, id: "queue-sb", label: "Azure Service Bus", sub: "Enterprise Queue", tech: "Azure Service Bus detected", badge: "Check DLQ" });
-  if (dataFiles.Rabbit) datastores.push({ files: dataFiles.Rabbit, id: "queue-rmq", label: "RabbitMQ", sub: "AMQP Broker", tech: "RabbitMQ detected", badge: "Check Quorum" });
+  if (dataFiles.Pg) datastores.push({ key: "Pg", files: dataFiles.Pg, id: "db-pg", label: "PostgreSQL", sub: "Relational DB", tech: "PostgreSQL detected across manifests/IaC", badge: "Verify Pool/HA" });
+  if (dataFiles.SqlServer) datastores.push({ key: "SqlServer", files: dataFiles.SqlServer, id: "db-mssql", label: "SQL Server", sub: "Relational DB", tech: "SQL Server / Azure SQL detected", badge: "Verify Pool/HA" });
+  if (dataFiles.Mysql) datastores.push({ key: "Mysql", files: dataFiles.Mysql, id: "db-mysql", label: "MySQL / MariaDB", sub: "Relational DB", tech: "MySQL driver detected", badge: "Verify Pool/HA" });
+  if (dataFiles.Dynamo) datastores.push({ key: "Dynamo", files: dataFiles.Dynamo, id: "db-dynamo", label: "DynamoDB", sub: "NoSQL Serverless", tech: "AWS DynamoDB detected", badge: "Verify RCU/WCU" });
+  if (dataFiles.Mongo) datastores.push({ key: "Mongo", files: dataFiles.Mongo, id: "db-mongo", label: "MongoDB", sub: "Document Store", tech: "MongoDB driver detected", badge: "Verify ReplicaSet" });
+  if (dataFiles.Redis) datastores.push({ key: "Redis", files: dataFiles.Redis, id: "queue-redis", label: "Redis / Valkey", sub: "Cache / Queues", tech: "Redis/Valkey detected", badge: "Check AOF" });
+  if (dataFiles.Sqs) datastores.push({ key: "Sqs", files: dataFiles.Sqs, id: "queue-sqs", label: "Amazon SQS", sub: "Managed Queue", tech: "SQS detected", badge: "Check DLQ" });
+  if (dataFiles.Kafka) datastores.push({ key: "Kafka", files: dataFiles.Kafka, id: "queue-kafka", label: "Apache Kafka", sub: "Event Streaming", tech: "Kafka client/cluster detected", badge: "Check Partitions" });
+  if (dataFiles.ServiceBus) datastores.push({ key: "ServiceBus", files: dataFiles.ServiceBus, id: "queue-sb", label: "Azure Service Bus", sub: "Enterprise Queue", tech: "Azure Service Bus detected", badge: "Check DLQ" });
+  if (dataFiles.Rabbit) datastores.push({ key: "Rabbit", files: dataFiles.Rabbit, id: "queue-rmq", label: "RabbitMQ", sub: "AMQP Broker", tech: "RabbitMQ detected", badge: "Check Quorum" });
 
   const hasCiNode = ciFiles.length > 0;
   // A build graph alone does not imply an external caller.
@@ -1155,6 +1272,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   if (hasCiNode) {
     ciNode = {
       id: "ci-cd", x: 24, y: showClient ? 76 + rowPitch : 76, w: 152, h: 88,
+      ...contact(ciFiles),
       label: "CI / CD", sub: trunc(`${ciFiles.length} workflow(s)`, 24),
       status: "ok", repo: "cross",
       badge: dockerfiles.length ? `${dockerfiles.length} Dockerfile` : "CI",
@@ -1176,6 +1294,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
       ...[signals.istio, signals.traefik, signals.caddy, signals.nginxImage].filter(Boolean).map((s) => s.file)];
     proxyNode = {
       id: "proxy", x: 274, y: Math.round(vbH / 2 - 46), w: 168, h: 92,
+      ...contact(proxyEvidence),
       label: trunc(`${proxyKind} Proxy`, 22), sub: trunc(proxyKind, 26),
       status: (usesNginx && (!hasSseSafe || !hasCsp)) ? "warn" : "ok",
       repo: "edge",
@@ -1187,7 +1306,8 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
       notes: `Detected ${proxyKind}. Verify CSP/HSTS headers, timeouts, and streaming buffering.`,
     };
     nodes.push(proxyNode);
-    edges.push(buildOrthogonalEdge(clientNode, proxyNode, "HTTPS", ["browser"]));
+    const incoming = { inferred: true, reason: "A detected proxy suggests an external client. HTTPS is assumed." };
+    edges.push(buildOrthogonalEdge(clientNode, proxyNode, "HTTPS", ["browser"], incoming));
     if (usesNginx && !hasCsp && nginxFiles.length > 0) {
       if (signals.nginxServer) {
         addFinding(CHECKS.headers, "edge", "Security Headers", ["proxy"], "Missing Content-Security-Policy in Nginx", { kind: "present", ...signals.nginxServer }, "No browser-level XSS/data-exfiltration containment.", "Define strict CSP header in Nginx security-headers snippet.");
@@ -1211,6 +1331,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     usedIds.add(id);
     const node = {
       id, x: appColX, y: rows[idx], w: 196, h: 92,
+      ...contact(svc.go ? svc.files : svc.manifest || svc.files[0], svc.owner),
       label: trunc(svc.name, 22),
       sub: trunc(svc.native ? `${svc.sourceCount} native source${svc.sourceCount === 1 ? "" : "s"}` : `${stackHint} · ${svc.dir}`, 26),
       status: "ok",
@@ -1232,16 +1353,20 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     if (svc.go) Object.assign(node, describeGo(svc));
     if (showClient && (!svc.buildOnly || idx === 0) && (!svc.go || idx === 0 || svc.dir === serverOwner?.dir)) {
       const label = repoKind === "cli" ? "CLI / Hook" : repoKind === "mcp-server" ? "JSON-RPC" : repoKind === "library" ? "Import" : hasHttpServer ? "HTTP" : "Invoke";
-      edges.push(buildOrthogonalEdge(proxyNode || clientNode, node, label, ["browser"], idx, svcList.length));
+      const reason = proxyNode
+        ? "A detected proxy is paired with the package by convention. Its routing is unverified."
+        : `A caller is assumed for repository kind "${repoKind}". No client binding was observed.`;
+      edges.push(buildOrthogonalEdge(proxyNode || clientNode, node, label, ["browser"], { inferred: true, reason }, idx, svcList.length));
     }
   });
   for (const dir of go.packages.keys()) nodesByDir.set(dir, nodesByDir.get(projection.representative(dir)));
   const primaryApp = appNodes[0];
-  routePackageLinks(edges, nodesByDir, links);
+  routePackageLinks(edges, nodesByDir, links, excerpts);
 
   if (ciNode && primaryApp) {
+    const pipeline = { inferred: true, reason: "A CI workflow is present. Its target is assumed to be the primary package." };
     if (!proxyNode && appNodes.length === 1) {
-      edges.push(buildOrthogonalEdge(ciNode, primaryApp, "Build / Test", ["outbound"]));
+      edges.push(buildOrthogonalEdge(ciNode, primaryApp, "Build / Test", ["outbound"], pipeline));
     } else {
       // Enter from the left so the CI link never crosses other packages.
       const yBottom = vbH - 34;
@@ -1253,6 +1378,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
         to: primaryApp.id,
         label: "Build / Test",
         flows: ["outbound"],
+        ...pipeline,
         dashed: true,
         pts: [[xCi, ciNode.y + ciNode.h], [xCi, yBottom], [xApp, yBottom], [xApp, yApp], [primaryApp.x, yApp]],
         lx: Math.round((xCi + xApp) / 2),
@@ -1284,7 +1410,13 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     nodes.push(dsNode);
     const isQueue = ds.id.startsWith("queue-");
     if (primaryApp) {
-      const edge = buildOrthogonalEdge(primaryApp, dsNode, isQueue ? "Async Queue" : "Data Access", [isQueue ? "outbound" : "browser"], idx, datastores.length);
+      const evidence = dataDeclarations.get(primaryApp.manifest + ":" + ds.key);
+      const provenance = evidence ? { evidence } : {
+        inferred: true,
+        reason: `${ds.label} appears in ${ds.files[0]}. Its use by the primary package is assumed.`,
+      };
+      const edge = buildOrthogonalEdge(primaryApp, dsNode, isQueue ? "Async Queue" : "Data Access",
+        [isQueue ? "outbound" : "browser"], provenance, idx, datastores.length);
       edge.lx = dataColX - 80;
       edges.push(edge);
     }
@@ -1342,7 +1474,11 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     // Multiple listeners may have different triggers, even in one package.
     const service = scope.entrySignal ? { ...scope.entrySignal, kind: "service" } : trigger;
     const node = nodesByDir.get(subject.component) || primaryApp;
+    const language = sourceLanguage(subject.entry) || dominant;
+    const reason = requestLimitSkip(language);
+    if (reason) scope.rateLimit.skipReason = reason;
     for (const key of ["otel", "rateLimit"]) {
+      if (key === "rateLimit" && reason) continue;
       const control = scope[key];
       if (!searched || control.status === "attached") continue;
       const trace = key === "otel";
@@ -1366,6 +1502,15 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     }
   }
 
+  if (runServiceRules) {
+    const skipped = evidence.controlScopes.filter(s => s.rateLimit.skipReason);
+    if (skipped.length < evidence.controlScopes.length) appliedRules.applied.push("rate-limiting");
+    if (skipped.length) appliedRules.skipped.push({
+      rule: "rate-limiting", reason: [...new Set(skipped.map(s => s.rateLimit.skipReason))].join(" "),
+      entries: skipped.map(s => s.subject.entry),
+    });
+  }
+
   const zones = [];
   if (showClient || hasCiNode) zones.push({ x: 12, y: 18, w: 176, h: vbH - 36, label: showClient ? "CALLERS" : "CI" });
   if (hasProxy) zones.push({ x: 256, y: 18, w: 204, h: vbH - 36, label: "INGRESS" });
@@ -1380,12 +1525,12 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   let missingLayers = [];
   if (serverNode && !goServer && (repoKind === "service" || repoKind === "mcp-server")) {
     const paths = sourceFiles.filter((path) => ownerBySource.get(path) === serverOwner);
-    const internals = serviceInternals(serverNode, serverOwner, paths, httpServerMatch, proxyNode || clientNode);
+    const internals = serviceInternals(serverNode, serverOwner, paths, httpServerMatch, proxyNode || clientNode, contact);
     views[internals.view.id] = internals.view;
     flowSteps.browser = internals.flow;
     missingLayers = internals.missing;
   }
-  attachGoViews(views, nodesByDir, projection, go.imports, serverOwner?.dir);
+  attachGoViews(views, nodesByDir, projection, go.imports, serverOwner?.dir, excerpts, contact);
   for (const f of findings) f.assessment = assessObservation(f, {}, rules[f.rule?.id]?.limitation);
   const notAssessed = [
     "Capacity, operating costs and provider comparisons require workload measurements and prices.",
@@ -1408,9 +1553,16 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     ...imageCoverage.artifacts.map(a => "- Image `" + a.file + "` · Build " + a.status + " · PR " + a.pullRequest +
       " · Smoke " + a.smoke + " · Run " + a.success + a.builds.map(b => " · " + b.events.join("/") + " at `" + b.file + ":" + b.line + "`").join("")),
     ...imageCoverage.unresolved.slice(0, 12).map(u => "- Build unresolved · " + u.reason + " at `" + u.file + (u.line ? ":" + u.line : "") + "`"),
-    `- **Datastores and messaging** ${datastores.map((d) => d.label).join(", ") || "Not detected"}`,
+    "- **Datastores and messaging** " + ([...datastores.map(d => d.label),
+      ...new Set(embeddedStores.map(s => "embedded " + s.engine))].join(", ") || "Not detected"),
+    ...embeddedStores.map(s => "- Embedded " + s.engine + " · " + s.kind + " at `" + s.file + ":" + s.line + "`"),
+    ...(embeddedStores.length ? ["- Confirm which engine is active, where its data lives and how to restore it."] : []),
+    ...goListeners.map(s => "- " + s.protocol + " listener · " + s.role + " at `" + s.file + ":" + s.line + "`"),
+    ...requestBounds.map(b => "- Related limit · " + b.kind + " at `" + b.file + ":" + b.line + "`. Request rate remains unverified."),
+    ...goLimiters.map(l => "- Limiter " + l.status + " at `" + l.file + ":" + l.line + "`. Check which workload it controls."),
     `- **Server signals** ${evidence.files.httpServer.join(", ") || "Not detected"}`,
     `- Repository inventory · ${describeControls(controls)}`,
+    ...appliedRules.skipped.filter(s => s.entries).map(s => "- Skipped " + s.rule + " · " + s.reason + " Affected entries · " + s.entries.join(", ")),
     ...evidence.controlScopes.map(s => `- Entry \`${s.subject.entry}\` · Request limits ${s.rateLimit.status} · Tracing ${s.otel.status}`),
     ...(missingLayers.length ? [`- **Not detected** ${missingLayers.join(", ")}`] : []),
   ];

@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "2.3.0",
+  "specVersion": "2.3",
+  "project": {
+    "id": "scheduled-report",
+    "name": "Scheduled report worker"
+  },
+  "reviewScope": {
+    "role": "batch",
+    "sections": {
+      "topology": {
+        "status": "unknown",
+        "reason": "Only the operator's job contract was supplied."
+      },
+      "findings": {
+        "status": "unknown",
+        "reason": "The code review is pending."
+      },
+      "multicloud": {
+        "status": "assessed",
+        "evidence": "Example job contract, section 2, approved hosting."
+      },
+      "scaling": {
+        "status": "assessed",
+        "evidence": "Example job contract, section 4, checkpoint recovery objective."
+      }
+    }
+  },
+  "multicloud": {
+    "providers": [
+      {
+        "id": "internal",
+        "name": "Internal platform",
+        "compute": "Scheduled job"
+      }
+    ]
+  },
+  "scaling": {
+    "capacityTests": [
+      {
+        "id": "restore",
+        "name": "Restore one partition",
+        "goal": "Resume from the last checkpoint and verify output integrity.",
+        "threshold": "Complete within the 30 minute recovery window."
+      }
+    ]
+  }
+}

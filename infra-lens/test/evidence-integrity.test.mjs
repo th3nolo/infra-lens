@@ -82,6 +82,30 @@ test("authored citations are scoped by repository, revision and location", t => 
   }
 });
 
+test("a final line terminator belongs to the cited source, including CRLF", t => {
+  for (const ending of ["", "\n", "\r\n"]) {
+    const source = "void f() { memcpy(a, b, n); }" + ending;
+    const root = fixture(t, { "io.c": source });
+    const scan = scanRepository(root, "case", "example", { includeExcerpts: true });
+    const f = scan.findings.find(f => f.evidence.file === "io.c");
+    assert.equal(f.excerpt, source);
+    assert.equal(scan.scanMeta.inventory["io.c"].lines, 1);
+    assert.equal(issues(scan, "--source", root), "");
+    const trusted = fixture(t, { "scan.json": JSON.stringify(scan) });
+    assert.equal(issues(scan, "--inventory", join(trusted, "scan.json")), "");
+
+    // Check excerpt validation independently of the snapshot identity check.
+    const item = { id: "one", file: "io.c:1", excerptStartLine: 1 };
+    const verify = excerpt => issues({ findings: [{ ...item, excerpt }] }, "--source", root);
+    assert.equal(verify(source), "");
+    assert.match(verify(source + "\n"), /excerpt/);
+    assert.match(verify(source.replace("memcpy", "other")), /excerpt/);
+    assert.match(verify(source + "extra"), /excerpt/);
+    item.file = "io.c:2";
+    assert.match(verify(source), /outside source bounds/);
+  }
+});
+
 test("wrong bytes, changed excerpts, mismatched locations and absence anchors fail separately", t => {
   const root = fixture(t, endpoint);
   const source = scanRepository(root, "case", "example", { kind: "service", includeExcerpts: true });
@@ -134,4 +158,21 @@ test("new matches cannot reassign stable references to old observations", t => {
   const duplicate = structuredClone(b);
   duplicate.findings[1].id = duplicate.findings[0].id;
   assert.match(issues(duplicate), /Duplicate finding ID/);
+});
+
+test("source verification covers auxiliary listeners, controls, and embedded storage", t => {
+  const root = fixture(t, {
+    "go.mod": "module demo\n",
+    "main.go": 'import ("net/http"; "golang.org/x/time/rate"; "go.etcd.io/bbolt")\nfunc run(){\n' +
+      'bbolt.Open(path, mode, opts)\nrate.NewLimiter(2, 1)\nhttp.MaxBytesReader(w, r.Body, size)\n' +
+      'http.ListenAndServe(":6060", nil)\n}',
+  });
+  const spec = scanRepository(root, "demo");
+  const options = ["--verify-source", "--source", root];
+  assert.equal(issues(spec, ...options), "");
+  for (const group of ["goListeners", "requestBounds", "goLimiters", "embeddedStores"]) {
+    const changed = structuredClone(spec);
+    changed.evidence[group][0].line = 1000;
+    assert.match(issues(changed, ...options), /1000/);
+  }
 });

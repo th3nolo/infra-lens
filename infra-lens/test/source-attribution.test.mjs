@@ -137,10 +137,10 @@ test("service citations follow the package owning a source trigger instead of th
   check(s);
 });
 
-test("a Rust TCP service and a raw Go framework import have real, line-specific citations", t => {
+test("a Rust TCP service and a Go framework serving call have real, line-specific citations", t => {
   for (const [path, code, manifest] of [
     ["src/main.rs", "// start service\nfn serve() { let s = TcpListener::bind(addr); }", {"Cargo.toml":'[package]\nname="sample"'}],
-    ["cmd/api/main.go", "package main\nimport _ `github.com/gin-gonic/gin`", {"go.mod":"module example.test/m"}],
+    ["cmd/api/main.go", "package main\nimport `github.com/gin-gonic/gin`; func main() { gin.Default().Run(addr) }", {"go.mod":"module example.test/m"}],
   ]) {
     const {repo,check}=tree(t,{...manifest,[path]:code});
     const spec=scanRepository(repo);
@@ -153,7 +153,7 @@ test("a Rust TCP service and a raw Go framework import have real, line-specific 
 test("application declarations anchor service checks when deployment metadata was the only signal", t => {
   const signals = {
     "src/main.rs":"HttpServer::new(build_app);",
-    "internal/web/app.go":"func StartWebServer() []*http.Server { return nil }",
+    "internal/web/app.go":'import "net/http"; func run() { http.Serve(listener, mux) }',
     "web/asgi.py":"application = get_asgi_application()",
     "bootstrap/app.php":"$app = new \\Demo\\App\\Application();",
   };
@@ -170,6 +170,8 @@ test("application declarations anchor service checks when deployment metadata wa
   }
   for (const [path,source] of [
     ["cli/main.php","$app = new \\Console\\Application();"],
+    ["internal/app.go", 'package web\nimport _ `github.com/gin-gonic/gin`'],
+    ["internal/app.go", "package web\nfunc StartWebServer() []*http.Server { return nil }"],
     ["internal/web.go","package web\nfunc StartWebServer() string { return \"offline\" }"],
     ["lib.py",'# application = get_wsgi_application()'],
     ["src/demo.rs",'// HttpServer::new(build_app)'],

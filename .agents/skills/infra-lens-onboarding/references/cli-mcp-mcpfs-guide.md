@@ -1,4 +1,4 @@
-# CLI, Local MCP & `openai/mcpfs` Consumption Guide (v2.2)
+# CLI, Local MCP & `openai/mcpfs` Consumption Guide (v2.3)
 
 `infra-lens` implements the **build-once, consume-everywhere** pattern: one pure core (`src/core.mjs` + `src/engine.mjs`) serves the UNIX CLI, the local stdio MCP server, `openai/mcpfs`, and the standalone offline HTML Studio identically.
 
@@ -27,7 +27,8 @@ node infra-lens/bin/infra-lens.mjs capacity --spec infra-spec.json --maxInstance
 node infra-lens/bin/infra-lens.mjs capacity --spec aws-lambda.json --rps 300 --avgDurationMs 150 --burstFactor 3
 
 # Polymorphic cost estimator (named scenario preset or explicit overrides)
-node infra-lens/bin/infra-lens.mjs cost --spec infra-spec.json --scenario prod
+node infra-lens/bin/infra-lens.mjs cost --spec infra-spec.json --scenario pilot
+node infra-lens/bin/infra-lens.mjs export-md --spec infra-spec.json --scenario pilot
 echo '{"scenario":"growth","wafEnabled":true}' | node infra-lens/bin/infra-lens.mjs cost --spec infra-spec.json --stdin
 
 # Inspect C4 Level 3/4 service internals & numbered flow walkthroughs (v2.1+)
@@ -42,6 +43,7 @@ node infra-lens/bin/infra-lens.mjs layout --spec infra-spec.json --env recommend
 # Simulate single-node failure blast radius across any L2 environment or L3 view (v2.2)
 node infra-lens/bin/infra-lens.mjs blast-radius --spec infra-spec.json --env recommended --node db --json
 node infra-lens/bin/infra-lens.mjs blast-radius --spec infra-spec.json --view recommended-api --node auth --tsv
+node infra-lens/bin/infra-lens.mjs path --spec infra-spec.json --env staging --from browser --to db
 
 # Export topology as plain-text Mermaid flowchart (L2 env, L3 child view, or all views)
 node infra-lens/bin/infra-lens.mjs export-mermaid --spec infra-spec.json --env recommended
@@ -53,13 +55,15 @@ node infra-lens/bin/infra-lens.mjs export-env --spec infra-spec.json --env recom
 node infra-lens/bin/infra-lens.mjs diff --spec infra-spec.json --fromEnv staging --toEnv recommended --out adr-diff.json
 node infra-lens/bin/infra-lens.mjs diff --spec infra-spec.json --fromView staging-api --toView recommended-api --json
 
-# Generate component-linked Jira / Linear / Markdown tickets (all or scoped to an A -> B diff)
+# Generate actionable Jira / Linear / Markdown tickets
+node infra-lens/bin/infra-lens.mjs tickets --spec infra-spec.json --owner operator --scope deployment
+node infra-lens/bin/infra-lens.mjs tickets --spec infra-spec.json --work-type defect --scope upstream
 node infra-lens/bin/infra-lens.mjs tickets --spec infra-spec.json --format jira-csv --out jira-tickets.csv
 node infra-lens/bin/infra-lens.mjs tickets --spec infra-spec.json --fromEnv staging --toEnv recommended --format linear-csv --out linear.csv
 node infra-lens/bin/infra-lens.mjs self-hosted --spec infra-spec.json
 
 # Query specialized domains
-node infra-lens/bin/infra-lens.mjs scale --spec infra-spec.json
+node infra-lens/bin/infra-lens.mjs scale --spec infra-spec.json --tier small --env pilot
 node infra-lens/bin/infra-lens.mjs clouds --spec infra-spec.json --cloud aws
 node infra-lens/bin/infra-lens.mjs iam --spec infra-spec.json --json
 node infra-lens/bin/infra-lens.mjs compliance --spec infra-spec.json --area dsar
@@ -78,7 +82,7 @@ node infra-lens/bin/infra-lens.mjs findings --spec infra-spec.json --ndjson | jq
 
 ## 2. Mounting Live with `openai/mcpfs` (Linux / macOS FUSE)
 
-Because `infra-lens mcp` implements MCP `tools/list` (**20 tools**), `tools/call`, `resources/list`, `resources/read` (**`12 + 2N + V` resources**: 11 base + `flows.json` + 2 per environment (`topology-*.json` & `diagram-*.mmd`) + 1 per child view), and `prompts/list` / `prompts/get` over stdio JSON-RPC 2.0, it mounts cleanly via [`github.com/openai/mcpfs`](https://github.com/openai/mcpfs) using its `mcpfs-fusefs` FUSE binary and `stdio://` URI:
+Because `infra-lens mcp` implements MCP `tools/list` (**21 tools**), `tools/call`, `resources/list`, `resources/read` (**`12 + 2N + V` resources**: 11 base + `flows.json` + 2 per environment (`topology-*.json` & `diagram-*.mmd`) + 1 per child view), and `prompts/list` / `prompts/get` over stdio JSON-RPC 2.0, it mounts cleanly via [`github.com/openai/mcpfs`](https://github.com/openai/mcpfs) using its `mcpfs-fusefs` FUSE binary and `stdio://` URI:
 
 ```bash
 # Mount live MCP server as a local UNIX filesystem via openai/mcpfs
@@ -136,9 +140,13 @@ Select-String -Path infra-lens/.mcpfs/resources/* -Pattern "KMS|GDPR|SPOF"
 
 ### Execution Model & Scaling
 
-The server handles one request at a time per process. It checks the spec’s file identity, size and timestamps and reloads the JSON when any of them change. If the current file is unreadable, `infra_why_finding` returns a tool error to avoid citing a stale snapshot.
+The server handles one request at a time per process. It checks the spec’s file identity, size and timestamps and reloads the JSON when any of them change. If the current file is unreadable, `infra_why_finding`, `infra_blast_radius` and `infra_path` return a tool error to avoid citing a stale snapshot.
 
-The **20 MCP tools** are
-`infra_nodes`, `infra_findings`, `infra_why_finding`, `infra_changes`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff` (supports both `fromEnv`/`toEnv` and L3 `fromView`/`toView`), `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `infra_layout` (deterministic auto-layout + Liang-Barsky orthogonal router), `infra_blast_radius` (failure-propagation simulator), `infra_export_mermaid` (Mermaid flowchart export for L2/L3/all views), `get_service_internals`, `get_flow_walkthrough`.
+The **21 MCP tools** are
+`infra_nodes`, `infra_findings`, `infra_why_finding`, `infra_changes`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff` (supports both `fromEnv`/`toEnv` and L3 `fromView`/`toView`), `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `infra_layout` (deterministic auto-layout + Liang-Barsky orthogonal router), `infra_blast_radius` (failure-propagation simulator), `infra_path` (shortest directed route), `infra_export_mermaid` (Mermaid flowchart export for L2/L3/all views), `get_service_internals`, `get_flow_walkthrough`.
 
 Use `infra_why_finding` with `{"findingId":"S1"}` or `infra-lens why S1 --spec snapshot.json`. The answer uses only the loaded snapshot. To store verbatim source text in a report, explicitly use `--include-excerpts` at scan time. See the [explanation guide](../../../../infra-lens/README.md#explain-a-finding).
+
+Use `infra_blast_radius` with `{"nodeId":"db","env":"recommended"}`. Follow `via` toward the origin. Keep inferred hops and `notVerified` nodes explicit when summarizing results. See [impact evidence](../../../../infra-lens/README.md#trace-impact-with-evidence).
+
+Use `infra_path` with `{"env":"staging","from":"browser","to":"db"}`. Keep `inferred` and `reason` when quoting a route. Only `disconnected` means the search exhausted the selected graph. Check for different views, incomplete data and search limits before reporting a missing path. See [directed paths](../../../../infra-lens/README.md#find-a-directed-path).

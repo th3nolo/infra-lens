@@ -39,6 +39,7 @@
   "costModel": {
     "cloudName": "Managed Cloud",
     "subtitle": "Illustrative monthly USD pricing across Starter, Pilot SLA, and Growth HA tiers",
+    "linkInstanceCounts": true,
     "activeBillingThresholdHours": 0,
     "apiInstanceBillingMonthlyUsd": 38,
     "workerHalfCpuMonthlyUsd": 12,

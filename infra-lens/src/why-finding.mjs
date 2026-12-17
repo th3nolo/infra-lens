@@ -1,3 +1,4 @@
+import { operationReview } from "./operations.mjs";
 import { assessmentView } from "./assessment.mjs";
 
 // Only snapshot data belongs here. Never reconstruct an old rule from the
@@ -64,6 +65,7 @@ export function whyFinding(spec, findingId, options = {}) {
     origin: finding.origin || { kind: "unknown" },
     ...(finding.subject ? { subject: finding.subject } : {}),
     ...(finding.assessment ? { assessment: finding.assessment } : {}),
+    ...(finding.operation ? { operation: finding.operation, operationReview: operationReview(finding.operation) } : {}),
     ...(finding.decisions ? { profile: view.activeAssessment.id, decisions: finding.decisions } : {}),
     ...(finding.origin?.refs ? {
       sources: finding.origin.refs.map(ref => {

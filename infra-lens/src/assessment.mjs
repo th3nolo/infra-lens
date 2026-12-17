@@ -1,3 +1,6 @@
+import { operationErrors } from "./operations.mjs";
+import { workErrors } from "./work-items.mjs";
+
 // This module is also embedded in offline Studio. All decisions are pure
 // functions of the saved observations and the operator's explicit plan.
 const reviewStates = ["blocker", "defect", "verify", "hardening", "mitigated", "inapplicable", "superseded"];
@@ -76,6 +79,8 @@ export function validatePlan(spec, plan) {
   for (const review of plan.reviews || []) {
     expect(review && meaningful(review.id) && review.id.trim() === review.id && !ids.has(review.id), "missing or duplicate review ID");
     ids.add(review.id);
+    const errors = [...workErrors(review), ...operationErrors(review)];
+    expect(!errors.length, errors[0]);
     expect(meaningful(review.title) && meaningful(review.impact) && meaningful(review.fix) && reference(review),
       "review needs a title, impact, fix and source citation");
     expect(reviewLevels.includes(review.sev) && reviewStates.slice(0, 6).includes(review.status), "invalid review severity or status");
@@ -232,7 +237,9 @@ function planChecks(spec, p) {
       "The service must remain available when one host is unavailable.",
       confirmed ? "The " + p.stage + " design specifies one serving host and explicitly rules out a fallback." :
         "The available evidence does not establish independent serving capacity.",
-      "In staging, drain a backend and check correct, fresh results against the service objective throughout recovery.");
+      (confirmed ? "Provide an independent fallback or revise the host-loss requirement. " : "") +
+      "Rehearse host loss in an isolated copy of profile " + p.id + (p.environment ? " (" + p.environment + ")" : "") +
+      ". Take one host offline in the copy and verify availability, correctness and freshness against the service objective throughout recovery.");
   }
   if (p.recovery || p.retention) {
     add("recovery", "Check recovery against the workload requirements", "verify", "medium",

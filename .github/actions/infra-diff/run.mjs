@@ -310,7 +310,7 @@ function runSingleSpecEnvDiff(spec, fromEnvArg, toEnvArg) {
   }
 
   const hasCapacity = toCap.result.status !== "NOT_ASSESSED";
-  const hasCost = toCost.cost.status !== "NOT_ASSESSED";
+  const hasCost = [fromCost, toCost].every(s => Number.isFinite(s.cost.totalMonthlyUsd));
   if (!hasCapacity) lines.push("", "Capacity not assessed. No capacity model was supplied.");
   else lines.push(
     "",
@@ -324,7 +324,7 @@ function runSingleSpecEnvDiff(spec, fromEnvArg, toEnvArg) {
     `> ${statusIcon(toCap.result.status)} **Target Verdict:** ${escapeCell(toCap.result.verdict)}`,
   );
 
-  if (!hasCost) lines.push("", "Cost not assessed. No cost model was supplied.");
+  if (!hasCost) lines.push("", "Cost not assessed. Comparison requires two complete cost estimates.");
   else lines.push(
     "",
     "### 3. Monthly Cost Delta",
@@ -337,7 +337,7 @@ function runSingleSpecEnvDiff(spec, fromEnvArg, toEnvArg) {
   if (allScenarios.length > 0) {
     lines.push(
       "",
-      `All scenarios: ${allScenarios.map((s) => `**${escapeCell(s.label)}** ${fmtUsd(s.cost.totalMonthlyUsd)}/mo`).join(" · ")}`,
+      `All scenarios: ${allScenarios.map((s) => `**${escapeCell(s.label)}** ${s.cost.totalMonthlyUsd == null ? "incomplete" : fmtUsd(s.cost.totalMonthlyUsd) + "/mo"}`).join(" · ")}`,
     );
   }
 
@@ -563,7 +563,7 @@ function runTwoSpecDiff(baseSpec, headSpec, basePath, headPath) {
   }
 
   const canCompareCost = costRows.some((row) => row.headUsd !== null || row.baseUsd !== null);
-  if (!canCompareCost) lines.push("", "Cost not assessed. Neither spec supplies a cost model.");
+  if (!canCompareCost) lines.push("", "Cost not assessed. No complete estimates are available.");
   else lines.push(
     "",
     "### 3. Monthly Cost Delta",
@@ -574,7 +574,7 @@ function runTwoSpecDiff(baseSpec, headSpec, basePath, headPath) {
   for (const c of canCompareCost ? costRows : []) {
     const bStr = c.baseUsd === null ? "—" : `${fmtUsd(c.baseUsd)}/mo`;
     const hStr = c.headUsd === null ? "—" : `${fmtUsd(c.headUsd)}/mo`;
-    const dStr = c.baseUsd !== null && c.headUsd !== null ? `**${fmtUsdDelta(c.baseUsd, c.headUsd)}/mo**` : "new/removed";
+    const dStr = c.baseUsd !== null && c.headUsd !== null ? `**${fmtUsdDelta(c.baseUsd, c.headUsd)}/mo**` : "unavailable";
     lines.push(`| ${escapeCell(c.label)} | ${bStr} | ${hStr} | ${dStr} |`);
   }
 

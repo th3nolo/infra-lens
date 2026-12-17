@@ -153,7 +153,10 @@ export function validateEvidence(spec, { sources = new Map(), requireSource = fa
       if (typeof f.excerpt !== "string" || !Number.isSafeInteger(f.excerptStartLine) || f.excerptStartLine < 1 || anchor) return fail("invalid excerpt anchor");
       const offset = f.excerptStartLine - 1, excerpt = f.excerpt.replaceAll("\r\n", "\n");
       const end = offset + excerpt.split("\n").length;
-      if (offset >= loc.start || end < loc.start || end > actual.lines) return fail("excerpt misses its cited line");
+      // A trailing LF terminates the last physical line. Keep the empty split
+      // element in the slice below so the terminator must match the source.
+      const lastLine = excerpt.endsWith("\n") ? end - 1 : end;
+      if (offset >= loc.start || lastLine < loc.start || lastLine > actual.lines) return fail("excerpt misses its cited line");
       const saved = source.findings?.get(f.origin?.ref);
       if (lines ? lines.slice(offset, end).join("\n") !== excerpt :
         (!saved || saved.excerpt !== f.excerpt || saved.excerptStartLine !== f.excerptStartLine)) {
@@ -190,7 +193,7 @@ export function validateEvidence(spec, { sources = new Map(), requireSource = fa
         if (child && typeof child === "object") visit(child, label + "." + k);
       }
     };
-    for (const group of ["controlScopes", "imageCoverage", "controls", "go", "ciImageBuild"]) visit(spec.evidence?.[group], group);
+    for (const group of ["controlScopes", "imageCoverage", "controls", "go", "ciImageBuild", "goListeners", "embeddedStores", "requestBounds", "goLimiters"]) visit(spec.evidence?.[group], group);
     for (const pkg of workspace) visit(pkg?.go?.evidence, "Go package");
   }
   for (const [i, f] of (spec.assessmentPlan?.reviews || []).entries()) {

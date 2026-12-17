@@ -107,7 +107,7 @@ npm run example:mermaid  # -> infra-lens/dist/acme-saas-infra.mmd
       <img src="assets/studio-blast.png" alt="Blast-radius simulator" width="100%" />
       <br />
       <strong>Blast-Radius Reachability (<code>B</code>)</strong><br />
-      Click any node to highlight direct (<code>HOP 1</code>) and transitive (<code>HOP 2+</code>) dependents and linked findings.
+      Click a node to trace possible impacts, inspect the evidence or inference behind each step and see recorded contacts and linked findings.
     </td>
     <td width="50%" valign="top">
       <img src="assets/studio-capacity.png" alt="Capacity and cost simulator" width="100%" />
@@ -134,6 +134,10 @@ The scanner uses repository kind to decide which checks apply. Findings cite obs
 
 The [scan guide](infra-lens/README.md#reading-a-scan) explains the Go package graph, import sites, and package roles. Vendored trees have a separate inventory. Add `--include-vendored` to review their native prompts separately.
 
+Go scans cite HTTP and gRPC serving calls in `evidence.goListeners`. Recognized debug, metrics and administrative listeners stay in the inventory and cannot enable service checks on their own. `evidence.embeddedStores` separates in-process engines from network services and distinguishes package imports from open calls. Confirm the active engine, durable data path and restore procedure for your deployment.
+
+Request-limit findings run per supported entry (Node/TS, Python, Java/JVM and Rust). For Go, inspect `evidence.goLimiters` and `evidence.requestBounds` for limiter configuration, connection caps, body sizes and batch limits. These signals leave request-path enforcement unverified. `project.appliedRules.skipped` explains coverage gaps, including in mixed-language projects.
+
 ```bash
 node infra-lens/bin/infra-lens.mjs scan . --save
 node infra-lens/bin/infra-lens.mjs changes --json
@@ -151,7 +155,9 @@ node infra-lens/bin/infra-lens.mjs findings --spec assessed.json --profile publi
 node infra-lens/bin/infra-lens.mjs build-ui --spec assessed.json --out assessed.html
 ```
 
-To replay the [eight-project regression suite](scripts/oss-regression/README.md) from a source checkout, run `pnpm run test:oss`. It fetches pinned Git objects and checks scans, source evidence and deployment decisions. Subsequent runs can use `pnpm run test:oss:offline`.
+See [evidence in adoption reviews](docs/assessment-evidence.md) for focused reviews, scenario estimates, scoped provider agreements, measured performance, ticket routing and offline checks of operational guidance.
+
+To replay the [16-project regression suite](scripts/oss-regression/README.md) from a source checkout, run `pnpm run test:oss`. It fetches pinned Git objects and checks scans, source evidence and deployment decisions. Subsequent runs can use `pnpm run test:oss:offline`.
 
 ### Query, simulate, and export
 
@@ -167,6 +173,7 @@ il findings --sev critical --ndjson | jq -r '"\(.id)\t\(.file)\t\(.title)"'
 # Auto-layout and failure reachability
 il layout --force --out layout.json
 il blast-radius --env recommended --node db --json
+il path --env staging --from browser --to db --max-hops 3
 
 # Capacity and monthly cost math
 il capacity --maxInstances 2 --apiPool 5 --tier standard
@@ -186,7 +193,7 @@ Run `node infra-lens/bin/infra-lens.mjs help` for all commands and options.
 
 ## MCP and `mcpfs`
 
-`infra-lens mcp` runs a local stdio JSON-RPC 2.0 server exposing **20 tools**, **`12 + 2N + V` virtual resources** (`summary.md`, `findings.ndjson`, `tickets-jira.csv`, `topology-<env>.json`, `diagram-<env>.mmd`, `internals-<viewId>.json`, plus `coverage.json` on scanned specs), and 2 prompts. See the [MCP scope decision](docs/mcp-scope.md) for what stays in the server versus the client.
+`infra-lens mcp` runs a local stdio JSON-RPC 2.0 server exposing **21 tools**, **`12 + 2N + V` virtual resources** (`summary.md`, `findings.ndjson`, `tickets-jira.csv`, `topology-<env>.json`, `diagram-<env>.mmd`, `internals-<viewId>.json`, plus `coverage.json` on scanned specs), and 2 prompts. See the [MCP scope decision](docs/mcp-scope.md) for what stays in the server versus the client.
 
 ### Client config
 
@@ -221,7 +228,7 @@ node infra-lens/bin/infra-lens.mjs materialize --spec infra-lens/examples/acme-s
 ```
 
 <details>
-<summary>All 20 MCP tools</summary>
+<summary>All 21 MCP tools</summary>
 
 | Tool | Purpose |
 | :--- | :--- |
@@ -242,7 +249,8 @@ node infra-lens/bin/infra-lens.mjs materialize --spec infra-lens/examples/acme-s
 | `infra_self_hosted` | Read self-hosted playbook and cloud graduation triggers |
 | `infra_scan_repo` | Scan a local repository into a starter spec |
 | `infra_layout` | Auto-layout nodes, zones, and orthogonal edges |
-| `infra_blast_radius` | Trace single-node failure reachability across L2/L3 views |
+| [`infra_blast_radius`](infra-lens/README.md#trace-impact-with-evidence) | Trace one node through a view with citations, explicit inferences, contacts, findings and gaps in observed dependencies |
+| [`infra_path`](infra-lens/README.md#find-a-directed-path) | Find a shortest directed path in one view, with evidence for every hop, alternatives and explicit search limits |
 | `infra_export_mermaid` | Export an environment, child view, or all views as Mermaid |
 | `infra_changes` | Diff two persisted scan graphs over time |
 
@@ -301,7 +309,7 @@ flowchart LR
 
 ### Process and concurrency model
 
-`infra-lens mcp` handles one request at a time per process. It checks the spec's file identity, size and timestamps and reloads the JSON when they change. If the current file is unreadable, `infra_why_finding` returns an error to avoid quoting a stale snapshot. For concurrent clients, run one MCP process per client against the same read-only spec.
+`infra-lens mcp` handles one request at a time per process. It checks the spec's file identity, size and timestamps and reloads the JSON when they change. If the current file is unreadable, `infra_why_finding`, `infra_blast_radius` and `infra_path` return an error to avoid quoting a stale snapshot. For concurrent clients, run one MCP process per client against the same read-only spec.
 
 ```mermaid
 flowchart TB

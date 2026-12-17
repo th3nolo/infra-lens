@@ -37,6 +37,7 @@ export function isScriptSource(path) {
 
 // A path can serve more than one purpose (e.g. setup.py, compose.yaml).
 const CONFIG_TYPES = {
+  codeowners: /^(?:\.github\/|docs\/)?CODEOWNERS$/,
   manifest: /(^|\/)(package\.json|pyproject\.toml|setup\.py|requirements[^/]*\.txt|Pipfile|go\.mod|pom\.xml|build\.gradle(\.kts)?|Cargo\.toml)$|\.(csproj|fsproj|sln)$/i,
   build: /(^|\/)(Makefile|Kbuild(\.include)?|Kconfig)$/,
   yaml: /\.ya?ml$/i,
