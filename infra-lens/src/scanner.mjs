@@ -8,7 +8,7 @@ import { kernelProfile, sourceProfile } from "./source-profile.mjs";
 import { controlPattern, createControls, describeControls, inspectControls } from "./control-evidence.mjs";
 import { inspectGo, listenerRank } from "./go-evidence.mjs";
 import { inspectEntry, scopeControls } from "./scoped-controls.mjs";
-import { collectCI } from "./ci-coverage.mjs";
+import { ciComposeCandidate, collectCI } from "./ci-coverage.mjs";
 import { identifyScan, sourceRecord } from "./snapshot-identity.mjs";
 import { assessObservation, assessmentChecklist } from "./assessment.mjs";
 import { beginRevision, captureExcerpts, scanMetadata } from "./scan-provenance.mjs";
@@ -563,9 +563,13 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
   let checkedNativeSources = false;
   let rootNamesHaveMcp = false;
 
-  const coverage = scanInputs(root, ({ path, language, types, product, tooling, utility, fragment, text, bytes, vendor, buildInput }) => {
-    revision?.check(path, bytes);
-    sourceInventory[path] = sourceRecord(bytes);
+  const deferredCompose = new Map(), composeOrder = new Map();
+  function analyze(input, replay = false) {
+    const { path, language, types, product, tooling, utility, fragment, text, bytes, vendor, buildInput } = input;
+    if (!replay) {
+      revision?.check(path, bytes);
+      sourceInventory[path] = sourceRecord(bytes);
+    }
     if (vendor) {
       if (includeVendored && NATIVE_LANGUAGES.has(language) && language !== "Assembly") {
         for (const { rule, evidence, title, impact, fix } of checkNativeCalls(path, text)) {
@@ -607,7 +611,16 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
       if (includeExcerpts && sites.length) captureExcerpts(excerpts, bytes, sites.map(f => f.evidence));
       for (const finding of sites) nativeFindings.push(finding);
     }
-    ci.inspect(path, text, types);
+    if (!replay) {
+      ci.inspect(path, text, types);
+      if (product && types.has("compose")) {
+        composeOrder.set(path, composeOrder.size);
+        if (ciComposeCandidate(path, text)) {
+          deferredCompose.set(path, input);
+          return;
+        }
+      }
+    }
     if (types.has("ci") && !tooling && /^(?:\.github\/|\.gitea\/|\.gitlab-ci\.|\.circleci\/|azure-pipelines\.|bitbucket-pipelines\.)/.test(path)) {
       record("ci");
       hit("ciJobs", /^[ \t]*(jobs|stages|steps|script)\s*:/im);
@@ -739,7 +752,12 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
         }
       }
     }
-  }, { included: explicitlyIncluded, includes, vendorTrees: vendored.trees, includeVendored });
+  }
+  const coverage = scanInputs(root, analyze, { included: explicitlyIncluded, includes, vendorTrees: vendored.trees, includeVendored });
+  const ciComposeBuilders = ci.composeBuilders(new Set(deferredCompose.keys()));
+  for (const [path, input] of deferredCompose) if (!ciComposeBuilders.has(path)) analyze(input, true);
+  // An uncorroborated candidate keeps its original precedence among product Compose files.
+  if (deferredCompose.size) byType.compose?.sort((a, b) => composeOrder.get(a) - composeOrder.get(b));
   for (const [path, workflow] of helperCalls) {
     if (!imageCommands.has(path)) continue;
     signals.indirectBuild = { status: "indirect-unverified", workflow, command: imageCommands.get(path) };
@@ -747,7 +765,7 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
   }
   return {
     vendored, goFiles, odooAddons, sourceInventory,
-    coverage, excerpts, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls, entries, ci,
+    coverage, excerpts, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls, entries, ci, ciComposeBuilders,
     versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities, dataDeclarations, ownerFiles, rootNamesHaveMcp,
     goListeners, embeddedStores, requestBounds, goLimiters,
   };
@@ -1005,7 +1023,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   const includeVendored = opts?.includeVendored === true;
   const {
     vendored, goFiles, odooAddons, sourceInventory,
-    coverage, excerpts, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls, entries, ci,
+    coverage, excerpts, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls, entries, ci, ciComposeBuilders,
     versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities, dataDeclarations, ownerFiles, rootNamesHaveMcp,
     goListeners, embeddedStores, requestBounds, goLimiters,
   } = collectEvidence(root, name, revision, includeExcerpts, includeVendored);
@@ -1088,6 +1106,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     httpServer: hasHttpServer,
     ci: ciFiles.length > 0,
     imageCoverage,
+    ...(ciComposeBuilders.size ? { ciComposeBuilders: [...ciComposeBuilders.values()] } : {}),
     files: {
       ...signalFiles,
       deployManifest: [...composeFiles, ...(byType.kubernetes || []), ...(byType.helm || []), ...(byType.kustomize || []), ...(byType.cloudformation || [])],
@@ -1571,7 +1590,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     ...(native.unresolved.length ? [`- **Unresolved build references** ${native.unresolved.length} (see evidence.unresolvedBuildReferences)`] : []),
     `- **Deployment manifests** ${evidence.files.deployManifest.join(", ") || "Not detected"}`,
     `- **Infrastructure as code** ${iacTools.join(", ") || "Not detected"}`,
-    `- **CI workflows** ${ciFiles.length} · **Dockerfiles** ${dockerfiles.length} · **Compose files** ${composeFiles.length}`,
+    `- **CI workflows** ${ciFiles.length} · **Dockerfiles** ${dockerfiles.length} · **Compose files** ${composeFiles.length}${ciComposeBuilders.size ? ` product, ${ciComposeBuilders.size} CI builders` : ""}`,
     ...imageCoverage.artifacts.map(a => "- Image `" + a.file + "` · Build " + a.status + " · PR " + a.pullRequest +
       " · Smoke " + a.smoke + " · Run " + a.success + a.builds.map(b => " · " + b.events.join("/") + " at `" + b.file + ":" + b.line + "`").join("")),
     ...imageCoverage.unresolved.slice(0, 12).map(u => "- Build unresolved · " + u.reason + " at `" + u.file + (u.line ? ":" + u.line : "") + "`"),
