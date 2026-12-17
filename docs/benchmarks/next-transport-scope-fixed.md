@@ -26,3 +26,10 @@ The internal trace server remains auxiliary evidence. The separate
 `@next/mcp` library's handler constructor is recorded without a listener or
 deployment claim. No client edges inherit a network protocol from those
 sources just because they are in the same repository.
+
+The FastAPI corpus fixture at `a79cf1cd4c4b3884b24a9361844726736ae423fb`
+retains its inferred three-hop client-to-PostgreSQL path. It now passes
+through the backend rather than the larger frontend. The backend service
+declares the database URL and its own Traefik router in `compose.yml`;
+`backend/pyproject.toml` also declares Psycopg. These are source signals,
+not evidence that the proxy or database was reached at runtime.

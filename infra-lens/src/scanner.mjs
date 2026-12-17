@@ -1514,9 +1514,19 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     }
   }
 
-  // Zone 3: Datastores & Queues
+  // Zone 3: Datastores & Queues. The largest inventory package is not
+  // necessarily reachable through the proxy. If the selected source server
+  // owns a datastore signal and is paired with the proxy, use that scoped
+  // entry; this remains an inferred connection, not a routing receipt.
+  const routedServer = hasProxy && serverOwner && nodesByDir.get(serverOwner.dir);
+  const reachesFromProxy = app => Boolean(proxyNode && app && edges.some(e => e.from === proxyNode.id && e.to === app.id));
+  const primaryIsRouted = reachesFromProxy(primaryApp);
+  const serverIsRouted = reachesFromProxy(routedServer);
   datastores.forEach((ds, idx) => {
     const y = 76 + idx * rowPitch;
+    const serverOwnsSignal = serverIsRouted && ds.files.some(file =>
+      file === routedServer.manifest || ownerBySource.get(file)?.dir === serverOwner.dir);
+    const scopedDataApp = !primaryIsRouted && serverOwnsSignal ? routedServer : primaryApp;
     const dsNode = {
       id: ds.id,
       x: dataColX,
@@ -1526,7 +1536,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
       label: trunc(ds.label, 22),
       sub: trunc(ds.sub, 26),
       status: "warn",
-      repo: primaryApp?.repo || "cross",
+      repo: scopedDataApp?.repo || "cross",
       badge: trunc(ds.badge, 18),
       role: `${ds.sub} persistence / messaging layer`,
       tech: ds.tech,
@@ -1536,13 +1546,15 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     };
     nodes.push(dsNode);
     const isQueue = ds.id.startsWith("queue-");
-    if (primaryApp) {
-      const evidence = dataDeclarations.get(primaryApp.manifest + ":" + ds.key);
+    if (scopedDataApp) {
+      const evidence = dataDeclarations.get(scopedDataApp.manifest + ":" + ds.key);
       const provenance = evidence ? { evidence } : {
         inferred: true,
-        reason: `${ds.label} appears in ${ds.files[0]}. Its use by the primary package is assumed.`,
+        reason: scopedDataApp === primaryApp
+          ? `${ds.label} appears in ${ds.files[0]}. Its use by the primary package is assumed.`
+          : `${ds.label} has a signal under ${scopedDataApp.location}. Its use by that source server is inferred.`,
       };
-      const edge = buildOrthogonalEdge(primaryApp, dsNode, isQueue ? "Async Queue" : "Data Access",
+      const edge = buildOrthogonalEdge(scopedDataApp, dsNode, isQueue ? "Async Queue" : "Data Access",
         [isQueue ? "outbound" : "browser"], provenance, idx, datastores.length);
       edge.lx = dataColX - 80;
       edges.push(edge);

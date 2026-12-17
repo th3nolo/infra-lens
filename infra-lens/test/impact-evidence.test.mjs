@@ -440,3 +440,21 @@ test("a real MCP host is retained without permitting another package or a log to
   assert.doesNotMatch(spec.project.kindSignal, /localhost|non-loopback/);
   assert.deepEqual(env.edges.filter(edge => edge.label === "JSON-RPC").map(edge => edge.to), ["pkg-host"]);
 });
+
+test("a scoped FastAPI proxy entry retains its inferred Postgres path without routing the frontend by size", t => {
+  const { repo } = fixture(t, {
+    "frontend/package.json": '{"name":"frontend"}',
+    "frontend/src/one.js": "export const one = 1;",
+    "frontend/src/two.js": "export const two = 2;",
+    "frontend/src/three.js": "export const three = 3;",
+    "backend/pyproject.toml": '[project]\nname = "backend"\ndependencies = ["fastapi","psycopg"]\n',
+    "backend/app/main.py": "from fastapi import FastAPI\napp = FastAPI()\n",
+    "compose.yml": "services:\n  proxy:\n    image: traefik\n  db:\n    image: postgres\n",
+  });
+  const spec = scanRepository(repo);
+  const route = dispatchTool(spec, "infra_path", { from: "client", to: "db-pg" });
+  assert.deepEqual(route.nodes, ["client", "proxy", "pkg-backend", "db-pg"]);
+  assert.ok(route.edges.every(edge => edge.inferred && edge.reason && !edge.evidence));
+  assert.match(route.edges[2].reason, /under backend/);
+  assert.ok(!spec.environments.detected.edges.some(edge => edge.from === "proxy" && edge.to === "pkg-frontend"));
+});
