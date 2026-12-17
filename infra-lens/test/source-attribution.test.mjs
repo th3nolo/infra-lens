@@ -470,3 +470,125 @@ test("same license or a commented/duplicated sibling declaration does not unquar
     assert.ok(result.vendored.trees.some(tree => tree.path === "clang"));
   }
 });
+
+const runtimesCMake = [
+  "project(Runtimes C CXX ASM)",
+  'set(LLVM_SUPPORTED_RUNTIMES "libcxx;mismatch;third-party;runtime-only")',
+  'set(LLVM_EXTERNAL_${canon_name}_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../${proj}")',
+].join("\n");
+
+function runtimeFixture(build = runtimesCMake) {
+  const files = workspaceFixture(workspaceCMake +
+    '\nset(LLVM_SUPPORTED_RUNTIMES "libcxx;mismatch;third-party;core-only")');
+  files["runtimes/CMakeLists.txt"] = build;
+  for (const path of ["libcxx", "mismatch", "core-only", "runtime-only", "libcxx/third-party", "libcxx/imported"]) {
+    files[path + "/LICENSE.TXT"] = (path === "mismatch" || path === "libcxx/imported")
+      ? "Separate upstream grant" : workspaceGrant + "Legacy notices follow.";
+    files[path + "/CMakeLists.txt"] = "project(Component)";
+    files[path + "/source.c"] = native;
+  }
+  return files;
+}
+
+test("declared LLVM runtimes with notices remain owned, while uncorroborated and embedded sources stay vendored", t => {
+  const {repo, check} = tree(t, runtimeFixture());
+  const cliResult = JSON.parse(execFileSync(process.execPath, [cli, "scan", "--include-vendored", repo, "--json"], {encoding: "utf8"}));
+  const mcpResult = dispatchTool({}, "infra_scan_repo", {repoPath: repo, includeVendored: true});
+  for (const result of [cliResult, mcpResult]) {
+    assert.ok(result.findings.some(f => f.evidence.file === "libcxx/source.c"));
+    assert.deepEqual(result.vendored.trees.map(tree => tree.path), [
+      "clang/embedded", "core-only", "libcxx/imported", "libcxx/third-party",
+      "mismatch", "other", "runtime-only", "third-party", "unmatched",
+    ]);
+    assert.ok(result.vendored.findings.some(f => f.evidence.file === "libcxx/imported/source.c"));
+    check(result);
+  }
+});
+
+test("LLVM runtime attribution fails closed if declaration or sibling mapping is ambiguous", t => {
+  for (const build of [
+    runtimesCMake.replace('/../', '/../../'),
+    'message(STATUS [=[\n' + runtimesCMake + '\n]=])',
+    'message(STATUS "hidden\n' + runtimesCMake.replaceAll('"', '\\"') + '\n")',
+    '#[=[\n' + runtimesCMake + '\n]=]',
+    runtimesCMake + '\nSeT( LLVM_SUPPORTED_RUNTIMES\t"other")',
+    runtimesCMake.replace('"libcxx;', '"${runtime};'),
+  ]) {
+    const {repo} = tree(t, runtimeFixture(build));
+    const result = scanRepository(repo);
+    assert.ok(result.vendored.trees.some(tree => tree.path === "libcxx"));
+    assert.ok(result.findings.some(f => f.evidence.file === "clang/source.c"));
+  }
+});
+
+const shortGrant = [
+  "LLVM System Interface Library",
+  "-----------------------------",
+  "",
+  "Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.",
+  "See https://llvm.org/LICENSE.txt for license information.",
+  "SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception",
+].join("\n");
+
+function llvmNestedFixture() {
+  const files = workspaceFixture(workspaceCMake + [
+    "\nadd_subdirectory(include)",
+    "if(LLVM_INCLUDE_TESTS)",
+    "  add_subdirectory(utils/lit)",
+    "endif()",
+    "add_subdirectory(external)",
+    "add_subdirectory(vendor)",
+    "add_subdirectory(other)",  // No LLVM status without independent license evidence.
+  ].join("\n"));
+  files["llvm/include/CMakeLists.txt"] = "add_subdirectory(llvm)";
+  files["llvm/include/llvm/CMakeLists.txt"] = "add_subdirectory(Support)";
+  const components = {
+    "llvm/utils/lit": workspaceGrant,
+    "llvm/include/llvm/Support": shortGrant,
+    "llvm/utils/unlisted": workspaceGrant,
+    "llvm/external": "Unrelated external grant",
+    "llvm/vendor": workspaceGrant,
+    "llvm/other": "SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception",
+    "llvm/utils/lit/embedded": "Embedded dependency license",
+  };
+  for (const [p, license] of Object.entries(components)) {
+    files[p + "/LICENSE.TXT"] = license;
+    files[p + "/CMakeLists.txt"] = "project(Component)";
+    files[p + "/source.c"] = native;
+  }
+  return files;
+}
+
+test("a literal LLVM core path and project license keep nested components in product coverage", t => {
+  const {repo, check} = tree(t, llvmNestedFixture());
+  const fromCli = JSON.parse(execFileSync(process.execPath, [cli, "scan", "--include-vendored", repo, "--json"], {encoding: "utf8"}));
+  const fromMcp = dispatchTool({}, "infra_scan_repo", {repoPath: repo, includeVendored: true});
+  for (const result of [fromCli, fromMcp]) {
+    for (const p of ["llvm/utils/lit", "llvm/include/llvm/Support"]) {
+      assert.ok(result.findings.some(f => f.evidence.file === p + "/source.c"));
+    }
+    for (const p of ["llvm/utils/unlisted", "llvm/other", "llvm/external", "llvm/vendor", "llvm/utils/lit/embedded"]) {
+      assert.ok(result.vendored.trees.some(v => v.path === p));
+      assert.ok(!result.findings.some(f => f.evidence.file === p + "/source.c"));
+    }
+    check(result);
+  }
+});
+
+test("an LLVM nested license does not override a missing or nonliteral build declaration", t => {
+  for (const marker of [
+    "# add_subdirectory(Support)",
+    "add_subdirectory(${unknown})",
+    "add_subdirectory(../llvm/Support)",
+    "#[=[\nadd_subdirectory(Support)\n]=]",
+    "message([=[\nadd_subdirectory(Support)\n]=])",
+    "message(\nadd_subdirectory(Support)\n)",
+  ]) {
+    const files = llvmNestedFixture();
+    files["llvm/include/llvm/CMakeLists.txt"] = marker;
+    const {repo} = tree(t, files);
+    const result = scanRepository(repo);
+    assert.ok(result.vendored.trees.some(tree => tree.path === "llvm/include/llvm/Support"));
+    assert.ok(result.findings.some(f => f.evidence.file === "llvm/utils/lit/source.c"));
+  }
+});

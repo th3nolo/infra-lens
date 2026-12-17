@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { extname, join, posix } from "node:path";
 import { detectNativeWorkspace, LICENSE_MARKER } from "./native-workspace.mjs";
 import { recordEmbeddedAssets } from "./go-packages.mjs";
+import { pollyVendorMarkers } from "./polly-vendor.mjs";
 
 const IGNORE_DIRS = new Set([
   ".git", "node_modules", ".next", "dist", ".venv", "venv",
@@ -122,9 +123,10 @@ function* walk(root, skipped, includes, buildPaths, vendorTrees) {
       const named = /(?:^|\/)(?:vendor|third[_-]party)$/i.test(path);
       const build = entries.find(e => e.isFile() && e.name === "CMakeLists.txt");
       const license = entries.find(e => e.isFile() && LICENSE_MARKER.test(e.name));
-      if (named || (build && license && !workspaceOwns?.(path, license.name))) {
-        vendor = { path, basis: named ? "directory" : "build-and-license",
-          markers: named ? [] : [build.name, license.name], fileCount: 0, nativeFiles: [] };
+      const mirrored = workspaceOwns && license && pollyVendorMarkers(root, path, license.name);
+      if (named || mirrored || (build && license && !workspaceOwns?.(path, license.name))) {
+        vendor = { path, basis: named ? "directory" : mirrored ? "declared-upstream-mirror" : "build-and-license",
+          markers: named ? [] : mirrored || [build.name, license.name], fileCount: 0, nativeFiles: [] };
         vendorTrees.push(vendor);
       }
     }
