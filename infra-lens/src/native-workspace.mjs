@@ -5,7 +5,7 @@ export const LICENSE_MARKER = /^(?:COPYING|LICEN[CS]E)(?:\.txt|\.md)?$/i;
 
 // Inspect only bounded text from regular files. These are format markers,
 // never instructions to execute CMake or accept a new path.
-function readMarker(root, path, limit) {
+export function readMarker(root, path, limit) {
   let fd;
   try {
     fd = openSync(join(root, path), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | constants.O_NONBLOCK);
