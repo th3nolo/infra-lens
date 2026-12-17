@@ -1363,6 +1363,14 @@ export function edgeProvenance(edge) {
   const build = edge.buildResolution === "declared-default" && edge.definitions?.length
     ? { buildResolution: edge.buildResolution, definitions: edge.definitions, source: edge.source } : {};
   const ref = edgeReference(edge);
+  const { revision, declarationBlob, targetBlob } = edge.pinnedBuild || {};
+  const pin = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+  if (ref && edge.buildResolution === "declared-moz-build" &&
+      [revision, declarationBlob, targetBlob].every(value => typeof value === "string" && pin.test(value))) {
+    return { reference: { file: ref.file, line: ref.line, kind: ref.kind || "build" },
+      buildResolution: edge.buildResolution, pinnedBuild: { revision, declarationBlob, targetBlob }, source: edge.source,
+      reason: "Pinned static declaration; configured build activation was not evaluated.", inferred: false };
+  }
   if (ref && typeof ref.excerpt === "string" && ref.excerpt.trim()) {
     return { ...build, evidence: { ...ref, kind: ref.kind || "declaration" } };
   }

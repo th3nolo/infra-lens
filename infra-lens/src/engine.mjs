@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { join, resolve } from "node:path";
 import * as core from "./core.mjs";
 import { autoLayoutSpec, autoLayoutView } from "./layout.mjs";
+import { firefoxSpec } from "./firefox-spec.mjs";
 import { scanRepository, VALID_REPO_KINDS } from "./scanner.mjs";
 import { discoverRepository } from "./repo-discovery.mjs";
 import { whyFinding } from "./why-finding.mjs";
@@ -344,14 +345,16 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: "infra_scan_repo",
-    description: "Generate an architecture spec with source evidence, or inventory pinned Git build signals with mode=discover. Requires host repository access.",
+    description: "Generate an architecture spec with source evidence, inventory pinned Git build signals with mode=discover, or produce a pinned Firefox build slice with mode=firefox-build. Requires host repository access.",
     inputSchema: {
       type: "object",
       required: ["repoPath"],
       properties: {
         repoPath: { type: "string", description: "Absolute or relative path to the repository to scan" },
-        mode: { type: "string", enum: ["scan", "discover"], default: "scan", description: "Use discover for an offline pinned inventory without reading source." },
-        revision: { type: "string", description: "Full commit ID, valid only with mode=discover. Defaults to local HEAD." },
+        mode: { type: "string", enum: ["scan", "discover", "firefox-build"], default: "scan", description: "Use discover for an offline pinned inventory without reading source." },
+        revision: { type: "string", description: "Full commit ID required with mode=firefox-build. With mode=discover, defaults to local HEAD." },
+        buildFile: { type: "string", description: "Optional moz.build path; Firefox mode only, paired with buildTarget" },
+        buildTarget: { type: "string", description: "Optional scoped target path; Firefox mode only, paired with buildFile" },
         projectName: { type: "string", description: "Display name for the project" },
         orgName: { type: "string", description: "Organization name (optional)" },
         kind: { type: "string", enum: VALID_REPO_KINDS, description: "Optional override for repository kind classification" },
@@ -549,6 +552,7 @@ export function dispatchTool(spec, name, args = {}, { readOnly = spec?.readOnly 
       return core.querySelfHosted(spec);
     case "infra_scan_repo":
       if (args.mode === "discover") return discoverRepository(args.repoPath, args.revision);
+      if (args.mode === "firefox-build") return firefoxSpec(args.repoPath, args);
       if ((args.mode !== undefined && args.mode !== "scan") || args.revision !== undefined) {
         throw new Error("Use mode=discover for a pinned revision, or mode=scan for an ordinary scan.");
       }

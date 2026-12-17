@@ -37,6 +37,7 @@ import {
   whyFinding,
 } from "../src/engine.mjs";
 import { buildResources, runMcpServer } from "../src/mcp-server.mjs";
+import { firefoxSpec } from "../src/firefox-spec.mjs";
 import { scanRepository, VALID_REPO_KINDS } from "../src/scanner.mjs";
 import { describeCoverage } from "../src/scan-inputs.mjs";
 import { renderStudioHtml } from "../src/ui-template.mjs";
@@ -253,6 +254,7 @@ function printHelp() {
     "  tickets             [--format json|jira-csv|linear-csv|md] [--owner operator|maintainer|reviewer] [--scope deployment|upstream|review] [--work-type verification|hardening|defect|review] [--sev ...] [--repo ...] [--from|--fromEnv <A> --to|--toEnv <B>] [--out <file>]",
     "  self-hosted         Inspect self-hosted/bare-metal playbook & cloud graduation triggers",
     `  scan [repoPath]     [--repoPath <dir>] [--name|--projectName <project>] [--org|--orgName <org>] [--kind ${VALID_REPO_KINDS.join("|")}] [--include-excerpts] [--include-vendored] [--save] [--state <dir>] [--since <prev.json>] [--out <spec.json>]`,
+    "  scan <repoPath> --mode firefox-build --revision <commit> [--build-file <path> --build-target <path>] [--out <spec.json>] Pinned Firefox build slice",
     "  repo-discover <repoPath> [--revision <commit>] Inventory pinned build-file and workspace signals as JSON",
     `  go-resolve          --catalog <file.json> [--from <catalog-id>] [--import <exact-go-package>] [--out <report.json>]`,
     "  changes             [--project <id>] [--spec <cur.json>] [--previous <prev.json>] [--state <dir>] [--json|--ndjson|--tsv|--md] Diff two persisted repository scan graphs over time",
@@ -649,6 +651,17 @@ try {
         const data = JSON.stringify(discoverRepository(resolve(target), merged.revision), null, 2) + "\n";
         if (merged.out) writeFileSync(resolve(merged.out), data, "utf8");
         else process.stdout.write(data);
+        break;
+      }
+      if (merged.mode === "firefox-build") {
+        const spec = firefoxSpec(target, {
+          revision: merged.revision, buildFile: merged["build-file"] ?? merged.buildFile,
+          buildTarget: merged["build-target"] ?? merged.buildTarget,
+          projectName: merged.projectName || merged.name, orgName: merged.orgName || merged.org,
+        });
+        const json = JSON.stringify(spec, null, 2) + "\n";
+        if (merged.out) writeFileSync(resolve(merged.out), json, "utf8");
+        else process.stdout.write(json);
         break;
       }
       if ((merged.mode !== undefined && merged.mode !== "scan") || merged.revision !== undefined) {

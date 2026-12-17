@@ -13,6 +13,18 @@ COMMIT = re.compile(r"(?:[a-f0-9]{40}|[a-f0-9]{64})\Z")
 PATH = re.compile(r"[A-Za-z0-9_.+@-]+(?:/[A-Za-z0-9_.+@-]+)*\Z")
 VENDOR = "third_party/libwebrtc/README.mozilla.last-vendor"
 LIMIT = 512 * 1024
+MEDIA = "dom/media/moz.build"
+WEBRTC = "dom/media/webrtc/moz.build"
+LIBWEBRTC = "third_party/libwebrtc/moz.build"
+ADAPTATION = "third_party/libwebrtc/api/adaptation/resource_adaptation_api_gn/moz.build"
+WEBRTC_PAIRS = (
+    (MEDIA, WEBRTC),
+    (MEDIA, LIBWEBRTC),
+    (WEBRTC, "dom/media/webrtc/third_party_build/webrtc.mozbuild"),
+    (LIBWEBRTC, ADAPTATION),
+    (ADAPTATION, "third_party/libwebrtc/api/adaptation/resource.cc"),
+)
+GENERATED_MARKER = "This moz.build was AUTOMATICALLY GENERATED from a GN config,"
 
 
 def safe_path(value):
@@ -54,7 +66,7 @@ def resolve_path(file, target):
     return stripped if target.startswith("/") else posixpath.join(posixpath.dirname(file), stripped)
 
 
-def declarations(source, file):
+def declarations(source, file, graph=False):
     module = ast.parse(source, filename=file)
     top = {id(node) for node in module.body}
     parents = {id(child): node for node in ast.walk(module) for child in ast.iter_child_nodes(node)}
@@ -66,9 +78,13 @@ def declarations(source, file):
             dest = call.args[0] if len(call.args) == 1 and not call.keywords else None
             candidates.append(("include", dest))
         elif (isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name)
-              and node.target.id == "DIRS" and isinstance(node.op, ast.Add)):
+              and isinstance(node.op, ast.Add)):
             items = node.value.elts if isinstance(node.value, ast.List) else [None]
-            candidates.extend(("directory", item) for item in items)
+            kind = {"DIRS": "directory"}
+            if graph:
+                kind.update(LOCAL_INCLUDES="header-search", UNIFIED_SOURCES="source")
+            if node.target.id in kind:
+                candidates.extend((kind[node.target.id], item) for item in items)
         ancestor = parents.get(id(node))
         guards = []
         while candidates and ancestor is not None:
@@ -78,13 +94,61 @@ def declarations(source, file):
         for kind, item in candidates:
             target = (resolve_path(file, item.value) if isinstance(item, ast.Constant)
                       and isinstance(item.value, str) else None)
-            if target and kind == "directory":
+            if target and kind in ("directory", "header-search"):
                 target += "/moz.build"
-            if target and not target.endswith(("/moz.build", ".mozbuild")) and target != "moz.build":
+            if target and kind != "source" and not build_file(target):
                 target = None
             yield {"kind": kind, "line": item.lineno if item is not None else node.lineno,
                    "target": target, "context": "top_level" if id(node) in top else "unknown",
                    "guardLines": guards[::-1], "status": "declared" if target else "unresolved"}
+
+
+def build_file(path):
+    return posixpath.basename(path) == "moz.build" or path.endswith(".mozbuild")
+
+
+def vendor_graph(root, revision, pairs):
+    records = {}
+    tables = {}
+    matches = []
+    gaps = []
+
+    def read(path):
+        if path not in records:
+            found = blob(root, revision, path)
+            if found is None:
+                records[path] = None
+            else:
+                digest, source = found
+                marker = next((i for i, line in enumerate(source.splitlines()[:12], 1)
+                               if line.strip().startswith("### " + GENERATED_MARKER)), None)
+                records[path] = ({"file": path, "blob": digest, "buildFile": build_file(path),
+                                  "generatedLine": marker if build_file(path) else None}, source)
+        return records[path]
+
+    for path, target in pairs:
+        record = read(path)
+        if record is None:
+            gaps.append({"file": path, "target": target, "reason": "source-missing"})
+            continue
+        if path not in tables:
+            tables[path] = list(declarations(record[1], path, graph=True))
+        found = [row for row in tables[path] if row["target"] == target]
+        if len(found) > 16:
+            gaps.append({"file": path, "target": target, "reason": "declaration-limit"})
+            continue
+        if not found:
+            gaps.append({"file": path, "target": target, "reason": "no-matching-literal"})
+            continue
+        destination = read(target)
+        for row in found:
+            matches.append({**row, "file": path, "blob": record[0]["blob"],
+                            "targetBlob": destination[0]["blob"] if destination else None,
+                            "status": "target_unavailable" if not destination else row["status"]})
+    return {"revision": revision,
+            "files": [value[0] for value in records.values() if value],
+            "declarations": matches, "gaps": gaps,
+            "mozWebrtcVendoring": vendoring(root, revision)}
 
 
 def vendoring(root, revision):
@@ -109,7 +173,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("root", help="local Git checkout root")
     ap.add_argument("--revision", required=True, help="full immutable Git commit")
-    ap.add_argument("--file", required=True, help="tracked moz.build or .mozbuild file")
+    ap.add_argument("--file", help="tracked moz.build or .mozbuild file")
+    ap.add_argument("--graph", action="store_true", help="emit the focused graph evidence records")
     ap.add_argument("--target", help="only report/verify the named repository-relative target file")
     args = ap.parse_args()
     try:
@@ -120,10 +185,18 @@ def main():
             raise ValueError("Pass the Git checkout root")
         if git(args.root, "rev-parse", "--verify", revision + "^{commit}").strip().decode() != revision:
             raise ValueError("Revision must identify the exact commit")
-        if not safe_path(args.file) or not (
-            posixpath.basename(args.file) == "moz.build" or args.file.endswith(".mozbuild")
-        ) or (args.target and not safe_path(args.target)):
+        if args.graph and not args.file and not args.target:
+            print(json.dumps(vendor_graph(args.root, revision, WEBRTC_PAIRS)))
+            return 0
+        if not args.file or not safe_path(args.file) or not build_file(args.file) or (
+            args.target is not None and not safe_path(args.target)
+        ):
             raise ValueError("Pass safe repository-relative moz.build paths")
+        if args.graph:
+            if not args.target:
+                raise ValueError("Pass --file and --target together with --graph")
+            print(json.dumps(vendor_graph(args.root, revision, [(args.file, args.target)])))
+            return 0
         found = blob(args.root, revision, args.file)
         if not found:
             raise ValueError("Source is missing at the requested commit")
