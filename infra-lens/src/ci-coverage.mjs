@@ -38,6 +38,49 @@ function composeTargets(file, lines) {
   return targets;
 }
 
+// Explicit CI scope plus a narrow Compose shape. A config with runtime
+// options, unknown top-level keys, or any image-only service is not a builder
+// candidate. Outside these paths, preserve ordinary Compose attribution.
+export function ciComposeCandidate(file, text) {
+  if (!/(?:^|\/)(?:\.ci|(?:utils?|tools)\/ci)\//.test(file)) return false;
+  const [header, ...lines] = rows(text);
+  if (header?.indent !== 0 || header.value !== "services:" || !lines.length) return false;
+  const indent = lines[0].indent;
+  let service, propertyIndent, build, image, block, buildIndent, argsIndent;
+  for (const row of lines) {
+    if (row.indent < indent || indent < 1) return false;
+    if (row.indent === indent) {
+      if (service && !(build && image)) return false;
+      if (!/^[\w.-]+:$/.test(row.value)) return false;
+      service = row.value;
+      propertyIndent = undefined;
+      build = image = false;
+      block = false;
+      buildIndent = argsIndent = undefined;
+      continue;
+    }
+    propertyIndent ??= row.indent;
+    if (row.indent < propertyIndent) return false;
+    if (row.indent > propertyIndent) {
+      if (!block) return false;
+      buildIndent ??= row.indent;
+      if (row.indent < buildIndent) return false;
+      if (row.indent === buildIndent) {
+        argsIndent = row.value === "args:" ? row.indent : undefined;
+        if (!argsIndent && !/^(?:context|dockerfile):[ \t]+["'.\w/:-]+$/.test(row.value)) return false;
+      } else if (!argsIndent || !/^[\w-]+:(?:[ \t]+.*)?$/.test(row.value)) return false;
+      continue;
+    }
+    block = false;
+    if (!image && /^image:\s+\S/.test(row.value)) image = true;
+    else if (!build && /^build:(?:\s+\S.*)?$/.test(row.value)) {
+      build = true;
+      block = row.value === "build:";
+    } else return false;
+  }
+  return Boolean(service && build && image);
+}
+
 function workflow(file, lines) {
   const github = /^(\.github|\.gitea)\/workflows\/[^/]+\.ya?ml$/i.exec(file);
   const provider = github ? github[1].slice(1) : /^\.gitlab-ci\.ya?ml$/i.test(file) ? "gitlab" :
@@ -246,5 +289,31 @@ export function collectCI() {
       pullRequest: a.builds.some(b => !b.conditional && b.events.includes("pull_request")) ? "configured" : "unknown",
     })) };
   }
-  return { inspect, assess };
+  function composeBuilders(candidates) {
+    if (!candidates.size) return new Map();
+    const built = new Map(), conflicting = new Set();
+    for (const pipeline of pipelines.values()) {
+      if (!pipeline.provider) continue;
+      for (const step of pipeline.steps) {
+        if (!step.command || step.guard === "disabled" || !/\bdocker(?:\s+|-)compose\s/.test(step.command)) continue;
+        const base = relative(".", step.directory);
+        const paths = [...step.command.matchAll(/(?:^|\s)(?:-f|--file)(?:=|\s+)("[^"]+"|'[^']+'|[^\s;&|]+)/g)]
+          .map(m => relative(base, clean(m[1])));
+        if (!paths.length) {
+          // A default-file invocation could operate on a CI-path candidate.
+          for (const path of candidates) if (base === posix.dirname(path)) conflicting.add(path);
+          continue;
+        }
+        const direct = /^docker(?:\s+|-)compose\s+(?:-f|--file)(?:=|\s+)("[^"]+"|'[^']+'|\S+)\s+(build|push)(?:\s|$)/.exec(step.command);
+        const simple = direct && paths.length === 1 && !/[;&|\x60]/.test(step.command);
+        for (const path of paths) {
+          if (!candidates.has(path)) continue;
+          if (!simple) conflicting.add(path);
+          else if (direct[2] === "build" && !built.has(path)) built.set(path, { file: step.file, line: step.line, compose: path });
+        }
+      }
+    }
+    return new Map([...built].filter(([path]) => !conflicting.has(path)));
+  }
+  return { inspect, assess, composeBuilders };
 }

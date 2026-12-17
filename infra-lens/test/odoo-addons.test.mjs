@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
@@ -101,4 +101,47 @@ test("a colocated Odoo manifest does not redress or disconnect an existing Node 
   assert.equal(incoming(after)?.label, incoming(before).label);
   assert.ok(after.environments.detected.edges.some(edge => edge.from === mixed.id && edge.kind === "odoo-depends"));
   assert.ok(!after.environments.detected.edges.some(edge => edge.from === "client" && edge.to === "pkg-digest"));
+});
+
+test("strict spec validation recognizes the scanner's Odoo manifest edges without weakening their provenance", t => {
+  const root = mkdtempSync(join(tmpdir(), "odoo-strict-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const checkout = join(root, "source");
+  const save = (file, text) => {
+    const full = join(checkout, file);
+    mkdirSync(dirname(full), { recursive: true });
+    writeFileSync(full, text);
+  };
+  save("addons/sale_management/__manifest__.py", "{'depends': ['sale']}");
+  save("addons/sale/__manifest__.py", "{'depends': []}");
+  save("addons/sale_management/package.json", '{"name":"sales-ui"}');
+  const file = join(root, "snapshot.json");
+  const validator = fileURLToPath(new URL(
+    "../../.agents/skills/infra-lens-onboarding/scripts/validate-spec.mjs", import.meta.url));
+  const validate = () => spawnSync(process.execPath, [validator, file, "--strict"], { encoding: "utf8" });
+
+  for (const flags of [[], ["--include-excerpts"]]) {
+    run("scan", checkout, "--out", file, ...flags);
+    const result = validate();
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+  }
+
+  const original = JSON.parse(readFileSync(file, "utf8"));
+  for (const corrupt of [
+    edge => { delete edge.evidence; },
+    edge => { edge.evidence.kind = "manifest"; },
+    edge => { edge.kind = "build"; },
+    edge => { edge.file = "addons/sale_management/package.json:1"; },
+    edge => { edge.evidence.line = 999; edge.file = edge.evidence.file + ":999"; },
+    edge => { edge.source = edge.evidence.file; },
+    edge => { edge.target = "unrelated"; },
+    edge => { [edge.from, edge.to] = [edge.to, edge.from]; },
+  ]) {
+    const spec = structuredClone(original);
+    corrupt(spec.environments.detected.edges.find(edge => edge.kind === "odoo-depends"));
+    writeFileSync(file, JSON.stringify(spec));
+    const result = validate();
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, /invalid edge citation|invalid Odoo addon evidence/);
+  }
 });

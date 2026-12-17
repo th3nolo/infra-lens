@@ -193,7 +193,7 @@ export function validateEvidence(spec, { sources = new Map(), requireSource = fa
         if (child && typeof child === "object") visit(child, label + "." + k);
       }
     };
-    for (const group of ["controlScopes", "imageCoverage", "controls", "go", "ciImageBuild", "goListeners", "embeddedStores", "requestBounds", "goLimiters"]) visit(spec.evidence?.[group], group);
+    for (const group of ["controlScopes", "imageCoverage", "ciComposeBuilders", "controls", "go", "ciImageBuild", "goListeners", "embeddedStores", "requestBounds", "goLimiters"]) visit(spec.evidence?.[group], group);
     for (const pkg of workspace) visit(pkg?.go?.evidence, "Go package");
   }
   for (const [i, f] of (spec.assessmentPlan?.reviews || []).entries()) {
