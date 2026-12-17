@@ -22,6 +22,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
+      - name: Check scoped coverage receipts against the frozen corpus
+        run: node docs/benchmarks/project-verified-coverage.mjs
       - name: Verify transient handling and the offline Git blob guard
         run: node --test scripts/golden-regression/git-fixtures.test.mjs
       - name: Fetch only the pinned source fixtures and verify identities

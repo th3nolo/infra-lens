@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "baselineSha256": "342b9a39e6f041db3bdf34b1a5d308f5719f04b3dbb046a8dae078f61818bb24",
+  "description": "Scoped post-baseline evidence. Unlisted accessible capabilities are not_run here; historical cells do not populate this view.",
+  "receipts": {
+    "golden-source": {
+      "scannerRevision": "17da54d4cbf51446f213c34c329844cdcb4426ad",
+      "verification": "https://github.com/th3nolo/infra-lens/actions/runs/50183020943",
+      "replay": "scripts/golden-regression/check.mjs"
+    },
+    "golden-browser": {
+      "scannerRevision": "17da54d4cbf51446f213c34c329844cdcb4426ad",
+      "verification": "https://github.com/th3nolo/infra-lens/actions/runs/50183020883",
+      "replay": "scripts/golden-regression/check-browsers.mjs"
+    },
+    "go-call-replay": {
+      "scannerRevision": "e0d2e29ea509623e4eabc6cdb2832e135482c132",
+      "verification": "https://github.com/th3nolo/infra-lens/pull/95",
+      "replay": "docs/go-repo-resolver.md",
+      "kind": "local-replay-not-golden"
+    }
+  },
+  "observations": [
+    {
+      "repository": "torvalds/linux",
+      "revision": "adc218676eef25575469234709c2d87185ca223a",
+      "receipt": "golden-source",
+      "scope": "Linux KVM Makefile chain and one C source; no kernel build or selected configuration.",
+      "features": [
+        "build_or_package_edges",
+        "directed_path",
+        "impact",
+        "strict_evidence",
+        "mcp"
+      ]
+    },
+    {
+      "repository": "odoo/odoo",
+      "revision": "33c21e0d021619d4c8fa6faf2cd1e523d77acaf8",
+      "receipt": "golden-source",
+      "scope": "Two addon manifests; sale_management → sale. No installed addons, inheritance or runtime behavior.",
+      "features": [
+        "build_or_package_edges",
+        "directed_path",
+        "impact",
+        "strict_evidence",
+        "mcp"
+      ]
+    },
+    {
+      "repository": "llvm/llvm-project",
+      "revision": "5af4b01a375a0968c986e4e671e50a29132a642f",
+      "receipt": "golden-source",
+      "scope": "Selected libc++ source, CI build Compose, and one excluded third-party source. No complete LLVM ownership scan in the gate.",
+      "features": [
+        "ownership",
+        "strict_evidence"
+      ]
+    },
+    {
+      "repository": "etcd-io/etcd",
+      "revision": "f5d605a93abe2fdfa13880aab0f1f3a4203628dd",
+      "receipt": "golden-source",
+      "scope": "Four imports at declared Raft and bbolt pins; missing pins fail closed. No MVS-selected build or runtime verification.",
+      "features": [
+        "cross_repo"
+      ]
+    },
+    {
+      "repository": "etcd-io/etcd",
+      "revision": "f5d605a93abe2fdfa13880aab0f1f3a4203628dd",
+      "receipt": "go-call-replay",
+      "scope": "Two direct StartNode calls and seven direct Open calls in the pinned inventory. CLI path equals read-only MCP for etcd server → target. No dynamic dispatch or execution attributed.",
+      "features": [
+        "symbol_calls",
+        "directed_path",
+        "mcp"
+      ]
+    },
+    {
+      "repository": "chromium/chromium",
+      "revision": "76fa3c1782406c63308c70b54f228fd39c7aaa71",
+      "receipt": "golden-browser",
+      "scope": "Gin GN trail plus separate Isolate::Allocate witness across the DEPS-pinned V8 checkout. Wrong pins and reverse path rejected; guards not evaluated.",
+      "features": [
+        "build_or_package_edges",
+        "cross_repo",
+        "symbol_calls",
+        "directed_path",
+        "strict_evidence",
+        "mcp"
+      ]
+    },
+    {
+      "repository": "mozilla-firefox/firefox",
+      "revision": "2300983ce3db17171ce897da69650fd11543a51a",
+      "receipt": "golden-browser",
+      "scope": "Firefox-owned WebrtcCallWrapper to Mozilla-patched vendored WebRTC; guarded build trails and header-only exclusion. No upstream WebRTC checkout or runtime proof.",
+      "features": [
+        "build_or_package_edges",
+        "symbol_calls",
+        "directed_path",
+        "strict_evidence",
+        "mcp"
+      ]
+    }
+  ]
+}
