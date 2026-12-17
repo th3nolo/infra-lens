@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Read a bounded slice of a pinned Firefox tree; never execute moz.build."""
+import argparse
+import ast
+import json
+import os
+import posixpath
+import re
+import subprocess
+import sys
+
+COMMIT = re.compile(r"(?:[a-f0-9]{40}|[a-f0-9]{64})\Z")
+PATH = re.compile(r"[A-Za-z0-9_.+@-]+(?:/[A-Za-z0-9_.+@-]+)*\Z")
+VENDOR = "third_party/libwebrtc/README.mozilla.last-vendor"
+LIMIT = 512 * 1024
+
+
+def safe_path(value):
+    return PATH.fullmatch(value) and not any(
+        part.lower() in (".", "..", ".git") for part in value.split("/")
+    )
+
+
+def git(root, *args):
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+    env.update(GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0",
+               GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+    return subprocess.run(
+        ["git", "--no-replace-objects", "--literal-pathspecs", "-c", "core.fsmonitor=false",
+         "-C", root, *args], env=env, stdin=subprocess.DEVNULL,
+        capture_output=True, timeout=15, check=True,
+    ).stdout
+
+
+def blob(root, revision, path, read=True):
+    data = git(root, "ls-tree", "-z", revision, "--", path)
+    if not data:
+        return None
+    match = re.fullmatch(rb"100(?:644|755) blob ([a-f0-9]{40}|[a-f0-9]{64})\t([^\0]+)\0", data)
+    if not match or match[2] != path.encode("ascii"):
+        raise ValueError("Expected a tracked, regular Git blob at " + path)
+    digest = match[1].decode("ascii")
+    if not read:
+        return digest
+    if int(git(root, "cat-file", "-s", digest)) > LIMIT:
+        raise ValueError("Source blob exceeds reader limit")
+    return digest, git(root, "cat-file", "blob", digest).decode("utf-8")
+
+
+def resolve_path(file, target):
+    stripped = target.removeprefix("/")
+    if not safe_path(stripped):
+        return None
+    return stripped if target.startswith("/") else posixpath.join(posixpath.dirname(file), stripped)
+
+
+def declarations(source, file):
+    module = ast.parse(source, filename=file)
+    top = {id(node) for node in module.body}
+    parents = {id(child): node for node in ast.walk(module) for child in ast.iter_child_nodes(node)}
+    for node in ast.walk(module):
+        candidates = []
+        if (isinstance(node, ast.Expr) and isinstance(node.value, ast.Call)
+            and isinstance(node.value.func, ast.Name) and node.value.func.id == "include"):
+            call = node.value
+            dest = call.args[0] if len(call.args) == 1 and not call.keywords else None
+            candidates.append(("include", dest))
+        elif (isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name)
+              and node.target.id == "DIRS" and isinstance(node.op, ast.Add)):
+            items = node.value.elts if isinstance(node.value, ast.List) else [None]
+            candidates.extend(("directory", item) for item in items)
+        ancestor = parents.get(id(node))
+        guards = []
+        while candidates and ancestor is not None:
+            if isinstance(ancestor, ast.If):
+                guards.append(ancestor.lineno)
+            ancestor = parents.get(id(ancestor))
+        for kind, item in candidates:
+            target = (resolve_path(file, item.value) if isinstance(item, ast.Constant)
+                      and isinstance(item.value, str) else None)
+            if target and kind == "directory":
+                target += "/moz.build"
+            if target and not target.endswith(("/moz.build", ".mozbuild")) and target != "moz.build":
+                target = None
+            yield {"kind": kind, "line": item.lineno if item is not None else node.lineno,
+                   "target": target, "context": "top_level" if id(node) in top else "unknown",
+                   "guardLines": guards[::-1], "status": "declared" if target else "unresolved"}
+
+
+def vendoring(root, revision):
+    found = blob(root, revision, VENDOR)
+    if not found:
+        return {"status": "unresolved", "reason": "metadata_missing"}
+    digest, text = found
+    lines = text.splitlines()
+    markers = [i for i, line in enumerate(lines) if line in (
+        "# base of lastest vendoring", "# base of latest vendoring")]
+    if len(markers) != 1 or markers[0] + 2 != len(lines):
+        return {"status": "unresolved", "reason": "unsupported_metadata"}
+    index = markers[0] + 1
+    value = lines[index]
+    if not re.fullmatch(r"[a-f0-9]{7,64}", value):
+        return {"status": "unresolved", "reason": "unsupported_metadata"}
+    return {"status": "reported_base", "base": value, "abbreviated": not bool(COMMIT.fullmatch(value)),
+            "file": VENDOR, "line": index + 1, "blob": digest}
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("root", help="local Git checkout root")
+    ap.add_argument("--revision", required=True, help="full immutable Git commit")
+    ap.add_argument("--file", required=True, help="tracked moz.build or .mozbuild file")
+    ap.add_argument("--target", help="only report/verify the named repository-relative target file")
+    args = ap.parse_args()
+    try:
+        revision = args.revision
+        if not COMMIT.fullmatch(revision):
+            raise ValueError("Pass a full Git commit ID")
+        if git(args.root, "rev-parse", "--is-inside-work-tree", "--show-prefix") != b"true\n\n":
+            raise ValueError("Pass the Git checkout root")
+        if git(args.root, "rev-parse", "--verify", revision + "^{commit}").strip().decode() != revision:
+            raise ValueError("Revision must identify the exact commit")
+        if not safe_path(args.file) or not (
+            posixpath.basename(args.file) == "moz.build" or args.file.endswith(".mozbuild")
+        ) or (args.target and not safe_path(args.target)):
+            raise ValueError("Pass safe repository-relative moz.build paths")
+        found = blob(args.root, revision, args.file)
+        if not found:
+            raise ValueError("Source is missing at the requested commit")
+        digest, source = found
+        rows = list(declarations(source, args.file))
+        unresolved = sum(row["status"] == "unresolved" for row in rows)
+        if args.target:
+            rows = [row for row in rows if row["target"] == args.target]
+            for row in rows:
+                destination = blob(args.root, revision, args.target, read=False)
+                row["targetBlob"] = destination
+                if destination is None:
+                    row["status"] = "target_unavailable"
+        print(json.dumps({"schemaVersion": 1, "revision": revision, "file": args.file, "blob": digest,
+                          "declarations": rows[:1000], "matched": len(rows), "unresolvedExpressions": unresolved,
+                          "mozWebrtcVendoring": vendoring(args.root, revision),
+                          "limits": ["Literal include and DIRS += [] only; no Python evaluation.",
+                                     "Context is lexical, not build activation. Missing matches prove no absence.",
+                                     "The vendoring base is metadata, not the exact patched source tree."]}, indent=2))
+    except (ValueError, SyntaxError, UnicodeError, OSError, RecursionError, subprocess.SubprocessError) as exc:
+        # SyntaxError may include arbitrary source code; keep the message bounded.
+        if not isinstance(exc, ValueError) or isinstance(exc, UnicodeError):
+            exc = "Pinned source not readable or parseable within the reader's limits"
+        print(str(exc), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
