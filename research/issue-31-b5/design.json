@@ -1,0 +1,34 @@
+{
+  "registered": "939b71c44d14827ffdbecd34b7474d606b3bfde9",
+  "protocol_sha256": "2ce88c28db295a9cc9811601f34f40a75e9dde16470f2a660f9a1a4eb86def44",
+  "base": "cf0af04e4c03ab1c78a40567e33c7c198a93a566",
+  "participants": "00ff896ff2ea2b561bc6cf42f8b02a4c53e10951",
+  "implementation": "4fdb3803fca54eb1c6d625ad8392d8e6724d6b65",
+  "design_sha256": "f6c30666b3e4ef65da80143be7f1670c6eeedb5f8504a3a75ec3d41bc6bac976",
+  "questions_sha256": "e578e13b14ba9ba3e686c2389ef84850e8f7a336b5918c20b58acfb7af9c166f",
+  "key_sha256": "264efc8d49bbc2c635f2d206ad901996362867b2111f33ecafe4912bb457de32",
+  "sealed_utc": "2026-12-17T22:41:49.327139Z",
+  "audit": {
+    "unique": 96,
+    "normalized_patterns": 96,
+    "prior_questions": 376,
+    "prior_patterns": 349,
+    "question_overlap": 0,
+    "pattern_overlap": 0,
+    "projects": 20,
+    "concepts": 48,
+    "explicit": 20,
+    "unique_node_ids": 162,
+    "groups": {
+      "absent_out": 4,
+      "incoming": 20,
+      "outgoing": 20,
+      "edge": 16,
+      "path": 16,
+      "disconnected": 8,
+      "absent_in": 4,
+      "full_in": 4,
+      "full_out": 4
+    }
+  }
+}
