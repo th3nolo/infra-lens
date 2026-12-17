@@ -117,6 +117,29 @@ Every scan records its time, tool version, configuration, coverage totals and ru
 
 Run `node --test infra-lens/test/why-finding.test.mjs` from the repository root to verify both interfaces and the portable snapshot.
 
+## Review a snapshot offline
+
+From the repository root, choose whether the recipient may see source lines. To include them, run
+
+```sh
+node infra-lens/bin/infra-lens.mjs scan /path/to/repo --include-excerpts --out snapshot.json
+node scripts/verify-snapshot.mjs snapshot.json
+```
+
+To omit source lines, leave off `--include-excerpts` and verify with `node scripts/verify-snapshot.mjs snapshot.json --evidence-only`. Both modes check scan metadata, recorded rules, coverage, repository-relative paths, finding citations and edge provenance. A search for a missing control needs a scope. An inferred edge needs a reason. The verifier checks the JSON alone. It cannot authenticate the original checkout. A null revision with a recorded reason remains unverified.
+
+Review the file before sending it. Relative filenames, dependency names, API tokens used as control signals and project details may still be sensitive. `scan --save --out snapshot.json` keeps the local checkout path in private history and omits it from the exported scan. Share just the reviewed JSON.
+
+With this version installed locally, start the receiver with `npx infra-lens mcp --spec snapshot.json`. To avoid any package lookup on an offline host, provision the CLI in advance and run
+
+```sh
+node /path/to/infra-lens/bin/infra-lens.mjs mcp --spec snapshot.json --read-only
+```
+
+The server needs only the installed program and the JSON file. It advertises `capabilities.experimental["infra-lens"].readOnly` at initialization. All 19 snapshot tools, including `infra_why_finding` and `infra_blast_radius`, work without the original repository, saved history or network. Calls to `infra_scan_repo` and `infra_changes` return an MCP tool error with `{"error":"requires a repository","code":"snapshot-read-only"}`.
+
+**Migration for local clients.** Read-only is the default for all specs, including legacy files. Only start the server with `--allow-repository` when you trust the client with local scans and history. Only the host can choose this mode. Changing the JSON or tool arguments cannot enable it.
+
 ## Trace impact with evidence
 
 Use `infra_blast_radius` with `{"env":"recommended","nodeId":"db"}` or the equivalent CLI command. An optional `view` selects a child view and takes precedence over `env`. Studio shows the same graph with `B`.
@@ -196,7 +219,7 @@ node bin/infra-lens.mjs compliance --spec examples/acme-saas.json --area dsar
 
 ## Run with `openai/mcpfs` (Linux/macOS FUSE) or Cross-Platform `materialize`
 
-`infra-lens mcp` implements MCP `tools/list` (**21 tools**), `tools/call`, `resources/list`, `resources/read` (**12 base resources + 2 per environment (`topology-*.json` & `diagram-*.mmd`) + 1 per L3 view**), and `prompts/list` / `prompts/get` over stdio JSON-RPC 2.0:
+`infra-lens mcp` implements MCP `tools/list` (19 tools by default, 21 with `--allow-repository`), `tools/call`, `resources/list`, `resources/read` (**12 base resources + 2 per environment (`topology-*.json` & `diagram-*.mmd`) + 1 per L3 view**), and `prompts/list` / `prompts/get` over stdio JSON-RPC 2.0:
 
 ```bash
 # Mount live MCP resources/ + executable tools/ via openai/mcpfs (FUSE)
@@ -233,6 +256,6 @@ Select-String -Path .mcpfs/resources/* -Pattern "KMS|GDPR|WAF"
 
 ### Execution & Concurrency Model
 
-The server handles one request at a time per process. It checks the spec’s file identity, size and timestamps and reloads the JSON when any of them change. If the current file is unreadable, `infra_why_finding`, `infra_blast_radius` and `infra_path` return a tool error to avoid citing a stale snapshot.
+The server handles one request at a time per process. It checks the spec’s file identity, size and timestamps and reloads the JSON when any of them change. In read-only mode, requests that need the spec fail if the current file is unreadable. With `--allow-repository`, `infra_why_finding`, `infra_blast_radius` and `infra_path` also require the current file.
 
-The **21 MCP tools** are `infra_nodes`, `infra_findings`, `infra_why_finding`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff`, `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `get_service_internals`, `get_flow_walkthrough`, `infra_layout`, `infra_blast_radius`, `infra_path`, `infra_export_mermaid`, `infra_changes`.
+With `--allow-repository`, the full set of **21 MCP tools** is `infra_nodes`, `infra_findings`, `infra_why_finding`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff`, `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `get_service_internals`, `get_flow_walkthrough`, `infra_layout`, `infra_blast_radius`, `infra_path`, `infra_export_mermaid`, `infra_changes`.

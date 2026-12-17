@@ -4,6 +4,8 @@ Run `pnpm run test:oss` from the repository root with Node.js 20+ and Git. The f
 
 [CI](../../.github/workflows/ci.yml) fetches and tests in separate steps on pull requests to `main` and pushes to `main`. The runner reads regular Git blobs, checks their IDs, and materializes a fresh directory for each project. It skips symlinks, submodules and checkout filters. It never builds, installs or runs a scanned project. The 16 inputs contain 22,671 regular files. The scanner analyzed 12,033 and recorded the remaining files in each scan’s coverage.
 
+Each project also runs through [snapshot verification](../../infra-lens/README.md#review-a-snapshot-offline) twice, once with source excerpts and once in evidence-only mode.
+
 ## Matched comparison
 
 The baseline is [bd25be4](https://github.com/th3nolo/infra-lens/commit/bd25be45155b7620997720c2cd282dd17e02dcf6). Both columns use the same source trees and plans. **Raw** covers every observation in the repository. **Actions** covers only the work for the service or local role in the second column. The default service plan assumes private access and permits planned downtime.

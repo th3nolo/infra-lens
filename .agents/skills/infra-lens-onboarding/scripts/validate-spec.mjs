@@ -262,7 +262,7 @@ function validateGraphView(scopeLabel, viewKey, viewObj, { isChildView = false }
       if (!ev || !analyzed.has(ev.file) || !Number.isSafeInteger(ev.line) || ev.line < 1 ||
           !["manifest", "build", "go-import"].includes(ev.kind) ||
           (ev.kind === "go-import" && (e.kind !== ev.kind || e.file !== `${ev.file}:${ev.line}` ||
-            !e.sites?.some?.(s => s.file === ev.file && s.line === ev.line))) ||
+            !Array.isArray(e.sites) || !e.sites.some(s => s?.file === ev.file && s.line === ev.line))) ||
           (ev.kind === "build" && e.file !== `${ev.file}:${ev.line}`) ||
           (ev.excerpt !== null && (typeof ev.excerpt !== "string" || !ev.excerpt.trim()))) {
         err(`${scopeLabel}: invalid edge citation for ${e.from}->${e.to}.`);

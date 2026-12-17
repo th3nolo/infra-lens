@@ -1578,6 +1578,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   }
 
   return {
+    readOnly: true,
     schemaVersion: "2.3.0",
     specVersion: "2.3",
     locale: "en",

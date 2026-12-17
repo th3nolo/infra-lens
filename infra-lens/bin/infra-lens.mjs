@@ -257,7 +257,7 @@ function printHelp() {
     "  export-mermaid      --spec <spec.json> [--env <envKey>] [--view <viewId>] [--all] [--direction LR|TD] [--flow <key>] [--fenced] [--out <diagram.mmd>] Export topology as Mermaid flowchart",
     "  materialize         --spec <spec.json> [--out <dir>] Materialize mcpfs-compatible resources/ & tools/ directory",
     "  tools               List MCP tool schemas exposed by this binary",
-    "  mcp                 --spec <spec.json> Run as local stdio JSON-RPC 2.0 MCP server (compatible with openai/mcpfs)",
+    "  mcp                 --spec <spec.json> [--read-only | --allow-repository] Local stdio MCP server. Snapshot only by default",
   ];
   process.stdout.write(lines.join("\n") + "\n");
 }
@@ -308,9 +308,15 @@ try {
       break;
     }
 
-    case "mcp":
-      runMcpServer(resolveSpecPath(merged));
+    case "mcp": {
+      const allow = merged["allow-repository"] ?? merged.allowRepository;
+      const readOnly = merged["read-only"] ?? merged.readOnly;
+      if (allow !== undefined && readOnly !== undefined) throw Error("Cannot combine --read-only and --allow-repository.");
+      if (allow !== undefined && allow !== true) throw Error("Use --allow-repository as a standalone flag.");
+      if (readOnly !== undefined && readOnly !== true) throw Error("Use --read-only as a standalone flag.");
+      runMcpServer(resolveSpecPath(merged), { readOnly: allow !== true });
       break;
+    }
 
     case "nodes": {
       const spec = loadSpec(resolveSpecPath(merged));
@@ -633,7 +639,9 @@ try {
           stateDir: merged.state || merged.stateDir,
           sincePath: merged.since,
         });
-        scanned = savedInfo.spec;
+        // Keep the absolute checkout path in private history only.
+        const { repoPath, ...scanMeta } = savedInfo.spec.scanMeta;
+        scanned = { ...savedInfo.spec, scanMeta };
       } else if (merged.since) {
         const prev = loadSpec(merged.since);
         scanned.changesSincePrevious = diffSpecs(prev, scanned);

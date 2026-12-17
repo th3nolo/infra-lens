@@ -82,7 +82,7 @@ node infra-lens/bin/infra-lens.mjs findings --spec infra-spec.json --ndjson | jq
 
 ## 2. Mounting Live with `openai/mcpfs` (Linux / macOS FUSE)
 
-Because `infra-lens mcp` implements MCP `tools/list` (**21 tools**), `tools/call`, `resources/list`, `resources/read` (**`12 + 2N + V` resources**: 11 base + `flows.json` + 2 per environment (`topology-*.json` & `diagram-*.mmd`) + 1 per child view), and `prompts/list` / `prompts/get` over stdio JSON-RPC 2.0, it mounts cleanly via [`github.com/openai/mcpfs`](https://github.com/openai/mcpfs) using its `mcpfs-fusefs` FUSE binary and `stdio://` URI:
+Because `infra-lens mcp` implements MCP `tools/list` (19 tools by default, 21 with `--allow-repository`), `tools/call`, `resources/list`, `resources/read` (**`12 + 2N + V` resources**: 11 base + `flows.json` + 2 per environment (`topology-*.json` & `diagram-*.mmd`) + 1 per child view), and `prompts/list` / `prompts/get` over stdio JSON-RPC 2.0, it mounts cleanly via [`github.com/openai/mcpfs`](https://github.com/openai/mcpfs) using its `mcpfs-fusefs` FUSE binary and `stdio://` URI:
 
 ```bash
 # Mount live MCP server as a local UNIX filesystem via openai/mcpfs
@@ -140,9 +140,11 @@ Select-String -Path infra-lens/.mcpfs/resources/* -Pattern "KMS|GDPR|SPOF"
 
 ### Execution Model & Scaling
 
-The server handles one request at a time per process. It checks the spec’s file identity, size and timestamps and reloads the JSON when any of them change. If the current file is unreadable, `infra_why_finding`, `infra_blast_radius` and `infra_path` return a tool error to avoid citing a stale snapshot.
+The server handles one request at a time per process. It checks the spec’s file identity, size and timestamps and reloads the JSON when any of them change. In read-only mode, requests that need the spec fail if the current file is unreadable. With `--allow-repository`, `infra_why_finding`, `infra_blast_radius` and `infra_path` also require the current file.
 
-The **21 MCP tools** are
+The host defaults to read-only, including for older specs. Use `--allow-repository` only for trusted local clients that need `infra_scan_repo` or `infra_changes`. See [offline snapshot review](../../../../infra-lens/README.md#review-a-snapshot-offline) for verification and sharing.
+
+The full set of 21 tools with repository access includes
 `infra_nodes`, `infra_findings`, `infra_why_finding`, `infra_changes`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff` (supports both `fromEnv`/`toEnv` and L3 `fromView`/`toView`), `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `infra_layout` (deterministic auto-layout + Liang-Barsky orthogonal router), `infra_blast_radius` (failure-propagation simulator), `infra_path` (shortest directed route), `infra_export_mermaid` (Mermaid flowchart export for L2/L3/all views), `get_service_internals`, `get_flow_walkthrough`.
 
 Use `infra_why_finding` with `{"findingId":"S1"}` or `infra-lens why S1 --spec snapshot.json`. The answer uses only the loaded snapshot. To store verbatim source text in a report, explicitly use `--include-excerpts` at scan time. See the [explanation guide](../../../../infra-lens/README.md#explain-a-finding).

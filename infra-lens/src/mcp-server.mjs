@@ -9,6 +9,8 @@ import {
   getFlowWalkthrough,
   getNodeInternals,
   getToolDefinitions,
+  snapshotToolAllowed,
+  snapshotError,
   listFlows,
   loadSpec,
   queryChecklist,
@@ -196,7 +198,8 @@ const PROMPTS = [
  * Zero-dependency local stdio MCP Server (JSON-RPC 2.0, newline-delimited JSON).
  * Full compatibility with MCP clients and openai/mcpfs (tools + resources + prompts).
  */
-export function runMcpServer(specPath) {
+export function runMcpServer(specPath, { readOnly = true } = {}) {
+  // Only the host selects permissions. They stay fixed across file reloads.
   let spec, loadedStamp;
 
   // Repeated questions about a large snapshot should not parse it per ID.
@@ -221,8 +224,11 @@ export function runMcpServer(specPath) {
   };
 
   const dispatchTool = (name, args = {}) => {
-    refreshSpec(name === "infra_why_finding" || name === "infra_blast_radius" || name === "infra_path");
-    return dispatchEngineTool(spec, name, args);
+    // Reject before even checking the file timestamp. Arguments supplied
+    // by the client cannot change the session mode.
+    if (readOnly && !snapshotToolAllowed(name)) return snapshotError;
+    refreshSpec(readOnly || name === "infra_why_finding" || name === "infra_blast_radius" || name === "infra_path");
+    return dispatchEngineTool(spec, name, args, { readOnly });
   };
 
   const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
@@ -247,15 +253,15 @@ export function runMcpServer(specPath) {
           id,
           result: {
             protocolVersion: "2024-11-05",
-            capabilities: { tools: {}, resources: {}, prompts: {} },
+            capabilities: { tools: {}, resources: {}, prompts: {}, experimental: { "infra-lens": { readOnly } } },
             serverInfo: { name: "infra-lens", version: SERVER_VERSION },
           },
         });
       } else if (method === "ping") {
         send({ jsonrpc: "2.0", id, result: {} });
       } else if (method === "tools/list") {
-        refreshSpec();
-        send({ jsonrpc: "2.0", id, result: { tools: getToolDefinitions(spec) } });
+        refreshSpec(readOnly);
+        send({ jsonrpc: "2.0", id, result: { tools: getToolDefinitions(spec, { readOnly }) } });
       } else if (method === "tools/call") {
         // Per MCP spec, tool execution errors are returned inside result.isError = true
         try {
@@ -265,6 +271,7 @@ export function runMcpServer(specPath) {
             jsonrpc: "2.0",
             id,
             result: {
+              ...(data === snapshotError ? { isError: true } : {}),
               content: [{ type: "text", text }],
             },
           });
@@ -279,13 +286,13 @@ export function runMcpServer(specPath) {
           });
         }
       } else if (method === "resources/list") {
-        refreshSpec();
+        refreshSpec(readOnly);
         const resources = buildResources(spec).map(({ uri, name, description, mimeType }) => ({
           uri, name, description, mimeType,
         }));
         send({ jsonrpc: "2.0", id, result: { resources } });
       } else if (method === "resources/read") {
-        refreshSpec();
+        refreshSpec(readOnly);
         const uri = params?.uri;
         if (!uri) {
           send({ jsonrpc: "2.0", id, error: { code: -32602, message: "Missing required parameter: uri" } });
@@ -306,7 +313,7 @@ export function runMcpServer(specPath) {
       } else if (method === "prompts/list") {
         send({ jsonrpc: "2.0", id, result: { prompts: PROMPTS } });
       } else if (method === "prompts/get") {
-        refreshSpec();
+        refreshSpec(readOnly);
         const pname = params?.name;
         const known = PROMPTS.find((p) => p.name === pname);
         if (!known) {

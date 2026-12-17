@@ -74,6 +74,9 @@ jobs:
       - name: Test offline finding explanations, provenance and CLI parity
         run: node --test infra-lens/test/why-finding.test.mjs
 
+      - name: Verify portable snapshots and deny repository access over stdio
+        run: node --test infra-lens/test/snapshot.test.mjs
+
       - name: Test impact citations, inferences, cycles and unknown dependents
         run: node --test infra-lens/test/impact-evidence.test.mjs
 
@@ -152,7 +155,7 @@ jobs:
               { jsonrpc: '2.0', id: 11, method: 'tools/call', params: { name: 'infra_why_finding', arguments: { findingId: 'F1' } } },
               { jsonrpc: '2.0', id: 12, method: 'tools/call', params: { name: 'infra_path', arguments: { env: 'staging', from: 'browser', to: 'db' } } },
             ].map((x) => JSON.stringify(x)).join('\n') + '\n';
-            const res = spawnSync('node', ['infra-lens/bin/infra-lens.mjs', 'mcp', '--spec', 'infra-lens/examples/acme-saas.json'], { input: reqs, encoding: 'utf8' });
+            const res = spawnSync('node', ['infra-lens/bin/infra-lens.mjs', 'mcp', '--allow-repository', '--spec', 'infra-lens/examples/acme-saas.json'], { input: reqs, encoding: 'utf8' });
             const out = res.stdout.trim().split('\n').map((l) => JSON.parse(l));
             if (out[0].result.serverInfo.version !== '2.3.0') throw new Error('Bad MCP version: ' + out[0].result.serverInfo.version);
             if (out[1].result.tools.length !== 21) throw new Error('Expected 21 MCP tools, got ' + out[1].result.tools.length);

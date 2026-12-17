@@ -231,6 +231,7 @@ for (const project of corpus) {
     const raw = join(tmp, "raw.json"), plan = join(tmp, "plan.json"), output = join(tmp, "assessed.json");
     run(cli, "scan", source, "--org", org, "--name", name, "--out", raw);
     const scan = read(raw);
+    run("scripts/verify-snapshot.mjs", raw, "--evidence-only");
     assert.equal(scan.project.coverage.total, project.files);
     assert.equal(scan.project.coverage.analyzed.length, project.analyzed);
     const counts = {};
@@ -247,6 +248,7 @@ for (const project of corpus) {
 
     const quoted = join(tmp, "quoted.json");
     run(cli, "scan", source, "--org", org, "--name", name, "--include-excerpts", "--out", quoted);
+    run("scripts/verify-snapshot.mjs", quoted);
     const verified = run(validator, quoted, "--strict", "--verify-source", "--source", source, "--revision", project.sha);
     // NGINX has no source-level service trigger for these two project
     // searches. All actual citations still require independent proof.
