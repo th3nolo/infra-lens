@@ -202,7 +202,7 @@ export function projectGo(inventory, graph, serverDir) {
   }
   const occupied = new Set(inventory.filter(p => !p.go).map(p => p.dir));
   for (const [dir, members] of groups) {
-    if (occupied.has(dir) || (members.length === 1 && members[0].dir === dir)) continue;
+    if (occupied.has(dir) || members.some(p => p.odoo) || (members.length === 1 && members[0].dir === dir)) continue;
     const group = {
       dir, manifest: members[0].manifest, name: basename(dir), files: members.flatMap(p => p.files),
       go: { role: "group", module: members[0].go.module, count: members.length },

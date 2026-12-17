@@ -1,5 +1,6 @@
 import { basename, posix, resolve } from "node:path";
 import { describeCoverage, isWorkflowPath, scanInputs, sourceGlobs, sourceLanguage } from "./scan-inputs.mjs";
+import { odooGraph, odooManifest } from "./odoo-addons.mjs";
 import { describeGo, goImageCommand, goPackages, goSource, projectGo } from "./go-packages.mjs";
 import { nativeModules, parseBuildFile } from "./native-build.mjs";
 import { checkNativeCalls } from "./native-checks.mjs";
@@ -501,7 +502,7 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
   const dataDeclarations = new Map();
   const servers = [], goListeners = [], embeddedStores = [], requestBounds = [], goLimiters = [];
   const sourceFiles = [];
-  const goFiles = [];
+  const goFiles = [], odooAddons = [];
   const helperCalls = new Map();
   const imageCommands = new Map();
   const nativeSources = [];
@@ -633,6 +634,13 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
     const kubernetes = types.has("yaml") && /^[ \t]*kind:\s*(Deployment|StatefulSet|Ingress|Service|VirtualService|HorizontalPodAutoscaler|Gateway)\b/im.test(config);
     if (!product) return;
     searched++;
+    if (basename(path) === "__manifest__.py") {
+      const addon = odooManifest(path, text);
+      if (addon) {
+        odooAddons.push(addon);
+        if (includeExcerpts) captureExcerpts(excerpts, bytes, addon.dependencies.map(({ line }) => ({ file: path, line })), false);
+      }
+    }
     const manifest = types.has("manifest") ? parseManifest(path, text, name) : null;
     if (manifest?.isRoot && [manifest.name, ...(manifest.bin || [])].some(s => /\bmcp\b/i.test(s))) rootNamesHaveMcp = true;
     const local = createControls();
@@ -738,7 +746,7 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
     break;
   }
   return {
-    vendored, goFiles, sourceInventory,
+    vendored, goFiles, odooAddons, sourceInventory,
     coverage, excerpts, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls, entries, ci,
     versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities, dataDeclarations, ownerFiles, rootNamesHaveMcp,
     goListeners, embeddedStores, requestBounds, goLimiters,
@@ -827,7 +835,7 @@ const byOwnership = (a, b) => (b.owned || 0) - (a.owned || 0) || a.dir.localeCom
 
 // A native build directory owns its object files. It must not claim the
 // application routes or middleware that happen to sit under the same path.
-function discoverPackages({ manifests, workspaces, byType, sourceFiles, go }, name) {
+function discoverPackages({ manifests, workspaces, byType, sourceFiles, go, odooAddons }, name) {
   const packages = new Map();
   const goManifests = new Set([...go.packages.values()].map(p => p.manifest));
   const named = manifests.filter((m) => m.name && !goManifests.has(m.manifestFile));
@@ -852,6 +860,11 @@ function discoverPackages({ manifests, workspaces, byType, sourceFiles, go }, na
     }
   }
 
+  for (const addon of odooAddons) {
+    const existing = packages.get(addon.dir);
+    if (existing) { existing.odoo = true; existing.files.push(addon.file); }
+    else packages.set(addon.dir, { dir: addon.dir, name: addon.name, manifest: addon.file, files: [addon.file], odoo: true, odooOnly: true });
+  }
   const ownerBySource = new Map();
   const inferred = new Map();
   for (const path of sourceFiles) {
@@ -886,6 +899,7 @@ function discoverPackages({ manifests, workspaces, byType, sourceFiles, go }, na
     else {
       // Keep a colocated application's manifest and unrelated sources.
       existing.go = pkg.go;
+      delete existing.odooOnly;
       existing.owned = (existing.owned || 0) + pkg.owned;
       existing.files.push(...pkg.files);
     }
@@ -898,6 +912,7 @@ function addBuildModules(packages, modules) {
     const pkg = packages.get(mod.dir);
     if (pkg) {
       Object.assign(pkg, { ...mod, ...pkg, files: [...mod.files, ...pkg.files] });
+      delete pkg.odooOnly;
     } else {
       packages.set(mod.dir, { ...mod, owned: mod.sourceCount, buildOnly: true });
     }
@@ -930,12 +945,12 @@ function routePackageLinks(edges, nodesByDir, links, excerpts) {
     const y = from.y + 18 + lane * 30;
     const bend = x + 214 + (lane % 8) * 8;
     const end = to.y + (from === to ? 84 : 46);
-    const imported = kind === "go-import";
+    const imported = kind === "go-import", addon = kind === "odoo-depends";
     const colon = file.lastIndexOf(":");
-    const evidence = declaration(file.slice(0, colon), Number(file.slice(colon + 1)), imported ? kind : "build", excerpts);
-    const label = imported ? importCount > 1 ? `${importCount} imports` : "Imports" : trunc(`${variable || kind} ${target}`, 26);
+    const evidence = declaration(file.slice(0, colon), Number(file.slice(colon + 1)), imported || addon ? kind : "build", excerpts);
+    const label = imported ? importCount > 1 ? `${importCount} imports` : "Imports" : addon ? "Requires addon" : trunc(`${variable || kind} ${target}`, 26);
     edges.push({
-      from: from.id, to: to.id, label, flows: [imported ? "imports" : "build"],
+      from: from.id, to: to.id, label, flows: [imported ? "imports" : addon ? "addons" : "build"],
       ...(imported ? { sites, importCount: importCount || 1 } : {}),
       kind, target, file, source, variable, object, definitions, evidence,
       ...(buildResolution ? { buildResolution } : {}),
@@ -989,7 +1004,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   const includeExcerpts = opts?.includeExcerpts === true;
   const includeVendored = opts?.includeVendored === true;
   const {
-    vendored, goFiles, sourceInventory,
+    vendored, goFiles, odooAddons, sourceInventory,
     coverage, excerpts, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls, entries, ci,
     versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities, dataDeclarations, ownerFiles, rootNamesHaveMcp,
     goListeners, embeddedStores, requestBounds, goLimiters,
@@ -1016,7 +1031,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   const eligible = manifests.filter((m) => m.isRoot || (sourceFiles.length && count(m.dir) >= sourceFiles.length * 0.1))
     .sort((a, b) => Number(b.isRoot) - Number(a.isRoot) || count(b.dir) - count(a.dir));
   const go = goPackages(goFiles, manifests);
-  const { packages, ownerBySource } = discoverPackages({ manifests, workspaces, byType, sourceFiles, go }, name);
+  const { packages, ownerBySource } = discoverPackages({ manifests, workspaces, byType, sourceFiles, go, odooAddons }, name);
   const native = nativeModules(nativeSources, builds, name);
   const rootBuild = builds.find((build) => build.dir === "." && (build.refs.length || build.declarations.length));
 
@@ -1191,7 +1206,10 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   const projection = projectGo(inventory, go, entry?.dir);
   const svcList = projection.entries;
   if (go.packages.size) evidence.go = projection.evidence;
-  const links = !go.packages.size ? native.edges : native.edges.map(edge => ({
+  const odoo = odooGraph(odooAddons);
+  if (odooAddons.length) evidence.odoo = odoo.evidence;
+  const declaredLinks = native.edges.concat(odoo.edges);
+  const links = !go.packages.size ? declaredLinks : declaredLinks.map(edge => ({
     ...edge, fromDir: projection.representative(edge.fromDir), toDir: projection.representative(edge.toDir),
   })).concat(projection.edges);
 
@@ -1248,7 +1266,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   const inferCaller = repoKind === "service" || repoKind === "cli" || repoKind === "mcp-server" ||
     (repoKind === "library" && !native.modules.length);
   // Package imports are source dependencies, not inferred request routes.
-  const showClient = hasProxy || (svcList.length > 0 && inferCaller &&
+  const showClient = hasProxy || (svcList.some(p => !p.odooOnly) && inferCaller &&
     (!go.packages.size || (httpServerMatch && !goServer) || svcList.some(p => !p.go && !p.buildOnly)));
   const rowPitch = 122;
   const appColX = hasProxy ? 564 : showClient || hasCiNode ? 390 : 44;
@@ -1353,8 +1371,9 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     nodes.push(node);
     appNodes.push(node);
     nodesByDir.set(svc.dir, node);
+    if (svc.odooOnly) Object.assign(node, { badge: "Odoo addon", role: "Odoo addon", notes: "Static addon manifest; declared dependencies are not runtime calls." });
     if (svc.go) Object.assign(node, describeGo(svc));
-    if (showClient && (!svc.buildOnly || idx === 0) && (!svc.go || idx === 0 || svc.dir === serverOwner?.dir)) {
+    if (showClient && !svc.odooOnly && (!svc.buildOnly || idx === 0) && (!svc.go || idx === 0 || svc.dir === serverOwner?.dir)) {
       const label = repoKind === "cli" ? "CLI / Hook" : repoKind === "mcp-server" ? "JSON-RPC" : repoKind === "library" ? "Import" : hasHttpServer ? "HTTP" : "Invoke";
       const reason = proxyNode
         ? "A detected proxy is paired with the package by convention. Its routing is unverified."
@@ -1610,6 +1629,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
       ...(hasCiNode || datastores.length ? { outbound: "CI / Messaging" } : {}),
       ...(native.edges.length ? { build: "Build" } : {}),
       ...(go.imports.length ? { imports: "Go imports" } : {}),
+      ...(odoo.edges.length ? { addons: "Odoo dependencies" } : {}),
       ...(flowSteps.browser ? { sources: "Source groups" } : {}),
     },
     environments: {
