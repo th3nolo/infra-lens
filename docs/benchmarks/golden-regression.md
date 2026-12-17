@@ -34,6 +34,10 @@ node scripts/golden-regression/check.mjs "$inputs"
 ```
 
 Fetch obtains 18 Linux/Odoo/LLVM Git blobs and three small Go Git object stores.
+For the 18 named files it fetches blobless commit trees and batches exact
+reachable blob IDs over Git, with no per-file raw HTTP requests or fallback.
+Only reviewed regular-file paths and matching content are admitted. Transient
+transport failures get a bounded retry; access and integrity failures stop.
 It never checks out, installs, builds, or runs upstream material. The replay is
 separate and uses only those local inputs. A missing fixture or failed assertion
 fails the job; there is no waiver for unavailable executable inputs. The private
