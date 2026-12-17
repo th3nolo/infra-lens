@@ -33,7 +33,8 @@
     "tree": "dbfbb7f1c6e410621f9b209d2024bb71d200ad99",
     "target": {"role": "service", "component": "src/frontend", "entry": "src/frontend/main.go", "artifact": "src/frontend/Dockerfile"},
     "files": 365,
-    "analyzed": 198,
+    "analyzed": 199,
+    "codeowners": {"file": ".github/CODEOWNERS", "matchedNodes": 14},
     "before": 1,
     "rules": {"docker-ci": 1, "observability-otel": 3, "rate-limiting": 3},
     "selected": ["docker-ci", "observability-otel", "rate-limiting"]
@@ -46,7 +47,8 @@
     "tree": "182c25dce5bf2be8e9e677ac0b07c76087d64aae",
     "target": {"role": "service", "component": "react-express-mongodb/backend", "entry": "react-express-mongodb/backend/server.js", "artifact": "react-express-mongodb/backend/Dockerfile"},
     "files": 513,
-    "analyzed": 222,
+    "analyzed": 223,
+    "codeowners": {"file": ".github/CODEOWNERS", "matchedNodes": 0},
     "before": 6,
     "rules": {"nginx-security-headers": 1, "nginx-proxy-buffering": 1, "iac": 1, "docker-ci": 1, "observability-otel": 19, "rate-limiting": 19},
     "selected": ["docker-ci", "iac", "observability-otel", "rate-limiting"]
@@ -59,7 +61,8 @@
     "tree": "74efb3295ddf7d9ba6b68b07b9ae189db2f7ba76",
     "target": {"role": "service", "component": ".", "entry": "cmd/geth/main.go", "artifact": "Dockerfile"},
     "files": 2490,
-    "analyzed": 1683,
+    "analyzed": 1684,
+    "codeowners": {"file": ".github/CODEOWNERS", "matchedNodes": 16},
     "before": 22,
     "rules": {"native": 20, "iac": 1, "docker-ci": 1, "observability-otel": 3, "rate-limiting": 3},
     "selected": ["docker-ci", "iac", "plan/entry"]

@@ -255,6 +255,20 @@ function validateGraphView(scopeLabel, viewKey, viewObj, { isChildView = false }
         (e.definitions && (!Array.isArray(e.definitions) || !e.definitions.length || !e.definitions.every(hasLine))))) {
       err(`${scopeLabel}: invalid build edge evidence for ${e.from}->${e.to}.`);
     }
+    // Older reports may have only e.file or no provenance. If a scan
+    // supplies a claim, it must be unambiguous and match coverage.
+    if (isScan && e.evidence !== undefined) {
+      const ev = e.evidence;
+      if (!ev || !analyzed.has(ev.file) || !Number.isSafeInteger(ev.line) || ev.line < 1 ||
+          !["manifest", "build"].includes(ev.kind) ||
+          (ev.kind === "build" && e.file !== `${ev.file}:${ev.line}`) ||
+          (ev.excerpt !== null && (typeof ev.excerpt !== "string" || !ev.excerpt.trim()))) {
+        err(`${scopeLabel}: invalid edge citation for ${e.from}->${e.to}.`);
+      }
+    }
+    if (isScan && e.inferred && (e.evidence !== undefined || typeof e.reason !== "string" || !e.reason.trim())) {
+      err(`${scopeLabel}: inferred edge ${e.from}->${e.to} needs a reason and cannot assert a declaration.`);
+    }
     if (!nodeMap.has(e.from)) err(`${scopeLabel}: edge.from "${e.from}" not found in nodes.`);
     if (!nodeMap.has(e.to)) err(`${scopeLabel}: edge.to "${e.to}" not found in nodes.`);
     if (!e.label) warn(`${scopeLabel}: edge ${e.from}->${e.to} has no label.`);

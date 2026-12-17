@@ -420,6 +420,9 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     .edge-group { transition: opacity 0.16s ease; }
     .edge-group.is-dimmed { opacity: 0.35; }
     .edge-group.is-blast-dimmed { opacity: 0.2; }
+    .blast-evidence { overflow-wrap: anywhere; margin: 0 2px 5px; }
+    .blast-evidence summary { cursor: pointer; color: var(--muted-foreground); }
+    .blast-evidence pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 10em; overflow: auto; }
     .blast-pill {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
       width: 100%; text-align: left;
@@ -698,11 +701,14 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         blastOriginStatus: "Failure Origin",
         blastDirectTitle: "Direct Impacted (Hop 1)",
         blastTransitiveTitle: "Transitive Impacted (Hop 2+)",
-        blastUnaffected: "Unaffected",
+        blastUnverified: "Nodes in this view without observed dependents",
+        blastInferred: "Inferred",
+        blastNoOwner: "No owner recorded",
+        blastModel: "Possible impact in the model. Runtime failure is unverified.",
         blastChildViews: "Impacted L3 Internals",
         blastLinkedFindings: "SPOF & Failover Findings",
-        blastNoDirect: "No direct dependents impacted.",
-        blastNoTransitive: "No transitive cascade.",
+        blastNoDirect: "No dependents observed.",
+        blastNoTransitive: "No transitive links observed.",
         blastClickToPivot: "Click any node to pivot failure origin",
         blastDirectionUp: "caller",
         blastDirectionDown: "downstream",
@@ -831,11 +837,14 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         blastOriginStatus: "Origen del Fallo",
         blastDirectTitle: "Impacto Directo (Salto 1)",
         blastTransitiveTitle: "Impacto Transitivo (Salto 2+)",
-        blastUnaffected: "Sin Impacto",
+        blastUnverified: "Nodos de la vista sin dependientes observados",
+        blastInferred: "Inferencia",
+        blastNoOwner: "Sin responsable registrado",
+        blastModel: "Impacto posible según el modelo. El fallo real no está verificado.",
         blastChildViews: "Internals L3 Afectados",
         blastLinkedFindings: "Hallazgos SPOF y Failover",
-        blastNoDirect: "Sin dependientes directos afectados.",
-        blastNoTransitive: "Sin cascada transitiva.",
+        blastNoDirect: "No se observaron dependientes.",
+        blastNoTransitive: "No se observaron enlaces transitivos.",
         blastClickToPivot: "Clic en cualquier nodo para cambiar origen del fallo",
         blastDirectionUp: "cliente",
         blastDirectionDown: "dependiente",
@@ -1062,87 +1071,8 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       showToast(T.downloaded + ": " + filename);
     }
 
-    // ===== Pure Blast-Radius Helper (prefers shared core.mjs computeBlastRadius) =====
-    function localFallbackBlastRadius(spec, viewKey, nodeId) {
-      const view = getView(spec, viewKey);
-      const nodes = view?.nodes || [];
-      const edges = view?.edges || [];
-      const nodeMap = new Map(nodes.map((n) => [n.id, n]));
-      const originNode = nodeMap.get(nodeId);
-      if (!originNode) {
-        return {
-          found: false, viewKey, origin: null, directImpacted: [], transitiveImpacted: [],
-          impactedNodeIds: [], impactedEdgeKeys: [], unaffectedNodeIds: nodes.map((n) => n.id),
-          linkedFindings: [], childViewImpacts: [],
-          summary: { directCount: 0, transitiveCount: 0, totalImpacted: 0, unaffectedCount: nodes.length, findingCount: 0, severity: "low" },
-        };
-      }
-      const outMap = new Map();
-      const inMap = new Map();
-      for (const e of edges) {
-        if (!outMap.has(e.from)) outMap.set(e.from, []);
-        outMap.get(e.from).push(e);
-        if (!inMap.has(e.to)) inMap.set(e.to, []);
-        inMap.get(e.to).push(e);
-      }
-      const isProvider = (n) => (outMap.get(n.id) || []).length === 0 || /pg|sql|db|postgres|mysql|mongo|queue|valkey|redis|kafka|kms|secret|vault|storage/i.test((n.id || "") + " " + (n.label || ""));
-      const visited = new Set([nodeId]);
-      const directImpacted = [];
-      const transitiveImpacted = [];
-      const impactedEdgeKeys = new Set();
-      const queue = [];
-      const enqueue = (targetId, hop, edge, direction, via) => {
-        impactedEdgeKeys.add(edge.from + "->" + edge.to);
-        if (visited.has(targetId) || !nodeMap.has(targetId)) return;
-        visited.add(targetId);
-        const tn = nodeMap.get(targetId);
-        if (hop === 1) directImpacted.push({ id: tn.id, label: tn.label, status: tn.status || "ok", hop: 1, edgeLabel: edge.label || "", direction });
-        else transitiveImpacted.push({ id: tn.id, label: tn.label, status: tn.status || "ok", hop, via });
-        queue.push({ id: tn.id, hop, direction });
-      };
-      if (isProvider(originNode)) {
-        for (const e of inMap.get(nodeId) || []) enqueue(e.from, 1, e, "upstream", originNode.id);
-      } else {
-        for (const e of outMap.get(nodeId) || []) enqueue(e.to, 1, e, "downstream", originNode.id);
-        for (const e of inMap.get(nodeId) || []) enqueue(e.from, 1, e, "upstream", originNode.id);
-      }
-      while (queue.length) {
-        const cur = queue.shift();
-        const list = cur.direction === "upstream" ? (inMap.get(cur.id) || []) : (outMap.get(cur.id) || []);
-        for (const e of list) {
-          const nextId = cur.direction === "upstream" ? e.from : e.to;
-          enqueue(nextId, cur.hop + 1, e, cur.direction, cur.id);
-        }
-      }
-      const impactedNodeIds = Array.from(visited);
-      const unaffectedNodeIds = nodes.filter((n) => !visited.has(n.id)).map((n) => n.id);
-      const linkedFindings = (spec.findings || []).filter((f) => (f.nodeIds || []).some((id) => visited.has(id)));
-      const childViewImpacts = impactedNodeIds
-        .map((id) => nodeMap.get(id))
-        .filter((n) => n && n.childViewId && spec.views && spec.views[n.childViewId])
-        .map((n) => ({ nodeId: n.id, viewId: n.childViewId, label: n.label, internalCount: (spec.views[n.childViewId].nodes || []).filter((x) => !x.external).length }));
-      const totalImpacted = directImpacted.length + transitiveImpacted.length;
-      const severity = linkedFindings.some((f) => f.sev === "critical") || totalImpacted >= 4 ? "critical" : (totalImpacted >= 2 ? "high" : (totalImpacted >= 1 ? "medium" : "low"));
-      return {
-        found: true,
-        viewKey,
-        origin: { id: originNode.id, label: originNode.label, status: originNode.status || "ok", sub: originNode.sub || "", external: Boolean(originNode.external) },
-        directImpacted,
-        transitiveImpacted,
-        impactedNodeIds,
-        impactedEdgeKeys: Array.from(impactedEdgeKeys),
-        unaffectedNodeIds,
-        linkedFindings,
-        childViewImpacts,
-        summary: { directCount: directImpacted.length, transitiveCount: transitiveImpacted.length, totalImpacted, unaffectedCount: unaffectedNodeIds.length, findingCount: linkedFindings.length, severity },
-      };
-    }
-
     function runBlastRadius(viewKey, nodeId) {
-      if (typeof computeBlastRadius === "function") {
-        return computeBlastRadius(SPEC, viewKey, nodeId);
-      }
-      return localFallbackBlastRadius(SPEC, viewKey, nodeId);
+      return computeBlastRadius(SPEC, viewKey, nodeId);
     }
 
     function toggleBlastMode(targetNodeId) {
@@ -2844,6 +2774,17 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         const sortedBlastFindings = [...(blastResult.linkedFindings || [])].sort(
           (a, b) => (SEV_RANK[a.sev] ?? 9) - (SEV_RANK[b.sev] ?? 9)
         );
+        const ownerLabel = row => row.owner === "no owner recorded" ? T.blastNoOwner : row.owner;
+        const hopDetails = row => {
+          const ref = row.evidence || row.reference;
+          const location = ref ? ref.file + ":" + ref.line : "";
+          const heading = row.inferred ? [T.blastInferred, location].filter(Boolean).join(" · ") : location;
+          const detail = row.inferred ? esc(row.reason)
+            : '<pre>' + esc(row.evidence.excerpt) + '</pre>' + esc(row.evidence.limitation);
+          return '<details class="blast-evidence xs"><summary>' + esc(heading) + '</summary>' +
+            '<div class="mono">' + esc(row.edge.from) + ' → ' + esc(row.edge.to) + '</div>' + detail +
+            '<div>' + esc(ownerLabel(row)) + ' · ' + esc(T.blastLinkedFindings) + ' (' + row.findings.length + ')</div></details>';
+        };
         const directPills = (blastResult.directImpacted || []).length
           ? blastResult.directImpacted.map((d) =>
               '<button class="blast-pill blast-pill-direct" data-action="focus-blast-node" data-val="' + esc(d.id) + '" title="' + esc(T.blastClickToPivot) + '">' +
@@ -2852,7 +2793,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
                   (d.edgeLabel ? '<span class="xs mono muted truncate">' + esc(d.edgeLabel) + '</span>' : '') +
                 '</div>' +
                 '<span class="badge badge-warn mono" style="font-size:9.5px;padding:1px 6px;">' + (d.direction === "upstream" ? '↑ ' + esc(T.blastDirectionUp) : '↓ ' + esc(T.blastDirectionDown)) + '</span>' +
-              '</button>'
+              '</button>' + hopDetails(d)
             ).join("")
           : '<div class="xs muted">' + esc(T.blastNoDirect) + '</div>';
 
@@ -2864,7 +2805,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
                   (tr.via ? '<span class="xs muted truncate">' + esc(T.blastVia) + ' ' + esc(nodeLabelById.get(tr.via) || tr.via) + '</span>' : '') +
                 '</div>' +
                 '<span class="badge badge-neutral mono" style="font-size:9.5px;padding:1px 6px;">HOP ' + esc(tr.hop || 2) + '</span>' +
-              '</button>'
+              '</button>' + hopDetails(tr)
             ).join("")
           : '<div class="xs muted">' + esc(T.blastNoTransitive) + '</div>';
 
@@ -2902,11 +2843,13 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
                 '<span class="badge ' + bSevCls + ' mono">' + esc(bSev.toUpperCase()) + '</span>' +
               '</div>' +
             '</div>' +
+            '<div class="xs">' + esc(ownerLabel(blastResult.origin)) + '</div>' +
             '<div class="row xs mono muted" style="gap:10px;">' +
-              '<span><strong style="color:var(--warning-fg);">' + blastResult.summary.directCount + '</strong> hop 1</span>' +
-              '<span><strong style="color:var(--foreground);">' + blastResult.summary.transitiveCount + '</strong> hop 2+</span>' +
-              '<span>' + blastResult.summary.unaffectedCount + ' ' + esc(T.blastUnaffected.toLowerCase()) + '</span>' +
+              '<span><strong>' + blastResult.summary.directCount + '</strong> hop 1</span>' +
+              '<span><strong>' + blastResult.summary.transitiveCount + '</strong> hop 2+</span>' +
             '</div>' +
+            '<div class="xs muted">' + esc(T.blastUnverified) + ' · ' + blastResult.summary.notVerifiedCount + '</div>' +
+            '<div class="xs muted">' + esc(T.blastModel) + '</div>' +
           '</div>' +
           '<div class="col" style="gap:5px;"><div class="xs semibold muted">' + esc(T.blastDirectTitle) + ' (' + blastResult.summary.directCount + ')</div>' + directPills + '</div>' +
           '<div class="col" style="gap:5px;"><div class="xs semibold muted">' + esc(T.blastTransitiveTitle) + ' (' + blastResult.summary.transitiveCount + ')</div>' + transPills + '</div>' +

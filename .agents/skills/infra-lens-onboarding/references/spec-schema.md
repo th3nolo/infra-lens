@@ -111,6 +111,7 @@ The managed model reads component labels and rates from `costModel`. Set `linkIn
   - `childViewId?`: key inside `spec.views` (enables `⊞ N` drill-down badge, double-click zoom-in, Inspector button, and recursive Compare A ⇄ B internal diff).
   - `parentId?`: optional parent node identifier for hierarchical grouping.
 - `edges[]`: `from`, `to`, `label` (`<= 28 chars`), `flows[]`, `tone?` (`"ok"|"warn"|"critical"|"error"|"primary"`), `dashed?`, `pts: [[x,y], ...]`, `lx`, `ly`, `labelPos?: [lx, ly]` (all optional during draft authoring — `infra-lens layout` routes edges orthogonally with Liang-Barsky obstacle avoidance and collision-free label placement). Segments must not cross intermediate nodes.
+- Scanned edges retain `evidence` with `file`, `line`, `kind` (`build` or `manifest`) and `excerpt` (null by default), or `inferred: true` with a `reason`. Older specs may omit both. A node can carry `owner` and `ownerSource` for a recorded contact. See [impact evidence](../../../../infra-lens/README.md#trace-impact-with-evidence).
 
 ### `views.<viewId>` (Optional `v2.1` — C4 Level 3/4 Service Internals)
 Allows arbitrary-depth hierarchical drill-down (validated recursively by `validate-spec.mjs --strict` with 3-color DFS cycle detection and Liang-Barsky crossing checks):
