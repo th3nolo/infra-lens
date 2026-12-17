@@ -65,6 +65,7 @@ test("incoming and outgoing retain opposite witnesses and inference in a cycle",
   assert.deepEqual(reverse.rows, []);
   assert.equal(askSnapshot(spec, { question: "Path from api to absent" }).answered, false);
   assert.equal(askSnapshot(spec, { question: "What falls if db goes down?" }).answered, false);
+  assert.equal(askSnapshot(spec, { question: "What depends on api?" }).answered, false);
   assert.equal(askSnapshot(spec, { question: "¿Qué depende directa o indirectamente de api?" }).answered, false);
   assert.equal(askSnapshot(spec, { question: "What calls the api?" }).answered, false);
   const scoped = { ...spec, defaultEnv: "source", environments: { source: view },

@@ -7,8 +7,8 @@ const templates = [
   ["path", ["path from {id} to {id}", "shortest path from {id} to {id}", "ruta de {id} a {id}"]],
   ["owner", ["who owns {id}", "quién es dueño de {id}"]],
   ["severity", ["severity of finding {id}", "severidad del hallazgo {id}"]],
-  ["incoming", ["what depends on {id}", "what directly depends on {id}", "qué depende directamente de {id}"]],
-  ["outgoing", ["what does {id} depend on", "what does {id} directly depend on", "de qué depende directamente {id}"]],
+  ["incoming", ["what directly depends on {id}", "qué depende directamente de {id}"]],
+  ["outgoing", ["what does {id} directly depend on", "de qué depende directamente {id}"]],
 ].flatMap(([kind, texts]) => texts.map(text => [kind, new RegExp("^" + text.replaceAll("{id}", token) + "$", "iu")]));
 const examples = ["path from api to db", "who owns api", "severity of finding F1",
   "what directly depends on db", "what does api directly depend on"];
