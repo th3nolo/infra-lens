@@ -147,3 +147,75 @@ test("stable pins with the wrong module major do not become edges", t => {
   assert.equal(r.unresolved[0].reason, "module-major-mismatch");
   assert.deepEqual(r.edges, []);
 });
+
+function orgRun(f, repositories, ...args) {
+  const inventory = join(f.base, "inventory.json");
+  writeFileSync(inventory, JSON.stringify({ version: 1, organization: "org", repositories }));
+  return spawnSync(process.execPath, [cli, "go-resolve", "--inventory", inventory, ...args], { encoding: "utf8" });
+}
+const repoPin = ({ repo, checkout, revision }) => ({ repo, checkout, revision });
+
+test("org inventory discovers pinned nested modules and reports inaccessible and non-Go repositories", t => {
+  const f = fixture(t, { source: {
+    "sub/ignored.go": `package sub\nimport "${imported}"\n`,
+    "sub/go.mod": "module example.test/sub\nrequire example.test/lib/v2 v2.1.0\n",
+    "vendor/stuff/go.mod": "module example.test/vendored\n",
+  } });
+  const noGo = repo(f.base, "no-go", { "README.md": "Example\n" });
+  write(join(f.base, "app"), "untracked/go.mod", "module example.test/untracked\n");
+  const pins = [f.consumer, f.lib, noGo].map(repoPin).concat({ repo: "org/inaccessible", availability: "unavailable" });
+  const run = orgRun(f, pins, "--to", "org-2.1", "--import", imported);
+  assert.equal(run.status, 0, run.stderr);
+  const r = JSON.parse(run.stdout);
+  assert.deepEqual(r.inventory.repositories.map(x => [x.status, x.modules.length]), [
+    ["go-modules-observed", 2], ["go-modules-observed", 1], ["no-eligible-go-module-observed", 0], ["unavailable", 0],
+  ]);
+  assert.equal(r.inventory.completeness, "authorized-input-only");
+  assert.equal(r.query.direction, "incoming");
+  assert.deepEqual(r.edges.map(e => [e.imports[0].file, e.package.revision, e.to, e.crossRepository]), [
+    ["cmd/main.go", f.lib.revision, "org-2.1", true], ["sub/ignored.go", f.lib.revision, "org-2.1", true],
+  ]);
+  assert.equal(r.unresolved.length, 0);
+  assert.equal(r.buildSelectionVerified, false);
+  assert.ok(!run.stdout.includes("checkout"));
+});
+
+test("incoming queries do not claim references to a different declared pin", t => {
+  const f = fixture(t, { version: "v2.2.0" });
+  const old = f.lib.revision;
+  write(join(f.base, f.lib.id), "pkg/lib.go", "package lib\n\nfunc Open2() {}\n");
+  const root = join(f.base, f.lib.id);
+  git(root, "add", ".");
+  git(root, "commit", "-qm", "new release");
+  git(root, "tag", "v2.2.0");
+  const pin = { ...repoPin(f.lib), revision: git(root, "rev-parse", "HEAD") };
+  const run = orgRun(f, [repoPin(f.consumer), repoPin(f.lib), pin], "--to", "org-2.1", "--import", imported);
+  assert.equal(run.status, 0, run.stderr);
+  const r = JSON.parse(run.stdout);
+  assert.equal(r.snapshots.find(s => s.id === "org-2.1").revision, old);
+  assert.deepEqual(r.edges, []);
+  assert.equal(r.unresolved[0].reason, "different-declared-pin");
+  assert.equal(r.unresolved[0].to, "org-3.1");
+});
+
+test("inventory fails closed on foreign owner, duplicate revision, conflicting options or unknown pin", t => {
+  const f = fixture(t);
+  for (const pins of [[{ ...repoPin(f.consumer), repo: "other/app" }],
+    [repoPin(f.lib), { ...repoPin(f.lib), repo: f.lib.repo.toUpperCase() }],
+    [{ ...repoPin(f.lib), revision: "0".repeat(40) }]]) {
+    assert.notEqual(orgRun(f, pins).status, 0);
+  }
+  assert.notEqual(orgRun(f, [repoPin(f.lib)], "--catalog", "x.json").status, 0);
+  assert.notEqual(orgRun(f, [repoPin(f.lib)], "--to", "absent").status, 0);
+});
+test("unavailable-only scope and ambiguous release tags make no claims of absence or pinning", t => {
+  const f = fixture(t);
+  const unavailable = orgRun(f, [{ repo: "org/unknown", availability: "unavailable" }], "--import", imported);
+  assert.equal(unavailable.status, 0, unavailable.stderr);
+  assert.equal(JSON.parse(unavailable.stdout).query.status, "no-matching-external-import-observed");
+  git(join(f.base, f.lib.id), "tag", "v2.2.0");
+  const r = JSON.parse(orgRun(f, [f.consumer, f.lib].map(repoPin), "--import", imported).stdout);
+  assert.equal(r.inventory.repositories[1].modules[0].release, "ambiguous-local-release");
+  assert.deepEqual(r.edges, []);
+  assert.equal(r.unresolved[0].reason, "missing-pinned-version");
+});
