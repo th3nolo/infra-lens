@@ -1,0 +1,23 @@
+# Resolve Go imports across pinned repositories
+
+`infra-lens go-resolve` produces a separate JSON report. It does not modify a scan snapshot, merge an org topology, start an MCP server, download repositories, or execute Go. Provide a local catalog of Git roots. Relative checkout paths are resolved against the catalog file, not the shell's current directory.
+
+```bash
+# Use trusted local checkouts. The release tags and the commits must be present.
+git clone --depth 1 --branch v3.6.0 https://github.com/etcd-io/etcd.git etcd
+git clone --depth 1 --branch v3.6.0 https://github.com/etcd-io/raft.git raft
+git clone --depth 1 --branch v1.4.0 https://github.com/etcd-io/bbolt.git bbolt
+node /path/to/infra-lens/infra-lens/bin/infra-lens.mjs go-resolve \
+  --catalog ./etcd-catalog.json --from etcd-server --out ./etcd-server.json
+```
+
+Use [the example catalog](../infra-lens/examples/etcd-catalog.json) with those directories as its siblings. Each entry names exactly one Go module and immutable Git commit. An entry with `version` can be a destination, and must have the corresponding stable Git release tag pointing at the supplied commit. Nested module tags include their module directory, e.g. `sdk/v2.1.0`. The module identity comes from committed `go.mod`, not GitHub org membership or a matching repo name. Use a trusted catalog and checkout: matching local origin metadata and a local tag is not independent verification of a remote tag, source authenticity, or signatures.
+
+Omit `--from` to report imports from all catalog entries. Add `--import go.etcd.io/raft/v3` for an exact package filter (not recursive into subpackages). Each emitted edge cites the source import lines, the requirement, and a Go package declaration at the destination revision. Repeated import sites for the same snapshot and import path are grouped. `unresolved` records missing revisions, overrides, version mismatches, ambiguous modules and missing packages. A query with no matching observations is not proof of absence.
+
+## Scope and limits
+
+- Reads only regular files from pinned Git objects; the current worktree, untracked files and symlinks cannot establish edges. Skips tests, vendored subtrees, hidden directories and nested modules not explicitly cataloged. No Go compiler, network fetch, target hooks, or dependency installation.
+- Supports stable semantic-version tags and a conservative subset of go.mod syntax. Pseudo-versions, pre-release tags, and modules stored in an alternate major-version subdirectory are not resolved in this version. Relevant replace and exclude directives stay unresolved.
+- The kind is `go-import-at-declared-version`, **not** a verified build-list dependency or a call graph. A `require` is a minimum under [Go's MVS algorithm](https://go.dev/ref/mod#minimal-version-selection); a workspace, vendor mode, another module or build configuration can change the real selection. Build tags and platform activation are not evaluated. The report explicitly sets `buildSelectionVerified: false`.
+- The package declaration is a proof that package source exists at that pin, not a symbol-level trace or proof that a target was built or invoked. The etcd pilot independently verified the bootstrap calls into Raft and the storage open call into bbolt by reading the relevant pinned source.

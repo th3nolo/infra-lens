@@ -42,6 +42,8 @@ import { describeCoverage } from "../src/scan-inputs.mjs";
 import { renderStudioHtml } from "../src/ui-template.mjs";
 import { TOOL_VERSION as CLI_VERSION } from "../src/scan-provenance.mjs";
 import { assessmentView, withAssessment } from "../src/assessment.mjs";
+import { resolveGoRepositories } from "../src/go-repo-resolver.mjs";
+import { discoverRepository } from "../src/repo-discovery.mjs";
 import { validateEvidence } from "../src/evidence-integrity.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -251,6 +253,8 @@ function printHelp() {
     "  tickets             [--format json|jira-csv|linear-csv|md] [--owner operator|maintainer|reviewer] [--scope deployment|upstream|review] [--work-type verification|hardening|defect|review] [--sev ...] [--repo ...] [--from|--fromEnv <A> --to|--toEnv <B>] [--out <file>]",
     "  self-hosted         Inspect self-hosted/bare-metal playbook & cloud graduation triggers",
     `  scan [repoPath]     [--repoPath <dir>] [--name|--projectName <project>] [--org|--orgName <org>] [--kind ${VALID_REPO_KINDS.join("|")}] [--include-excerpts] [--include-vendored] [--save] [--state <dir>] [--since <prev.json>] [--out <spec.json>]`,
+    "  repo-discover <repoPath> [--revision <commit>] Inventory pinned build-file and workspace signals as JSON",
+    `  go-resolve          --catalog <file.json> [--from <catalog-id>] [--import <exact-go-package>] [--out <report.json>]`,
     "  changes             [--project <id>] [--spec <cur.json>] [--previous <prev.json>] [--state <dir>] [--json|--ndjson|--tsv|--md] Diff two persisted repository scan graphs over time",
     "  build-ui            --spec <spec.json> [--out <studio.html>] [--no-compress] Build standalone offline Studio HTML",
     "  export-md           --spec <spec.json> [--out <report.md>] [--full-findings] [--scenario <id> and cost overrides] Group findings above 200 by default",
@@ -619,6 +623,23 @@ try {
       const spec = loadSpec(resolveSpecPath(merged));
       const res = querySelfHosted(spec);
       emit(res, { ...merged, json: !merged.ndjson });
+      break;
+    }
+
+    case "repo-discover": {
+      if (rest.length !== 1) throw Error("Pass exactly one local Git root.");
+      process.stdout.write(JSON.stringify(discoverRepository(resolve(rest[0]), merged.revision), null, 2) + "\n");
+      break;
+    }
+
+    case "go-resolve": {
+      if (typeof merged.catalog !== "string" || !merged.catalog) throw Error("Pass --catalog <file.json>.");
+      const location = resolve(merged.catalog);
+      const result = resolveGoRepositories(JSON.parse(readFileSync(location, "utf8")), dirname(location),
+        { from: merged.from, importPath: merged.import });
+      const json = JSON.stringify(result, null, 2) + "\n";
+      if (merged.out) writeFileSync(resolve(merged.out), json, "utf8");
+      else process.stdout.write(json);
       break;
     }
 
