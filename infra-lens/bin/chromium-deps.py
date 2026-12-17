@@ -119,7 +119,7 @@ def classify(source, mount):
             "variableLines": refs}
 
 
-def read_git(root, revision):
+def read_git(root, revision, path="DEPS"):
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
     env.update(GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0",
                GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
@@ -135,10 +135,10 @@ def read_git(root, revision):
         raise Unresolved("expected-git-root")
     if git("rev-parse", "--verify", revision + "^{commit}").decode().strip() != revision:
         raise Unresolved("not-a-commit")
-    entry = git("ls-tree", "-z", revision, "--", "DEPS")
-    row = re.fullmatch(rb"(?:100644|100755) blob ([a-f0-9]+)\tDEPS\x00", entry)
+    entry = git("ls-tree", "-z", revision, "--", path)
+    row = re.fullmatch(rb"(?:100644|100755) blob ([a-f0-9]+)\t" + re.escape(path.encode()) + rb"\x00", entry)
     if not row:
-        raise Unresolved("missing-or-nonregular-deps")
+        raise Unresolved("missing-or-nonregular-deps" if path == "DEPS" else "missing-or-nonregular-blob")
     blob = row[1].decode()
     if not OBJECT.fullmatch(blob):
         raise Unresolved("invalid-blob")

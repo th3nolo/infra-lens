@@ -46,6 +46,8 @@ import { resolveGoRepositories } from "../src/go-repo-resolver.mjs";
 import { discoverRepository } from "../src/repo-discovery.mjs";
 import { validateEvidence } from "../src/evidence-integrity.mjs";
 
+import { chromiumSpec } from "../src/chromium-spec.mjs";
+
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 function resolveSpecPath(flags) {
@@ -259,6 +261,7 @@ function printHelp() {
     "  build-ui            --spec <spec.json> [--out <studio.html>] [--no-compress] Build standalone offline Studio HTML",
     "  export-md           --spec <spec.json> [--out <report.md>] [--full-findings] [--scenario <id> and cost overrides] Group findings above 200 by default",
     "  export-mermaid      --spec <spec.json> [--env <envKey>] [--view <viewId>] [--all] [--direction LR|TD] [--flow <key>] [--fenced] [--out <diagram.mmd>] Export topology as Mermaid flowchart",
+    "  chromium-trace <chromiumGit> --revision <sha> --v8 <v8Git> --v8-revision <sha> [--out <spec.json>]",
     "  materialize         --spec <spec.json> [--out <dir>] Materialize mcpfs-compatible resources/ & tools/ directory",
     "  tools               List MCP tool schemas exposed by this binary",
     "  mcp                 --spec <spec.json> [--read-only | --allow-repository] Local stdio MCP server. Snapshot only by default",
@@ -860,6 +863,20 @@ try {
         "utf8",
       );
       process.stdout.write(`Materialized mcpfs-compatible directory at ${outDir} (${resources.length} resources, ${activeDefs.length} tools)\n`);
+      break;
+    }
+
+    case "chromium-trace": {
+      if (rest.length !== 1) throw Error("Pass exactly one Chromium Git root.");
+      const result = chromiumSpec(rest[0], merged.v8, merged.revision, merged["v8-revision"]);
+      if (!result.environments) {
+        process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+        process.exitCode = 2;
+        break;
+      }
+      const json = JSON.stringify(result, null, 2) + "\n";
+      if (merged.out) writeFileSync(resolve(merged.out), json, "utf8");
+      else process.stdout.write(json);
       break;
     }
 
