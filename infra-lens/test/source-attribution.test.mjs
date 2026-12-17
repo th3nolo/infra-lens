@@ -470,3 +470,53 @@ test("same license or a commented/duplicated sibling declaration does not unquar
     assert.ok(result.vendored.trees.some(tree => tree.path === "clang"));
   }
 });
+
+const runtimesCMake = [
+  "project(Runtimes C CXX ASM)",
+  'set(LLVM_SUPPORTED_RUNTIMES "libcxx;mismatch;third-party;runtime-only")',
+  'set(LLVM_EXTERNAL_${canon_name}_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../${proj}")',
+].join("\n");
+
+function runtimeFixture(build = runtimesCMake) {
+  const files = workspaceFixture(workspaceCMake +
+    '\nset(LLVM_SUPPORTED_RUNTIMES "libcxx;mismatch;third-party;core-only")');
+  files["runtimes/CMakeLists.txt"] = build;
+  for (const path of ["libcxx", "mismatch", "core-only", "runtime-only", "libcxx/third-party", "libcxx/imported"]) {
+    files[path + "/LICENSE.TXT"] = (path === "mismatch" || path === "libcxx/imported")
+      ? "Separate upstream grant" : workspaceGrant + "Legacy notices follow.";
+    files[path + "/CMakeLists.txt"] = "project(Component)";
+    files[path + "/source.c"] = native;
+  }
+  return files;
+}
+
+test("declared LLVM runtimes with notices remain owned, while uncorroborated and embedded sources stay vendored", t => {
+  const {repo, check} = tree(t, runtimeFixture());
+  const cliResult = JSON.parse(execFileSync(process.execPath, [cli, "scan", "--include-vendored", repo, "--json"], {encoding: "utf8"}));
+  const mcpResult = dispatchTool({}, "infra_scan_repo", {repoPath: repo, includeVendored: true});
+  for (const result of [cliResult, mcpResult]) {
+    assert.ok(result.findings.some(f => f.evidence.file === "libcxx/source.c"));
+    assert.deepEqual(result.vendored.trees.map(tree => tree.path), [
+      "clang/embedded", "core-only", "libcxx/imported", "libcxx/third-party",
+      "mismatch", "other", "runtime-only", "third-party", "unmatched",
+    ]);
+    assert.ok(result.vendored.findings.some(f => f.evidence.file === "libcxx/imported/source.c"));
+    check(result);
+  }
+});
+
+test("LLVM runtime attribution fails closed if declaration or sibling mapping is ambiguous", t => {
+  for (const build of [
+    runtimesCMake.replace('/../', '/../../'),
+    'message(STATUS [=[\n' + runtimesCMake + '\n]=])',
+    'message(STATUS "hidden\n' + runtimesCMake.replaceAll('"', '\\"') + '\n")',
+    '#[=[\n' + runtimesCMake + '\n]=]',
+    runtimesCMake + '\nSeT( LLVM_SUPPORTED_RUNTIMES\t"other")',
+    runtimesCMake.replace('"libcxx;', '"${runtime};'),
+  ]) {
+    const {repo} = tree(t, runtimeFixture(build));
+    const result = scanRepository(repo);
+    assert.ok(result.vendored.trees.some(tree => tree.path === "libcxx"));
+    assert.ok(result.findings.some(f => f.evidence.file === "clang/source.c"));
+  }
+});
