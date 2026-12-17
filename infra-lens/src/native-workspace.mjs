@@ -25,6 +25,39 @@ function readMarker(root, path, limit) {
   }
 }
 
+function cmakeMarkers(root, path) {
+  // Keep single-line quoted arguments, but never match markers embedded in
+  // comments, bracket arguments, or multiline literals.
+  return readMarker(root, path, 128 * 1024).replace(
+    /#?\[(=*)\[[\s\S]*?(?:\]\1\]|$)|#[^\r\n]*|"(?:[^"\\]|\\[\s\S])*(?:"|$)|\\[\s\S]/g,
+    token => token.startsWith('"') && token.endsWith('"') && !/[\r\n]/.test(token)
+      ? token : token.replace(/[^\r\n]/g, " "),
+  );
+}
+
+function literalProjects(build, variable) {
+  const assignment = new RegExp(`^set[ \\t]*\\([ \\t]*${variable}(?:[ \\t]|$|\\))`, "i");
+  const assignments = build.split(/\r?\n/).map(line => line.trim())
+    .filter(line => assignment.test(line));
+  if (assignments.length !== 1) return null;
+  const value = assignments[0].replace(/^set\([ \t]*\w+[ \t]+/i, "");
+  if (!/^"[a-z][a-z0-9-]*(?:[; ][a-z][a-z0-9-]*)*"(?: +"[a-z][a-z0-9-]*")*\)$/.test(value)) return null;
+  return value.match(/[a-z][a-z0-9-]*/g);
+}
+
+function llvmRuntimes(root, entries, build) {
+  if (!entries.some(e => e.isDirectory() && e.name === "runtimes")) return [];
+  const core = literalProjects(build, "LLVM_SUPPORTED_RUNTIMES");
+  if (!core) return [];
+  const runtimes = cmakeMarkers(root, "runtimes/CMakeLists.txt");
+  // Membership in two agreeing lists and the literal adjacent-directory
+  // convention establish source attribution, not a configured or built target.
+  if (!/^[ \t]*project\(Runtimes C CXX ASM\)[ \t]*$/m.test(runtimes) ||
+      !/^[ \t]*set\(LLVM_EXTERNAL_\$\{canon_name\}_SOURCE_DIR "\$\{CMAKE_CURRENT_SOURCE_DIR\}\/\.\.\/\$\{proj\}"\)[ \t]*$/m.test(runtimes)) return [];
+  const declared = literalProjects(runtimes, "LLVM_SUPPORTED_RUNTIMES");
+  return declared ? core.filter(name => declared.includes(name)) : [];
+}
+
 function llvmGrant(root, path) {
   return /^The LLVM Project is under the Apache License v2\.0 with LLVM Exceptions:\s*$/m
     .test(readMarker(root, path, 1024));
@@ -38,23 +71,14 @@ export function detectNativeWorkspace(root, entries) {
   const license = entries.find(e => e.isFile() && LICENSE_MARKER.test(e.name));
   if (!license || !entries.some(e => e.isDirectory() && e.name === "llvm") ||
       !llvmGrant(root, license.name)) return null;
-  const build = readMarker(root, "llvm/CMakeLists.txt", 128 * 1024)
-    .replace(/#\[(=*)\[[\s\S]*?\]\1\]/g, "");
-  if (/#\[=*\[/.test(build) || !/^[ \t]*project\([ \t]*LLVM\b/m.test(build) ||
+  const build = cmakeMarkers(root, "llvm/CMakeLists.txt");
+  if (!/^[ \t]*project\([ \t]*LLVM\b/m.test(build) ||
       !/^[ \t]*set\(LLVM_KNOWN_PROJECTS "\$\{LLVM_ALL_PROJECTS\};\$\{LLVM_EXTRA_PROJECTS\}"\)[ \t]*$/m.test(build) ||
       !/^[ \t]*set\(LLVM_EXTERNAL_\$\{upper_proj\}_SOURCE_DIR "\$\{CMAKE_CURRENT_SOURCE_DIR\}\/\.\.\/\$\{proj\}" CACHE PATH\b/m.test(build)) return null;
 
-  function projects(variable) {
-    const assignments = build.split(/\r?\n/).map(line => line.trim())
-      .filter(line => line.startsWith("set(" + variable + " "));
-    if (assignments.length !== 1) return null;
-    const value = assignments[0].slice(variable.length + 5);
-    if (!/^"[a-z][a-z0-9-]*(?:[; ][a-z][a-z0-9-]*)*"(?: +"[a-z][a-z0-9-]*")*\)$/.test(value)) return null;
-    return value.match(/[a-z][a-z0-9-]*/g);
-  }
-  const declared = projects("LLVM_ALL_PROJECTS");
-  const extra = projects("LLVM_EXTRA_PROJECTS");
+  const declared = literalProjects(build, "LLVM_ALL_PROJECTS");
+  const extra = literalProjects(build, "LLVM_EXTRA_PROJECTS");
   if (!declared || !extra) return null;
-  const siblings = new Set(["llvm", ...declared, ...extra]);
+  const siblings = new Set(["llvm", ...declared, ...extra, ...llvmRuntimes(root, entries, build)]);
   return (path, childLicense) => siblings.has(path) && llvmGrant(root, join(path, childLicense));
 }
