@@ -4,6 +4,7 @@ import { nativeModules, parseBuildFile } from "./native-build.mjs";
 import { checkNativeCalls } from "./native-checks.mjs";
 import { kernelProfile, sourceProfile } from "./source-profile.mjs";
 import { controlPattern, createControls, describeControls, inspectControls } from "./control-evidence.mjs";
+import { inspectGo, listenerRank } from "./go-evidence.mjs";
 import { inspectEntry, scopeControls } from "./scoped-controls.mjs";
 import { collectCI } from "./ci-coverage.mjs";
 import { identifyScan, sourceRecord } from "./snapshot-identity.mjs";
@@ -36,22 +37,29 @@ const CHECKS = {
     limitation: "Deployment manifests may live in another repository.",
   },
   otel: {
-    id: "observability-otel", version: 2, severity: "medium",
+    id: "observability-otel", version: 3, severity: "medium",
     threshold: "No unconditional instrumentation setup linked to this entry point.",
     limitation: "Startup hooks, runtime agents and dynamically loaded controls may be outside the scan.",
   },
   rateLimit: {
-    id: "rate-limiting", version: 2, severity: "high",
+    id: "rate-limiting", version: 3, severity: "high",
     threshold: "Unresolved request paths or activation conditions for rate limiting.",
     limitation: "Static attachment does not prove live enforcement. Edge policy or unsupported framework wiring can be outside the scan.",
   },
 };
 
+// Scoped request checks only have negative evidence for supported languages.
+// Go calls can configure background traffic as well as request handling.
+function requestLimitSkip(language) {
+  if (language === "Go") return "Go limiter inventory only. Request-path enforcement requires verification.";
+  if (["Node/TS", "Python", "Rust", "Java/JVM"].includes(language)) return null;
+  return "Request-limit detection does not cover " + (language || "an unresolved entry language") + ".";
+}
+
 const SERVER_FRAMEWORK_DEPS = new Set([
   "express", "fastify", "hono", "koa", "@nestjs/core", "@hapi/hapi",
   "fastapi", "uvicorn", "gunicorn", "flask", "django", "starlette", "sanic", "litestar",
   "axum", "actix-web", "warp", "tonic", "rocket", "poem",
-  "github.com/gin-gonic/gin", "github.com/labstack/echo", "github.com/gofiber/fiber", "github.com/go-chi/chi",
   "spring-boot-starter-web", "spring-boot-starter-webflux",
 ]);
 
@@ -373,7 +381,8 @@ const DATA_PATTERNS = {
   SqlServer: /mssql|Microsoft\.Data\.SqlClient|pyodbc|azuresql|sqlserver|Microsoft\.Sql\/servers/i,
   Dynamo: /dynamodb|AWS::DynamoDB|aws_dynamodb_table/i,
   Mongo: /mongoose|pymongo|mongodb|mongo-driver/i,
-  Redis: /ioredis|bullmq|valkey|\bredis\b|StackExchange\.Redis/i,
+  // A repository, package or label can be named "redis" with no cache.
+  Redis: /\b(?:ioredis|bullmq|go-redis|StackExchange\.Redis|spring-boot-starter-data-redis|jedis|lettuce-core)\b|\b(?:rediss?|valkeys?):\/\/|\bimage:\s*["']?(?:[\w.:/-]+\/)?(?:redis|valkey)(?=[:@"'\s]|$)/im,
   Sqs: /client-sqs|AWS::SQS|aws_sqs_queue|\bsqs\b/i,
   Kafka: /kafkajs|confluent-kafka|sarama|spring-kafka|Confluent\.Kafka|rdkafka|strimzi/i,
   ServiceBus: /@azure\/service-bus|Azure\.Messaging\.ServiceBus|azure-servicebus|Microsoft\.ServiceBus/i,
@@ -401,7 +410,7 @@ function configurationText(text, types) {
   // Nginx uses # comments. The slashes in a proxy URL or include glob are data.
   const trivia = types?.has("nginx")
     ? /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|(?<!\S)#[^\n]*/g
-    : /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|<!--[\s\S]*?(?:-->|$)|\/\*[\s\S]*?(?:\*\/|$)|(?:#|\/\/)[^\n]*/g;
+    : /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|<!--[\s\S]*?(?:-->|$)|\/\*[\s\S]*?(?:\*\/|$)|(?:#|(?<!:)\/\/)[^\n]*/g;
   return text.replace(trivia, token => /^["']/.test(token) ? token : token.replace(/[^\n]/g, " "));
 }
 
@@ -445,10 +454,6 @@ const serverLangChecks = [
     re: /^[ \t]*use\s+(?:axum|actix_web|warp|tonic|rocket|poem)\b|\b(?:axum|actix_web|warp|tonic)::/im,
   },
   {
-    ext: /\.go$/i,
-    re: /"(?:github\.com\/gin-gonic\/gin|github\.com\/labstack\/echo|github\.com\/gofiber\/fiber|github\.com\/go-chi\/chi)[^"]*"|\b(?:gin\.Default|echo\.New|fiber\.New|http\.ListenAndServe)\s*\(/i,
-  },
-  {
     ext: /\.(java|kt)$/i,
     re: /@SpringBootApplication\b|\bimport\s+org\.springframework\.boot\b/i,
   },
@@ -480,7 +485,7 @@ function collectEvidence(root, name, revision, includeExcerpts) {
   const excerpts = new Map();
   const ownerFiles = new Map();
   const dataDeclarations = new Map();
-  const servers = [];
+  const servers = [], goListeners = [], embeddedStores = [], requestBounds = [], goLimiters = [];
   const sourceFiles = [];
   const nativeSources = [];
   const nativeFindings = [];
@@ -589,6 +594,17 @@ function collectEvidence(root, name, revision, includeExcerpts) {
     const manifest = types.has("manifest") ? parseManifest(path, text, name) : null;
     if (manifest?.isRoot && [manifest.name, ...(manifest.bin || [])].some(s => /\bmcp\b/i.test(s))) rootNamesHaveMcp = true;
     const local = createControls();
+    const go = language === "Go" && inspectGo(path, text);
+    if (go) {
+      goListeners.push(...go.listeners);
+      embeddedStores.push(...go.stores);
+      requestBounds.push(...go.bounds);
+      goLimiters.push(...go.rates);
+      if (go.rates.length) {
+        local.rateLimit = go.rates.find(r => r.status === "configured") || go.rates[0];
+        signalFiles.rateLimit.push(path);
+      }
+    }
     inspectControls(local, signalFiles, {
       path, language, types, text, dependencies: manifest?.prodDeps ?? manifest?.deps,
     });
@@ -596,7 +612,8 @@ function collectEvidence(root, name, revision, includeExcerpts) {
       if (found.file && (controls[key].status === "not-detected" ||
         (found.status === "configured" && controls[key].status === "declared"))) controls[key] = found;
     }
-    const server = language && findServer(path, text);
+    const server = go ? go.listeners.filter(h => h.role === "application")
+      .sort((a, b) => listenerRank(b) - listenerRank(a))[0] : language && findServer(path, text);
     const entry = inspectEntry(path, text, language, types, local, server);
     if (entry) entries.push(entry);
     for (const type of types) record(type);
@@ -650,7 +667,9 @@ function collectEvidence(root, name, revision, includeExcerpts) {
       const lines = deps?.length ? nodeDependencyLines(text) : null;
       for (const [key, pattern] of Object.entries(DATA_PATTERNS)) {
         const dep = deps?.find(name => NODE_DRIVERS[key].includes(name));
-        if (npm ? !dep : !pattern.test(config)) continue;
+        const cacheDriver = key === "Redis" && (manifest?.deps?.some(d => /^(redis|valkey)$/i.test(normalizeDepName(d))) ||
+          (/requirements[^/]*\.txt$/i.test(path) && /^\s*(?:redis|valkey)(?=[\s\[=<>~!]|$)/im.test(config)));
+        if (npm ? !dep : !cacheDriver && !pattern.test(config)) continue;
         (dataFiles[key] ??= []).push(path);
         const line = dep && lines?.get(dep);
         if (line) {
@@ -666,6 +685,7 @@ function collectEvidence(root, name, revision, includeExcerpts) {
   return {
     coverage, excerpts, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls, entries, ci, inventory,
     versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities, dataDeclarations, ownerFiles, rootNamesHaveMcp,
+    goListeners, embeddedStores, requestBounds, goLimiters,
   };
 }
 
@@ -824,6 +844,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   const {
     coverage, excerpts, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls, entries, ci, inventory,
     versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities, dataDeclarations, ownerFiles, rootNamesHaveMcp,
+    goListeners, embeddedStores, requestBounds, goLimiters,
   } = collectEvidence(root, name, revision, includeExcerpts);
   const contact = contactResolver(ownerFiles);
   const coverageText = describeCoverage(coverage);
@@ -860,19 +881,12 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     : byType.caddy || signals.caddy ? "Caddy" : null;
 
   const httpServerMatch = servers.sort((a, b) =>
-    byOwnership(ownerBySource.get(a.file), ownerBySource.get(b.file)) || a.file.localeCompare(b.file))[0];
+    byOwnership(ownerBySource.get(a.file), ownerBySource.get(b.file)) || listenerRank(b) - listenerRank(a) || a.file.localeCompare(b.file))[0];
   let manifestServerHit = null;
   if (!httpServerMatch) {
     for (const m of eligible) {
       const runtimeDeps = m.prodDeps ?? m.deps ?? [];
-      const foundDep = runtimeDeps.find((d) => {
-        const norm = normalizeDepName(d);
-        return SERVER_FRAMEWORK_DEPS.has(norm) ||
-          norm.startsWith("github.com/gin-gonic/gin") ||
-          norm.startsWith("github.com/labstack/echo") ||
-          norm.startsWith("github.com/gofiber/fiber") ||
-          norm.startsWith("github.com/go-chi/chi");
-      });
+      const foundDep = runtimeDeps.find(d => SERVER_FRAMEWORK_DEPS.has(normalizeDepName(d)));
       if (foundDep) {
         manifestServerHit = { dep: normalizeDepName(foundDep), file: m.manifestFile };
         break;
@@ -886,12 +900,15 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   const mcpHit = eligible.find((m) => m.mcp)?.mcp || signals.mcp;
   const isMcpRepo = mcpHit || (rootNamesHaveMcp && signals.stdio);
   const bindsNonLoopback = Boolean(signals.nonLoopback);
+  // Keep in-process persistence separate from external services and avoid
+  // inventing a network edge to a library. Retain the import or open site.
+  for (const store of embeddedStores) store.component = ownerBySource.get(store.file)?.dir || ".";
   const evidence = {
-    controls,
+    controls, goListeners, embeddedStores, requestBounds, goLimiters,
     unresolvedBuildReferences: native.unresolved,
     deployManifest: Boolean(composeFiles.length || isK8s || byType.cloudformation),
     iac: usesIac,
-    datastore: Boolean(dataFiles.Pg || dataFiles.Mysql || dataFiles.SqlServer || dataFiles.Dynamo || dataFiles.Mongo),
+    datastore: Boolean(embeddedStores.length || dataFiles.Pg || dataFiles.Mysql || dataFiles.SqlServer || dataFiles.Dynamo || dataFiles.Mongo),
     httpServer: hasHttpServer,
     ci: ciFiles.length > 0,
     imageCoverage,
@@ -899,7 +916,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
       ...signalFiles,
       deployManifest: [...composeFiles, ...(byType.kubernetes || []), ...(byType.helm || []), ...(byType.kustomize || []), ...(byType.cloudformation || [])],
       iac: iacKeys.flatMap((key) => byType[key]),
-      datastore: [...new Set(["Pg", "Mysql", "SqlServer", "Dynamo", "Mongo"].flatMap((key) => dataFiles[key] || []))],
+      datastore: [...new Set(["Pg", "Mysql", "SqlServer", "Dynamo", "Mongo"].flatMap(key => dataFiles[key] || []).concat(embeddedStores.map(s => s.file)))],
       httpServer: httpServerMatch ? [`${httpServerMatch.file}:${httpServerMatch.line}`] : manifestServerHit ? [manifestServerHit.file] : [],
       ci: ciFiles,
     },
@@ -962,7 +979,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   const runServiceRules = repoKind === "service" || (repoKind === "mcp-server" && bindsNonLoopback);
   const appliedRules = { applied: [], skipped: [] };
   if (runServiceRules) {
-    appliedRules.applied.push("iac", "observability-otel", "rate-limiting");
+    appliedRules.applied.push("iac", "observability-otel");
   } else {
     const whySkip = repoKind === "mcp-server"
       ? "Skipped for stdio/loopback-only mcp-server (not network-exposed)"
@@ -1281,7 +1298,11 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   for (const scope of evidence.controlScopes) {
     const { subject } = scope;
     const node = nodesByDir.get(subject.component) || primaryApp;
+    const language = sourceLanguage(subject.entry) || dominant;
+    const reason = requestLimitSkip(language);
+    if (reason) scope.rateLimit.skipReason = reason;
     for (const key of ["otel", "rateLimit"]) {
+      if (key === "rateLimit" && reason) continue;
       const control = scope[key];
       if (!searched || control.status === "attached") continue;
       const trace = key === "otel";
@@ -1303,6 +1324,15 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
         trace ? "Check startup configuration and confirm a known request emits the expected trace." :
           "Verify middleware or a mapped gateway policy and check the expected limit on this route.", subject);
     }
+  }
+
+  if (runServiceRules) {
+    const skipped = evidence.controlScopes.filter(s => s.rateLimit.skipReason);
+    if (skipped.length < evidence.controlScopes.length) appliedRules.applied.push("rate-limiting");
+    if (skipped.length) appliedRules.skipped.push({
+      rule: "rate-limiting", reason: [...new Set(skipped.map(s => s.rateLimit.skipReason))].join(" "),
+      entries: skipped.map(s => s.subject.entry),
+    });
   }
 
   const zones = [];
@@ -1341,9 +1371,16 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     ...imageCoverage.artifacts.map(a => "- Image `" + a.file + "` · Build " + a.status + " · PR " + a.pullRequest +
       " · Smoke " + a.smoke + " · Run " + a.success + a.builds.map(b => " · " + b.events.join("/") + " at `" + b.file + ":" + b.line + "`").join("")),
     ...imageCoverage.unresolved.slice(0, 12).map(u => "- Build unresolved · " + u.reason + " at `" + u.file + (u.line ? ":" + u.line : "") + "`"),
-    `- **Datastores and messaging** ${datastores.map((d) => d.label).join(", ") || "Not detected"}`,
+    "- **Datastores and messaging** " + ([...datastores.map(d => d.label),
+      ...new Set(embeddedStores.map(s => "embedded " + s.engine))].join(", ") || "Not detected"),
+    ...embeddedStores.map(s => "- Embedded " + s.engine + " · " + s.kind + " at `" + s.file + ":" + s.line + "`"),
+    ...(embeddedStores.length ? ["- Confirm which engine is active, where its data lives and how to restore it."] : []),
+    ...goListeners.map(s => "- " + s.protocol + " listener · " + s.role + " at `" + s.file + ":" + s.line + "`"),
+    ...requestBounds.map(b => "- Related limit · " + b.kind + " at `" + b.file + ":" + b.line + "`. Request rate remains unverified."),
+    ...goLimiters.map(l => "- Limiter " + l.status + " at `" + l.file + ":" + l.line + "`. Check which workload it controls."),
     `- **Server signals** ${evidence.files.httpServer.join(", ") || "Not detected"}`,
     `- Repository inventory · ${describeControls(controls)}`,
+    ...appliedRules.skipped.filter(s => s.entries).map(s => "- Skipped " + s.rule + " · " + s.reason + " Affected entries · " + s.entries.join(", ")),
     ...evidence.controlScopes.map(s => `- Entry \`${s.subject.entry}\` · Request limits ${s.rateLimit.status} · Tracing ${s.otel.status}`),
     ...(missingLayers.length ? [`- **Not detected** ${missingLayers.join(", ")}`] : []),
   ];

@@ -175,7 +175,7 @@ export function validateEvidence(spec, { sources = new Map(), requireSource = fa
         if (child && typeof child === "object") visit(child, label + "." + k);
       }
     };
-    for (const group of ["controlScopes", "imageCoverage", "controls"]) visit(spec.evidence?.[group], group);
+    for (const group of ["controlScopes", "imageCoverage", "controls", "goListeners", "embeddedStores", "requestBounds", "goLimiters"]) visit(spec.evidence?.[group], group);
   }
   for (const [i, f] of (spec.assessmentPlan?.reviews || []).entries()) {
     item(f, "reviews[" + i + "]", false);

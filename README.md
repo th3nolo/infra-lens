@@ -132,6 +132,10 @@ Every command accepts kebab-case flags or camelCase MCP keys and outputs text, `
 
 The scanner detects repo kind (`service`, `mcp-server`, `cli`, `library`) so libraries and CLIs skip noisy web-service rules. It reads workspace manifests (`package.json`, `pnpm-workspace.yaml`, `pyproject.toml`, `requirements.txt`, `go.mod`, `Cargo.toml`, `.csproj`, `pom.xml`), attaches `file:line` evidence, and stores history in `.infra-lens/` when `--save` is passed.
 
+Go scans cite HTTP and gRPC serving calls in `evidence.goListeners`. Recognized debug, metrics and administrative listeners stay in the inventory and cannot enable service checks on their own. `evidence.embeddedStores` separates in-process engines from network services and distinguishes package imports from open calls. Confirm the active engine, durable data path and restore procedure for your deployment.
+
+Request-limit findings run per supported entry (Node/TS, Python, Java/JVM and Rust). For Go, inspect `evidence.goLimiters` and `evidence.requestBounds` for limiter configuration, connection caps, body sizes and batch limits. These signals leave request-path enforcement unverified. `project.appliedRules.skipped` explains coverage gaps, including in mixed-language projects.
+
 ```bash
 node infra-lens/bin/infra-lens.mjs scan . --save
 node infra-lens/bin/infra-lens.mjs changes --json
@@ -151,7 +155,7 @@ node infra-lens/bin/infra-lens.mjs build-ui --spec assessed.json --out assessed.
 
 See [evidence in adoption reviews](docs/assessment-evidence.md) for focused reviews, scenario estimates, scoped provider agreements, measured performance, ticket routing and offline checks of operational guidance.
 
-To replay the [eight-project regression suite](scripts/oss-regression/README.md) from a source checkout, run `pnpm run test:oss`. It fetches pinned Git objects and checks scans, source evidence and deployment decisions. Subsequent runs can use `pnpm run test:oss:offline`.
+To replay the [16-project regression suite](scripts/oss-regression/README.md) from a source checkout, run `pnpm run test:oss`. It fetches pinned Git objects and checks scans, source evidence and deployment decisions. Subsequent runs can use `pnpm run test:oss:offline`.
 
 ### Query, simulate, and export
 

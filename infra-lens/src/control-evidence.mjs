@@ -59,6 +59,7 @@ export function inspectControls(controls, files, { path, text, language, types, 
   function declare(name, at) {
     if (at < 0) return;
     for (const [key, rule] of Object.entries(CONTROLS)) {
+      if (language === "Go" && key === "rateLimit") continue;
       if (rule.dependency.test(name)) record(controls, key, "declared", path, text, at, name);
     }
   }
@@ -86,8 +87,9 @@ export function inspectControls(controls, files, { path, text, language, types, 
     declare(name, match.index + match[0].lastIndexOf(name));
   }
   const local = /\b(?:struct|class|impl)\s+RateLimiter\b/.exec(code);
-  if (local) record(controls, "rateLimit", "declared", path, text, local.index, local[0]);
+  if (local && language !== "Go") record(controls, "rateLimit", "declared", path, text, local.index, local[0]);
   for (const [key, rule] of Object.entries(CONTROLS)) {
+    if (language === "Go" && key === "rateLimit") continue;
     for (const call of code.matchAll(rule.use)) {
       const prefix = code.slice(code.lastIndexOf("\n", call.index - 1) + 1, call.index);
       if (/^\s*#|\b(?:class|function|def|fn)\s*$/.test(prefix)) continue;
@@ -102,8 +104,9 @@ export function describeControls(controls) {
   return Object.entries(CONTROLS).map(([key, rule]) => {
     const hit = controls[key];
     const label = "**" + rule.name + "** ";
-    if (hit.status === "not-detected") return label + "Not detected";
-    const status = hit.status === "configured" ? "Detected" : "Declared only";
+    if (hit.status === "not-detected") return label + (key === "rateLimit" ? "No recognized limiter signal" : "Not detected");
+    const status = hit.status !== "configured" ? "Declared only" :
+      key === "rateLimit" && hit.file.endsWith(".go") ? "Limiter configured, request coverage unknown" : "Detected";
     return label + status + " (`" + hit.file + ":" + hit.line + "` · `" + hit.excerpt + "`)";
   }).join(" · ");
 }

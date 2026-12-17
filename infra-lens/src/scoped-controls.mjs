@@ -79,7 +79,7 @@ function proxyRoutes(file, text) {
 
 // Look for an initializer on a startup path. Keep citations to guards, never
 // the value of a secret, option or environment variable.
-function traceStartup(file, code, signal, language) {
+function traceStartup(file, code, signal, language, server) {
   const lines = code.split("\n");
   const at = lines.slice(0, signal.line - 1).reduce((n, line) => n + line.length + 1, 0) + signal.column - 1;
   const base = { ...signal, initializes: false, conditional: false };
@@ -98,11 +98,13 @@ function traceStartup(file, code, signal, language) {
     if (!main || !installer) return base;
     const end = functions.find(f => f.index > main.index)?.index ?? code.length;
     const body = code.slice(main.index, end);
-    const serve = /\bhttp\.ListenAndServe(?:TLS)?\s*\(/.exec(body);
-    if (!serve) return base;
+    if (!server) return base;
+    const servingLine = lines.slice(0, server.line - 1).reduce((n, line) => n + line.length + 1, 0);
+    const position = servingLine + server.column - 1;
+    if (position < main.index || position >= end) return base;
     const call = installer === main ? provider.index - main.index :
       new RegExp("(?<![\\w.])" + installer[1] + "\\s*\\(").exec(body)?.index;
-    if (call == null || call >= serve.index) return base;
+    if (call == null || main.index + call >= position) return base;
     const pos = main.index + call;
     const guard = guarded(main.index, pos) || guarded(installer.index, provider.index);
     return { ...base, initializes: true, startup: site(file, code, pos), provider: site(file, code, provider.index),
@@ -133,9 +135,9 @@ export function inspectEntry(file, text, language, types, local, server) {
     /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^\x60\\])*\x60/g;
   const code = text.replace(trivia, t => /^['"]\/[\w./:*-]*['"]$/.test(t) ? t : t.replace(/[^\n]/g, " "));
   if (sites.otel?.status === "configured") {
-    sites.otel = traceStartup(file, code, sites.otel, language);
+    sites.otel = traceStartup(file, code, sites.otel, language, server);
   }
-  const concrete = /\b(?:https?\.createServer|listen|ListenAndServe|FastAPI|Flask|express|serve|CreateBuilder|SpringApplication\.run)\s*\(/.test(code);
+  const concrete = (language === "Go" && Boolean(server)) || /\b(?:https?\.createServer|listen|ListenAndServe|FastAPI|Flask|express|serve|CreateBuilder|SpringApplication\.run)\s*\(/.test(code);
   const hooks = server && /\.[cm]?[jt]sx?$/.test(file) ? registrations(file, code) : { routes: [], middleware: [] };
   return { file, sites, gateways, server, concrete, ...hooks };
 }
@@ -164,11 +166,16 @@ export function scopeControls(entries, owners, packages, nodes, fallback, primar
     // Multiple listeners in one package need a more specific mapping than a service name.
     const proxies = targets.length === 1 && name && [...packages.values()].filter(p => p.name === name).length === 1 ?
       gateways.filter(g => g.target === name) : [];
+    const nonGo = files.filter(f => !f.file.endsWith(".go"));
     for (const entry of targets) {
       const subject = { component: dir, node: node?.id, entry: entry.file };
-      const matched = key => entry.sites[key] || files.find(f => f.sites[key]?.status === "configured")?.sites[key] ||
-        files.find(f => f.sites[key])?.sites[key];
-      const otel = matched("otel"), rate = matched("rateLimit");
+      const matched = key => {
+        const candidates = key === "rateLimit" ? nonGo : files;
+        return entry.sites[key] || candidates.find(f => f.sites[key]?.status === "configured")?.sites[key] ||
+          candidates.find(f => f.sites[key])?.sites[key];
+      };
+      const otel = matched("otel");
+      const rate = entry.file.endsWith(".go") ? entry.sites.rateLimit : matched("rateLimit");
       const trace = entry.concrete && entry.sites.otel?.initializes;
       const mapped = entry.multiple ? [] : proxies.filter(g => !g.port || !entry.ports?.length || entry.ports.includes(g.port))
         .sort((a, b) => b.path.length - a.path.length);
