@@ -237,7 +237,9 @@ function planChecks(spec, p) {
       "The service must remain available when one host is unavailable.",
       confirmed ? "The " + p.stage + " design specifies one serving host and explicitly rules out a fallback." :
         "The available evidence does not establish independent serving capacity.",
-      "In staging, drain a backend and check correct, fresh results against the service objective throughout recovery.");
+      (confirmed ? "Provide an independent fallback or revise the host-loss requirement. " : "") +
+      "Rehearse host loss in an isolated copy of profile " + p.id + (p.environment ? " (" + p.environment + ")" : "") +
+      ". Take one host offline in the copy and verify availability, correctness and freshness against the service objective throughout recovery.");
   }
   if (p.recovery || p.retention) {
     add("recovery", "Check recovery against the workload requirements", "verify", "medium",

@@ -69,6 +69,37 @@ test("the same immutable observations support private, public, unknown, library,
   assert.throws(() => withAssessment(raw, { profiles: [{ id: "x", component: "imaginary" }] }), /unknown component/);
 });
 
+test("host-loss rehearsals identify the target without directing a live disruption", t => {
+  const profiles = [
+    { ...plan.profiles[1], id: "one-host", environment: "production" },
+    { ...plan.profiles[2], id: "preview", environment: "staging" },
+    { id: "unassigned", component: ".", availability: "survive-host-loss" },
+  ];
+  const spec = withAssessment(subject(t), { profiles });
+  const availability = rows => rows.find(f => f.id === "plan/availability");
+  const all = availability(query(spec, "all").findings);
+  for (const { id, environment } of profiles) {
+    const opts = { profile: id };
+    const row = availability(query(spec, id).findings);
+    const text = row.assessment.check;
+    const target = environment ? id + " (" + environment + ")" : id;
+    assert.ok(text.includes("isolated copy of profile " + target + "."));
+    assert.doesNotMatch(text, /In staging,|In production,|undefined/);
+    assert.equal(row.assessment.status, id === "one-host" ? "blocker" : "verify");
+    assert.equal(text.includes("Provide an independent fallback"), id === "one-host");
+    assert.equal(row.fix, text);
+    assert.equal(all.decisions[id].check, text);
+    assert.ok(exportMarkdown(spec, opts).includes(text));
+    const ticket = dispatchTool(spec, "infra_tickets", opts).tickets.find(t => t.findingId === row.id);
+    assert.deepEqual(ticket.checks, [text]);
+    for (const format of ["jira-csv", "linear-csv"]) {
+      assert.ok(generateTickets(spec, { ...opts, format }).includes(text));
+    }
+  }
+  assert.equal(all.assessment.check, all.decisions["one-host"].check);
+  assert.ok(exportMarkdown(spec, { profile: "all" }).includes(all.assessment.check));
+});
+
 test("saved history is portable and a second plan cannot silently drop an existing review", t => {
   const raw = subject(t);
   raw.scanMeta.repoPath = "/home/operator/work";
