@@ -8,6 +8,8 @@ import { discoverRepository } from "./repo-discovery.mjs";
 import { whyFinding } from "./why-finding.mjs";
 import { findPath, DEFAULT_PATH_HOPS, MAX_PATH_HOPS } from "./path.mjs";
 import { assessmentView } from "./assessment.mjs";
+import { askSnapshot } from "./ask.mjs";
+export { askSnapshot };
 export { whyFinding, findPath };
 export { detectGitCommitSha } from "./scan-provenance.mjs";
 
@@ -445,8 +447,18 @@ const snapshotTools = new Set([
   "diff_environments", "infra_internals", "infra_flow",
 ]);
 
-export function snapshotToolAllowed(name) {
-  return snapshotTools.has(name);
+const EXPERIMENTAL_ASK_TOOL = {
+  name: "infra_ask",
+  description: "Experimental fixed-template snapshot questions. Exact IDs only; returns typed evidence and declines unsupported phrasing. No model, filesystem, or network access.",
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  inputSchema: { type: "object", additionalProperties: false, required: ["question"], properties: {
+    question: { type: "string", minLength: 1, maxLength: 300 },
+    env: { type: "string", minLength: 1, description: "Exact saved environment or view key" },
+  } },
+};
+
+export function snapshotToolAllowed(name, { experimentalAsk = false } = {}) {
+  return snapshotTools.has(name) || (experimentalAsk === true && name === "infra_ask");
 }
 
 export const snapshotError = Object.freeze({ error: "requires a repository", code: "snapshot-read-only" });
@@ -457,8 +469,9 @@ export const snapshotError = Object.freeze({ error: "requires a repository", cod
  * injects each dimension into `infra_cost.inputSchema.properties` so strict MCP clients
  * discover custom dimensions (e.g. millionsReq, nodes, storageGb) automatically.
  */
-export function getToolDefinitions(spec, { readOnly = spec?.readOnly === true } = {}) {
-  const catalog = readOnly ? TOOL_DEFINITIONS.filter(t => snapshotToolAllowed(t.name)) : TOOL_DEFINITIONS;
+export function getToolDefinitions(spec, { readOnly = spec?.readOnly === true, experimentalAsk = false } = {}) {
+  const normal = readOnly ? TOOL_DEFINITIONS.filter(t => snapshotToolAllowed(t.name)) : TOOL_DEFINITIONS;
+  const catalog = experimentalAsk === true ? [...normal, EXPERIMENTAL_ASK_TOOL] : normal;
   const dims = spec?.costModel?.dimensions;
   if (!Array.isArray(dims) || dims.length === 0) return catalog;
   return catalog.map((tool) => {
@@ -487,8 +500,9 @@ export function getToolDefinitions(spec, { readOnly = spec?.readOnly === true } 
 /**
  * Single Source of Truth MCP/CLI tool dispatcher shared by stdio MCP server and programmatic callers.
  */
-export function dispatchTool(spec, name, args = {}, { readOnly = spec?.readOnly === true } = {}) {
-  if (readOnly && !snapshotToolAllowed(name)) return snapshotError;
+export function dispatchTool(spec, name, args = {}, { readOnly = spec?.readOnly === true, experimentalAsk = false } = {}) {
+  if (name === "infra_ask" && experimentalAsk !== true) return snapshotError;
+  if (readOnly && !snapshotToolAllowed(name, { experimentalAsk })) return snapshotError;
   switch (name) {
     case "infra_nodes":
       return core.queryNodes(spec, args);
@@ -595,6 +609,8 @@ export function dispatchTool(spec, name, args = {}, { readOnly = spec?.readOnly 
     }
     case "infra_path":
       return findPath(spec, args);
+    case "infra_ask":
+      return askSnapshot(spec, args);
     case "infra_export_mermaid":
       return core.exportMermaid(spec, {
         env: args.env,
