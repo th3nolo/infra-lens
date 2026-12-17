@@ -82,6 +82,30 @@ test("authored citations are scoped by repository, revision and location", t => 
   }
 });
 
+test("a final line terminator belongs to the cited source, including CRLF", t => {
+  for (const ending of ["", "\n", "\r\n"]) {
+    const source = "void f() { memcpy(a, b, n); }" + ending;
+    const root = fixture(t, { "io.c": source });
+    const scan = scanRepository(root, "case", "example", { includeExcerpts: true });
+    const f = scan.findings.find(f => f.evidence.file === "io.c");
+    assert.equal(f.excerpt, source);
+    assert.equal(scan.scanMeta.inventory["io.c"].lines, 1);
+    assert.equal(issues(scan, "--source", root), "");
+    const trusted = fixture(t, { "scan.json": JSON.stringify(scan) });
+    assert.equal(issues(scan, "--inventory", join(trusted, "scan.json")), "");
+
+    // Check excerpt validation independently of the snapshot identity check.
+    const item = { id: "one", file: "io.c:1", excerptStartLine: 1 };
+    const verify = excerpt => issues({ findings: [{ ...item, excerpt }] }, "--source", root);
+    assert.equal(verify(source), "");
+    assert.match(verify(source + "\n"), /excerpt/);
+    assert.match(verify(source.replace("memcpy", "other")), /excerpt/);
+    assert.match(verify(source + "extra"), /excerpt/);
+    item.file = "io.c:2";
+    assert.match(verify(source), /outside source bounds/);
+  }
+});
+
 test("wrong bytes, changed excerpts, mismatched locations and absence anchors fail separately", t => {
   const root = fixture(t, endpoint);
   const source = scanRepository(root, "case", "example", { kind: "service", includeExcerpts: true });
