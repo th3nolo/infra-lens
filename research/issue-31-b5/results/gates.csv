@@ -1,0 +1,24 @@
+id,limit,passed,observed
+1,"Freeze integrity, production isolation, grading and default-off identity",True,"All checks passed, 96/96 archived defaults reproduced"
+2a,One-hop grounded gain,True,+32.50 pp
+2b,Exact two-sided p below 0.05,True,p = 0.0009765625
+2c,Strictly positive lower 95% bound,True,+17.50 pp
+3a,English one-hop grounded gain,True,R 6/20 > B 0/20
+3b,Spanish one-hop grounded gain,True,R 7/20 > B 0/20
+3c,Incoming one-hop grounded gain,True,R 6/20 > B 0/20
+3d,Outgoing one-hop grounded gain,True,R 7/20 > B 0/20
+4,Fewer unsupported one-hop positives than frozen B4,True,R 0/40 < S 8/40
+5a,Overall unsupported count does not rise,True,R 9/96 <= B 10/96
+5b,One-hop unsupported count does not rise,True,R 0/40 <= B 0/40
+5c,Path unsupported count does not rise,True,R 8/40 <= B 8/40
+6a,All B grounded answers survive,True,27/27 retained
+6b,All S grounded one-hop answers survive,False,13/19 retained
+7a,All B correct paths survive,True,24/24 retained
+7b,Path evidence holds,True,R 40/40 >= B 40/40
+8a,Full-reach correctness holds,True,R 5/8 >= B 3/8
+8b,Correct absent-node abstentions hold,True,R 6/8 >= B 0/8
+9a,English one-hop evidence gain,True,R 12/20 > B 0/20
+9b,Spanish one-hop evidence gain,True,R 15/20 > B 0/20
+9c,Incoming one-hop evidence gain,True,R 15/20 > B 0/20
+9d,Outgoing one-hop evidence gain,True,R 12/20 > B 0/20
+9e,Exact S/R retrieval identity,True,96/96 identical evidence records
