@@ -63,8 +63,10 @@ jobs:
       - name: Verify scan coverage (no silent file or node drops)
         run: node scripts/verify-coverage.mjs
 
-      - name: Test the optional offline Chromium DEPS reader
-        run: python3 -I infra-lens/test/chromium-deps.test.py
+      - name: Test offline Chromium DEPS and pinned GN evidence
+        run: |
+          python3 -I infra-lens/test/chromium-deps.test.py
+          node --test infra-lens/test/chromium-gn.test.mjs
 
       - name: Test native builds, evidence and report consumers
         run: node --test infra-lens/test/scan-coverage.test.mjs
