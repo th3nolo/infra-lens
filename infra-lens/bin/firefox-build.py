@@ -2,6 +2,7 @@
 """Read a bounded slice of a pinned Firefox tree; never execute moz.build."""
 import argparse
 import ast
+import hashlib
 import json
 import os
 import posixpath
@@ -107,7 +108,55 @@ def build_file(path):
     return posixpath.basename(path) == "moz.build" or path.endswith(".mozbuild")
 
 
-def vendor_graph(root, revision, pairs):
+def call_witness(root, revision):
+    # Reviewed, deliberately bounded C++ witness. The entire source/build
+    # blobs must match, not just a token or a line. This is not a C++ parser.
+    media = "dom/media/webrtc/"
+    vendor = "third_party/libwebrtc/"
+    texts = (
+        (WEBRTC, "dc450de8e11cd3ae7ede71a6c5733533cf2ea00b", {
+            "condition": (80, 'if CONFIG["MOZ_WEBRTC_SIGNALING"]:'),
+            "callerDir": (85, '"libwebrtcglue",'),
+            "vendorDir": (89, '"/third_party/libwebrtc",'),
+            "headerOnlyGuard": (47, 'if CONFIG["MOZ_WEBRTC"]:'),
+            "headerOnly": (77, '"/third_party/libwebrtc",'),
+        }),
+        (media + "libwebrtcglue/moz.build", "7f486f9b58737b17b72a525c7f454bf891d0245a",
+         {"callerSource": (30, '"WebrtcCallWrapper.cpp",')}),
+        (media + "libwebrtcglue/WebrtcCallWrapper.cpp", "7f781f591e2574a0b48915c72c235ede2f8247d3",
+         {"include": (5, '#include "WebrtcCallWrapper.h"'), "call": (34, "webrtc::Call::Create(")}),
+        (media + "libwebrtcglue/WebrtcCallWrapper.h", "261062a05eb87e9af7452bf31c41515749ac1ac4",
+         {"headerInclude": (17, '#include "call/call.h"')}),
+        (LIBWEBRTC, "3b168273315513634cd570dd02dd6113514f1273",
+         {"vendorTarget": (159, '"/third_party/libwebrtc/call/call_gn",')}),
+        (vendor + "call/call_gn/moz.build", "2e3d04ba9d0abb961e9b7917ea5ec038fc9176c5",
+         {"vendorSource": (39, '"/third_party/libwebrtc/call/call.cc",')}),
+        (vendor + "call/call.h", "258e0e0460cbd06b87dcfb8eefd4399637d2760e",
+         {"declaration": (74, "static std::unique_ptr<Call> Create(CallConfig config);")}),
+        (vendor + "call/call.cc", "92b5a76173794bde9ba712503acdcb4ef519ded7",
+         {"definition": (445, "std::unique_ptr<Call> Call::Create(CallConfig config) {")}),
+    )
+    proof = {}
+    for file, expected, sites in texts:
+        try:
+            actual = blob(root, revision, file)
+        except (ValueError, UnicodeError, subprocess.SubprocessError):
+            actual = None
+        if actual is None or actual[0] != expected:
+            return {"status": "unknown", "reason": "reviewed-blob-unavailable-or-different", "file": file}
+        data = actual[1].encode("utf-8")
+        if hashlib.sha1(b"blob " + str(len(data)).encode("ascii") + b"\0" + data).hexdigest() != expected:
+            return {"status": "unknown", "reason": "blob-content-mismatch", "file": file}
+        lines = actual[1].split("\n")
+        for key, (line, literal) in sites.items():
+            if line > len(lines) or literal not in lines[line - 1]:
+                return {"status": "unknown", "reason": "reviewed-anchor-mismatch", "file": file}
+            proof[key] = {"file": file, "line": line, "blob": expected}
+    return {"status": "source-witness", "revision": revision, "symbol": "webrtc::Call::Create",
+            "activation": "unknown", "guard": "MOZ_WEBRTC_SIGNALING", "sites": proof}
+
+
+def vendor_graph(root, revision, pairs, with_call=False):
     records = {}
     tables = {}
     matches = []
@@ -148,7 +197,8 @@ def vendor_graph(root, revision, pairs):
     return {"revision": revision,
             "files": [value[0] for value in records.values() if value],
             "declarations": matches, "gaps": gaps,
-            "mozWebrtcVendoring": vendoring(root, revision)}
+            "mozWebrtcVendoring": vendoring(root, revision),
+            **({"sourceWitness": call_witness(root, revision)} if with_call else {})}
 
 
 def vendoring(root, revision):
@@ -186,7 +236,7 @@ def main():
         if git(args.root, "rev-parse", "--verify", revision + "^{commit}").strip().decode() != revision:
             raise ValueError("Revision must identify the exact commit")
         if args.graph and not args.file and not args.target:
-            print(json.dumps(vendor_graph(args.root, revision, WEBRTC_PAIRS)))
+            print(json.dumps(vendor_graph(args.root, revision, WEBRTC_PAIRS, with_call=True)))
             return 0
         if not args.file or not safe_path(args.file) or not build_file(args.file) or (
             args.target is not None and not safe_path(args.target)
