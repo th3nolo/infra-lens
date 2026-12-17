@@ -78,6 +78,14 @@ class ChromiumDepsTest(unittest.TestCase):
         big = DEPS + "#" + ("a" * 1024 * 1024)
         self.assertEqual(self.query(self.snapshot(big))["reason"], "source-budget-exceeded")
 
+    def test_missing_committed_blob_is_unknown(self):
+        pin = self.snapshot(DEPS)
+        blob = self.git("rev-parse", pin + ":DEPS")
+        (self.repo / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
+        result = self.query(pin)
+        self.assertEqual(result["status"], "unknown")
+        self.assertEqual(result["reason"], "git-metadata-or-blob-unavailable")
+
     def test_repository_code_is_not_executed(self):
         side_effect = self.repo / "unexpected"
         bad = DEPS + "arbitrary = open(" + repr(str(side_effect)) + ", 'w')\n"

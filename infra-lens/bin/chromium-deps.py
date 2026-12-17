@@ -142,8 +142,9 @@ def read_git(root, revision):
     blob = row[1].decode()
     if not OBJECT.fullmatch(blob):
         raise Unresolved("invalid-blob")
+    size_bytes = git("cat-file", "-s", blob)
     try:
-        size = int(git("cat-file", "-s", blob))
+        size = int(size_bytes)
     except ValueError:
         raise Unresolved("invalid-blob-size") from None
     if not 0 <= size <= MAX_BYTES:
