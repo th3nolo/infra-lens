@@ -1,13 +1,25 @@
-# Canonical `infra-spec.json` Schema Contract (v2.2)
+# Canonical `infra-spec.json` Schema Contract (v2.3)
 
-Every project audited with `infra-lens` is represented by a single portable JSON file (`infra-spec.json`). The offline visual Studio, Markdown exporter, UNIX CLI, local MCP server, and `mcpfs` resource catalog all execute the exact same pure core (`src/core.mjs`) over this contract. `v2.2` is 100% backwards-compatible with `v2.0` and `v2.1` (`views`, `childViewId`, `external`, and `flowSteps` are all optional, and authors may omit node `x/y/w/h` and edge `pts/lx/ly` during authoring and materialize clean coordinates with `infra-lens layout`).
+Every project audited with `infra-lens` is represented by a single portable JSON file (`infra-spec.json`). The offline visual Studio, Markdown exporter, UNIX CLI, local MCP server, and `mcpfs` resource catalog all execute the exact same pure core (`src/core.mjs`) over this contract. Older 2.x reports can still be read. The full example below lists available sections. Only include the ones in scope.
+
+## Focused reviews
+
+Use `reviewScope.role` to state the intended use. In `reviewScope.sections`, the keys are `topology`, `findings`, `capacityModel`, `costModel`, `scaling`, `multicloud`, `iamAndNetwork`, `compliance` and `selfHosted`. Use one of these states per section.
+
+- `{"status":"assessed","evidence":"Job contract §4"}` requires the section data and a reference. An assessed `findings: []` records an actual review with no findings.
+- `{"status":"inapplicable","reason":"The host owns deployment"}` explains an exclusion.
+- `{"status":"unknown","reason":"No operator input yet"}` records a gap. Missing sections default to unknown.
+
+Omit results for exclusions and gaps. An authored review may omit environments and their defaults if topology is explicitly excluded or unknown. Raw scans retain `detected`, coverage and provenance. Existing self-hosting and compliance exclusions can use their legacy `notApplicable` reason. Set `reviewScope.compareProviders: true` when a comparison is required. It needs at least two distinct provider IDs.
+
+See the [library review](../../../../infra-lens/examples/library-review.json), [batch review](../../../../infra-lens/examples/batch-review.json) and [validation examples](../../../../docs/assessment-evidence.md). The latter cover `costModel.estimates`, `agreement`, `serviceObjective` and `measuredAvailability`. `project.costSummary` is historical narrative only.
 
 ## Top-Level Structure
 
 ```json
 {
-  "schemaVersion": "2.2.0",
-  "specVersion": "2.2",
+  "schemaVersion": "2.3.0",
+  "specVersion": "2.3",
   "locale": "en",
   "project": {
     "id": "kebab-case-id",
@@ -48,8 +60,8 @@ Every project audited with `infra-lens` is represented by a single portable JSON
 Replaces legacy `pgSimulatorDefaults` (legacy specs remain 100% supported via automatic adapter):
 
 - **`kind: "connection-pool"`** (PostgreSQL, MySQL, SQL Server, Oracle):
-  - `title`, `subtitle`, `unit` (`"connections"`), `rollingMultiplier` (`2`), `adminReserve` (`5`), `apiLabel`, `workerLabel`, `jobLabel`, `listenLabel` (optional)
-  - `tiers[]`: `{ id, label, maxCapacity, computeUsd, sla, slaTier: "none"|"zonal"|"regional", ha: boolean }`
+  - `title`, `subtitle`, `unit` (`"connections"`), `rollingMultiplier` (example 2), `adminReserve` (example 5), `apiLabel`, `workerLabel`, `jobLabel`, `listenLabel` (optional)
+  - `tiers[]`: `{ id, label, maxCapacity, computeUsd, sla, slaTier?: "unknown"|"none"|"zonal"|"regional", ha?: boolean }`
   - `current` / `recommended`: `{ tier, maxInstances, workerInstances, apiPool, workerPool, jobPool, listenConnectionsPerApi }`
 - **`kind: "serverless-concurrency"`** (AWS Lambda, Azure Functions, Cloud Functions + DynamoDB/SQS):
   - `tiers[]`: `{ id, label, maxCapacity, sla, slaTier, ha }`
@@ -85,7 +97,7 @@ Replaces legacy `pgSimulatorDefaults` (legacy specs remain 100% supported via au
 ```
 
 ### Option B: Managed Compute + Datastore + Queue Mode (Containers / PaaS + Managed DB)
-All rates and component labels live in `costModel` (zero hardcoded provider names in engine):
+The managed model reads component labels and rates from `costModel`. Set `linkInstanceCounts: true` only when API and worker counts are shared by the connection-pool model and fixed monthly billing. A deployment that bills for different quantities can leave this unset.
 - Rates: `activeBillingThresholdHours` (`0` disables active-hour billing toggle), `apiIdleMonthlyUsd`, `apiActiveSlopeUsd`, `apiInstanceBillingMonthlyUsd`, `apiDoubleCpuMultiplier`, `workerHalfCpuMonthlyUsd`, `workerOneCpuMonthlyUsd`, `storageGbRateUsd`, `storageHaGbRateUsd`, `backupGbRateUsd`, `queueMonthlyUsd`, `queueHaMonthlyUsd`, `edgeMonthlyUsd`, `wafMonthlyUsd`, `frontendCdnMonthlyUsd`, `frontendContainerMonthlyUsd`, `securityMonthlyUsd`, `obsBaseMonthlyUsd`, `obsPerUnitMonthlyUsd`, `stagingZeroMonthlyUsd`, `stagingEnvMonthlyUsd`.
 - `labels`: `dbName`, `apiName`, `workerName`, `queueBaseName`, `queueHaName`, `queueBaseOption`, `queueHaOption`, `edgeName`, `wafLabel`, `frontendCdnLabel`, `frontendCdnName`, `frontendContainerName`, `obsLabel`, `obsName`, `securityName`, `stagingLabel`, `stagingOffOption`, `unitMetricLabel`.
 - `scenarios[]`: `{ id, label, tone? ("critical"), tier, apiInstances, apiCpu, workerInstances, workerVcpu, activeHours, storageGb, unitCount, queueMode, stagingMode, cdnFrontend, wafEnabled, observabilityEnabled }`.
@@ -129,6 +141,8 @@ Defines ordered step-by-step interactive flow playback across both L2 environmen
 
 ### `findings[]` & `checklist[]`
 - `findings[]`: `id`, `sev` (`"critical"|"high"|"medium"|"low"`), `repo` (any repo/service name), `category`, `nodeIds[]`, `title`, `file`, `impact`, `fix`.
+- Optional `operation` data captures a versioned action, its prerequisites, expected outcome, verification, rollback and a supplied contract or observation. See [operational guidance](../../../../docs/assessment-evidence.md#operational-guidance) for the exact format. The same contract applies to `selfHosted.operations[]` with `id`.
+- An optional `work` object on a finding or plan review specifies `type`, `owner`, `scope`, `component`, `checks`, optional `environment`, `status` and `adr`. See [work and priority](../../../../docs/assessment-evidence.md#work-for-operators-maintainers-and-reviewers).
 - A scanned finding has `evidence` and a versioned `rule` reference. A present observation records `file`, `line` and, where available, `column`. A missing signal records an anchor and `scope` with `globs`, `pattern` and `fileCount`.
 - `scanMeta` records `scannedAt`, `commitSha` (nullable), `revisionStatus`, `toolVersion`, `kind`, `config` and `rules` keyed by rule ID. Entries give the rule version, threshold, severity policy and limitation at scan time. Older snapshots may lack any of these fields.
 - Only scans with `--include-excerpts` store `excerpt` and `excerptStartLine` for present evidence. `excerptUnavailable` records an omission. An absence has no source line. `infra_why_finding` uses this snapshot without reopening the checkout.
@@ -136,12 +150,13 @@ Defines ordered step-by-step interactive flow playback across both L2 environmen
 
 ### `scaling`
 - `statelessMatrix[]`: `{ component, classification, statefulness: "stateless"|"nearly-stateless"|"stateful", stateHeld, horizontalReady, blocker }`.
-- `stages[]`: Progressive stages (`E0`..`E3`) `{ stage, name?, target, changes }`.
-- `capacityTests[]`: `{ id, name, tool?, goal?, target?, threshold? }`.
+- `stages[]`: Relevant steps `{ stage, name?, target, changes }`.
+- `capacityTests[]` holds a plan `{ id, name, tool?, goal?, threshold }` or a structured `target` with an optional `run`. Status is derived from compatible measurements.
+- `estimates[]` records each `assumption` or `model` with units, workload, conditions and a source or derivation. See [targets, runs and limits](../../../../docs/assessment-evidence.md#capacity-tests-and-estimates).
 
 ### `multicloud`
 - `scaleToZeroVerdict`: `{ headline, canScaleToZero[], cannotScaleToZero[], tip }`.
-- `providers[]`: `{ id, name, compute, scaleToZero, database (or datastore / postgres), queue (or messaging), monthlyEst, verdict }`. Any provider ID is valid (`aws`, `gcp`, `azure`, `hetzner`, `oci`, `fly`, `cloudflare`, `selfhosted`, etc.).
+- `providers[]` needs distinct `id` values, `name`, and `compute` or `verdict`. Other fields include `scaleToZero`, `database` (or `datastore` / `postgres`), `queue` (or `messaging`) and `monthlyEst`. Any provider ID is valid (`aws`, `gcp`, `azure`, `hetzner`, `oci`, `fly`, `cloudflare`, `selfhosted`, etc.).
 
 ### `iamAndNetwork`
 - `ilbVerdict`: `{ neededNow: boolean, summary, reasons[], whenNeeded[] }`.

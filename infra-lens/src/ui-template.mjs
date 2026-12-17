@@ -5,8 +5,8 @@ import { gzipSync } from "node:zlib";
 import { createBuildOverview } from "./build-overview.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const CORE_SOURCE = ["assessment.mjs", "core.mjs"].map(name =>
-  readFileSync(resolve(__dirname, name), "utf8").replace(/^import .* from "\.\/assessment\.mjs";\r?$/gm, "")
+const CORE_SOURCE = ["work-items.mjs", "assessment.mjs", "pricing.mjs", "review-scope.mjs", "performance.mjs", "operations.mjs", "core.mjs"].map(name =>
+  readFileSync(resolve(__dirname, name), "utf8").replace(/^import .* from "\.\/[\w-]+\.mjs";\r?$/gm, "")
     .replace(/^export\s+(?=(?:const|function|let|var|class)\b)/gm, "")).join("\n");
 
 function escapeHtml(s) {
@@ -349,6 +349,8 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       display: flex; flex-direction: column; justify-content: center; gap: 1px;
       padding: 2px 12px;
     }
+    #cost-headline { max-width: 19rem; white-space: normal; font-size: 13px; }
+    #cost-total-badge { white-space: normal; line-height: 1.4; }
     .metric-item + .metric-item { border-left: 1px solid var(--border); }
     .metric-label { font-size: 10px; color: var(--muted-foreground); text-transform: uppercase; letter-spacing: .05em; font-weight: 600; line-height: 1.2; }
     .metric-val { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; color: var(--foreground); font-variant-numeric: tabular-nums; letter-spacing: -0.015em; line-height: 1.3; }
@@ -884,11 +886,11 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     const _rawHashView = _hp.get("view");
     let _initView = _rawHashView && SPEC.views && SPEC.views[_rawHashView] ? _rawHashView : null;
     const _profileEnv = SPEC.activeAssessment?.profiles?.length === 1 ? SPEC.activeAssessment.profiles[0].environment : null;
-    let _initEnv = _hp.get("env") && SPEC.environments[_hp.get("env")]
+    let _initEnv = _hp.get("env") && SPEC.environments?.[_hp.get("env")]
       ? _hp.get("env")
-      : (_initView && SPEC.views[_initView]?.parentEnv && SPEC.environments[SPEC.views[_initView].parentEnv]
+      : (_initView && SPEC.views[_initView]?.parentEnv && SPEC.environments?.[SPEC.views[_initView].parentEnv]
         ? SPEC.views[_initView].parentEnv
-        : (_profileEnv && SPEC.environments[_profileEnv] ? _profileEnv : (SPEC.defaultEnv && SPEC.environments[SPEC.defaultEnv] ? SPEC.defaultEnv : ENV_KEYS[0])));
+        : (_profileEnv && SPEC.environments?.[_profileEnv] ? _profileEnv : (SPEC.defaultEnv && SPEC.environments?.[SPEC.defaultEnv] ? SPEC.defaultEnv : ENV_KEYS[0])));
     const _rawFlow = _hp.get("flow");
     const _validFlows = new Set([
       "all",
@@ -905,8 +907,8 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       if (_stObj) {
         if (_stObj.isChildView && SPEC.views && SPEC.views[_stObj.viewId]) {
           _initView = _stObj.viewId;
-          if (_stObj.parentEnv && SPEC.environments[_stObj.parentEnv]) _initEnv = _stObj.parentEnv;
-        } else if (SPEC.environments[_stObj.viewId]) {
+          if (_stObj.parentEnv && SPEC.environments?.[_stObj.parentEnv]) _initEnv = _stObj.parentEnv;
+        } else if (SPEC.environments?.[_stObj.viewId]) {
           _initEnv = _stObj.viewId;
           _initView = null;
         }
@@ -917,14 +919,14 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     const _initCompareViewA = _rawCmpViewA && SPEC.views && SPEC.views[_rawCmpViewA] ? _rawCmpViewA : null;
     const _initCompareViewB = _rawCmpViewB && SPEC.views && SPEC.views[_rawCmpViewB] ? _rawCmpViewB : null;
     const _initCompareMode = _hp.get("compare") === "1" || (_hp.get("compare") !== "0" && Boolean(_initCompareViewA || _initCompareViewB));
-    const _initCompareA = _hp.get("compareA") && SPEC.environments[_hp.get("compareA")] ? _hp.get("compareA") : ENV_KEYS[0];
-    const _initCompareB = _hp.get("compareB") && SPEC.environments[_hp.get("compareB")] ? _hp.get("compareB") : ENV_KEYS[ENV_KEYS.length - 1];
+    const _initCompareA = _hp.get("compareA") && SPEC.environments?.[_hp.get("compareA")] ? _hp.get("compareA") : ENV_KEYS[0];
+    const _initCompareB = _hp.get("compareB") && SPEC.environments?.[_hp.get("compareB")] ? _hp.get("compareB") : ENV_KEYS[ENV_KEYS.length - 1];
     const _initViewObj = getView(SPEC, _initView || _initEnv);
     const _initSelectedNode = _initView
       ? (_initViewObj?.nodes?.find((n) => !n.external)?.id || _initViewObj?.nodes?.[0]?.id || null)
-      : (SPEC.defaultNode && (SPEC.environments[_initEnv]?.nodes || []).some((n) => n.id === SPEC.defaultNode)
+      : (SPEC.defaultNode && (SPEC.environments?.[_initEnv]?.nodes || []).some((n) => n.id === SPEC.defaultNode)
         ? SPEC.defaultNode
-        : (SPEC.environments[_initEnv]?.nodes?.[0]?.id || null));
+        : (SPEC.environments?.[_initEnv]?.nodes?.[0]?.id || null));
     const _rawBlast = _hp.get("blast");
     const _initBlastValid = Boolean(_rawBlast && (_initViewObj?.nodes || []).some((n) => n.id === _rawBlast));
     const _initBlastMode = _initBlastValid && !_initCompareMode;
@@ -952,14 +954,16 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       compareFocusDelta: _hp.get("focus") === "1",
       sevFilter: "all",
       repoFilter: "all",
+      ownerFilter: "all",
       searchQuery: "",
       findingsPage: 0,
       checklistPage: 0,
       buildOptions: _initBlastNodeId ? { focus: _initBlastNodeId } : {},
       checklistState: loadChecklistState(),
       cap: { ...(CM.current || {}), tier: CM.current?.tier || CM.tiers[0]?.id },
-      cost: initCostState(),
+      cost: {},
     };
+    applyCostScenario();
 
     function reloadSpec(nextSpec) {
       if (nextSpec.assessmentPlan) validatePlan(nextSpec, nextSpec.assessmentPlan);
@@ -971,9 +975,9 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       CM = normalizeCapacityModel(SPEC);
       COST_M = SPEC.costModel || {};
       IS_FORMULA_COST = COST_M.mode === "formula" || (Array.isArray(COST_M.lineItems) && COST_M.lineItems.length > 0);
-      state.env = SPEC.defaultEnv && SPEC.environments[SPEC.defaultEnv] ? SPEC.defaultEnv : ENV_KEYS[0];
+      state.env = SPEC.defaultEnv && SPEC.environments?.[SPEC.defaultEnv] ? SPEC.defaultEnv : ENV_KEYS[0];
       state.activeViewId = null;
-      state.selectedNode = SPEC.defaultNode || (SPEC.environments[state.env]?.nodes?.[0]?.id || null);
+      state.selectedNode = SPEC.defaultNode || (SPEC.environments?.[state.env]?.nodes?.[0]?.id || null);
       state.blastMode = false;
       state.blastNodeId = null;
       state.compareA = ENV_KEYS[0];
@@ -986,45 +990,36 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       state.activeFlowStep = 0;
       state.zoom = 1;
       state.sevFilter = "all";
-      state.repoFilter = "all";
+      state.repoFilter = state.ownerFilter = "all";
       state.searchQuery = "";
       state.findingsPage = 0;
       state.checklistPage = 0;
       state.buildOptions = {};
       state.checklistState = loadChecklistState();
       state.cap = { ...(CM.current || {}), tier: CM.current?.tier || CM.tiers[0]?.id };
-      state.cost = initCostState();
+      applyCostScenario();
       document.documentElement.lang = LOCALE;
       render();
     }
 
-    function initCostState() {
-      const sc0 = (COST_M.scenarios || [])[0] || {};
-      if (IS_FORMULA_COST) {
-        const out = { tier: sc0.tier || CM.current?.tier || CM.tiers[0]?.id, scenario: sc0.id || null };
-        for (const d of COST_M.dimensions || []) {
-          out[d.id] = sc0[d.id] !== undefined ? sc0[d.id] : d.default;
-        }
-        return out;
+    function linkedCounts() {
+      return COST_M.linkInstanceCounts === true && !IS_FORMULA_COST && CM.kind === "connection-pool";
+    }
+
+    function applyCostScenario(scenario) {
+      const res = estimateCost(SPEC, { scenario });
+      state.cost = { ...res.inputs, scenario: res.scenario, tier: res.tier };
+      if (res.tier) state.cap.tier = res.tier;
+      if (linkedCounts()) {
+        if (Number.isSafeInteger(state.cost.apiInstances)) state.cap.maxInstances = state.cost.apiInstances;
+        if (Number.isSafeInteger(state.cost.workerInstances)) state.cap.workerInstances = state.cost.workerInstances;
       }
-      const rec = CM.recommended || CM.current || {};
-      return {
-        scenario: sc0.id || null,
-        tier: sc0.tier || rec.tier || CM.tiers[0]?.id,
-        apiInstances: Number(sc0.apiInstances ?? sc0.inst ?? rec.maxInstances ?? 1),
-        apiCpu: Number(sc0.apiCpu ?? 1),
-        workerInstances: sc0.workerInstances !== undefined ? Number(sc0.workerInstances) : (String(sc0.wSel || "").includes(":") ? Number(String(sc0.wSel).split(":")[0]) : Number(rec.workerInstances ?? 1)),
-        workerVcpu: Number(sc0.workerVcpu ?? (String(sc0.wSel || "").split(":")[1] || 1)),
-        activeHours: Number(sc0.activeHours ?? sc0.sseHours ?? sc0.sse ?? 220),
-        concurrentStreams: Number(sc0.concurrentStreams ?? sc0.streams ?? 30),
-        storageGb: Number(sc0.storageGb ?? sc0.ssd ?? COST_M.defaultStorageGb ?? 20),
-        unitCount: Number(sc0.unitCount ?? sc0.orgs ?? 15),
-        queueMode: String(sc0.queueMode ?? sc0.valkey ?? (COST_M.hasQueue === false ? "none" : "base")),
-        stagingMode: String(sc0.stagingMode ?? sc0.stg ?? "off"),
-        cdnFrontend: sc0.cdnFrontend !== undefined ? Boolean(sc0.cdnFrontend) : sc0.gcs !== undefined ? Boolean(sc0.gcs) : true,
-        wafEnabled: sc0.wafEnabled !== undefined ? Boolean(sc0.wafEnabled) : sc0.armor !== undefined ? Boolean(sc0.armor) : false,
-        observabilityEnabled: sc0.observabilityEnabled !== undefined ? Boolean(sc0.observabilityEnabled) : sc0.obs !== undefined ? Boolean(sc0.obs) : true,
-      };
+      const preset = COST_M.scenarios?.find(s => s.id === res.scenario);
+      if (preset && !IS_FORMULA_COST) {
+        for (const [from, to] of [["api", "apiPool"], ["worker", "workerPool"], ["job", "jobPool"]]) {
+          if (preset[from] !== undefined) state.cap[to] = Number(preset[from]);
+        }
+      }
     }
 
     function esc(s) {
@@ -1998,15 +1993,13 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       const pending = results.decisions?.verify ?? fSummary.high;
       const activeViewObj = getView(SPEC, state.activeViewId || state.env) || {};
       const costPreview = estimateCost(SPEC, state.cost);
-      const costDisplay = SPEC.project?.costSummary || (costPreview.status === "NOT_ASSESSED"
-        ? (LOCALE === "es" ? "Sin evaluar" : "Not assessed")
-        : "~$" + costPreview.totalMonthlyUsd + "/mo");
+      const costDisplay = costHeadline(costPreview);
       const cmpAObj = state.compareViewA || state.compareViewB
         ? (state.compareViewA ? getView(SPEC, state.compareViewA) : { nodes: [] })
-        : (SPEC.environments[state.compareA] || {});
+        : (SPEC.environments?.[state.compareA] || {});
       const cmpBObj = state.compareViewA || state.compareViewB
         ? (state.compareViewB ? getView(SPEC, state.compareViewB) : { nodes: [] })
-        : (SPEC.environments[state.compareB] || {});
+        : (SPEC.environments?.[state.compareB] || {});
       const nodesDisplay = (state.compareMode && ENV_KEYS.length > 1)
         ? ((cmpAObj?.nodes || []).length + " → " + (cmpBObj?.nodes || []).length)
         : String((activeViewObj.nodes || []).length);
@@ -2030,7 +2023,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
               '<div class="metric-item"><span class="metric-label">' + (results.decisions ? (LOCALE === "es" ? "Bloqueos" : "Blockers") : T.kpiCritical) + '</span><span class="metric-val">' + (blocking > 0 ? '<span class="dot" style="background:var(--error);"></span>' : '') + blocking + '</span></div>' +
               '<div class="metric-item"><span class="metric-label">' + (results.decisions ? (LOCALE === "es" ? "Por verificar" : "To verify") : T.kpiHigh) + '</span><span class="metric-val">' + (pending > 0 ? '<span class="dot" style="background:var(--warning);"></span>' : '') + pending + '</span></div>' +
               '<div class="metric-item"><span class="metric-label">' + T.kpiNodes + '</span><span class="metric-val">' + esc(nodesDisplay) + '</span></div>' +
-              '<div class="metric-item"><span class="metric-label">' + T.kpiCost + '</span><span class="metric-val">' + esc(costDisplay) + '</span></div>' +
+              '<div class="metric-item"><span class="metric-label">' + T.kpiCost + '</span><span class="metric-val" id="cost-headline">' + esc(costDisplay) + '</span></div>' +
             '</div>' +
             '<div class="toolbar-group">' +
               '<button class="btn btn-sm" data-action="toggle-theme" title="Toggle theme (T)">' + (currentTheme === "dark" ? "☀ Light" : "☾ Dark") + '</button>' +
@@ -2124,8 +2117,8 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       }
       const level = (vB && vB.level) || (vA && vA.level) || "L3";
       const parentNodeId = state.compareNodeId || (vB && vB.parentNodeId) || (vA && vA.parentNodeId) || "";
-      const parentNodeObj = (SPEC.environments[state.compareB]?.nodes || []).find((n) => n.id === parentNodeId)
-        || (SPEC.environments[state.compareA]?.nodes || []).find((n) => n.id === parentNodeId);
+      const parentNodeObj = (SPEC.environments?.[state.compareB]?.nodes || []).find((n) => n.id === parentNodeId)
+        || (SPEC.environments?.[state.compareA]?.nodes || []).find((n) => n.id === parentNodeId);
       const parentLabel = (parentNodeObj && parentNodeObj.label) || (vB && vB.title) || (vA && vA.title) || parentNodeId || "Internals";
       const fromName = (vA && vA.title) || (state.compareViewA || T.noChildView);
       const toName = (vB && vB.title) || (state.compareViewB || T.noChildView);
@@ -2165,8 +2158,8 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       state.activeFlowStep = stObj.step;
       if (stObj.isChildView && SPEC.views && SPEC.views[stObj.viewId]) {
         state.activeViewId = stObj.viewId;
-        if (stObj.parentEnv && SPEC.environments[stObj.parentEnv]) state.env = stObj.parentEnv;
-      } else if (SPEC.environments[stObj.viewId]) {
+        if (stObj.parentEnv && SPEC.environments?.[stObj.parentEnv]) state.env = stObj.parentEnv;
+      } else if (SPEC.environments?.[stObj.viewId]) {
         state.env = stObj.viewId;
         state.activeViewId = null;
       }
@@ -2182,7 +2175,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     function drillIntoView(viewId) {
       if (!viewId || !SPEC.views || !SPEC.views[viewId]) return;
       const v = SPEC.views[viewId];
-      if (v.parentEnv && SPEC.environments[v.parentEnv]) state.env = v.parentEnv;
+      if (v.parentEnv && SPEC.environments?.[v.parentEnv]) state.env = v.parentEnv;
       state.activeViewId = viewId;
       state.blastMode = false;
       state.blastNodeId = null;
@@ -2210,14 +2203,14 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
           if (prev.kind === "environment") {
             state.env = prev.viewId;
             state.activeViewId = null;
-            state.selectedNode = cur.nodeId || (SPEC.environments[prev.viewId]?.nodes?.[0]?.id || null);
+            state.selectedNode = cur.nodeId || (SPEC.environments?.[prev.viewId]?.nodes?.[0]?.id || null);
           } else {
             state.activeViewId = prev.viewId;
             state.selectedNode = cur.nodeId || (SPEC.views[prev.viewId]?.nodes?.[0]?.id || null);
           }
         } else {
           state.activeViewId = null;
-          state.selectedNode = SPEC.environments[state.env]?.nodes?.[0]?.id || null;
+          state.selectedNode = SPEC.environments?.[state.env]?.nodes?.[0]?.id || null;
         }
         state.zoom = 1;
         render();
@@ -2230,7 +2223,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     function buildPage() {
       if (!SPEC.project?.coverage || state.compareMode || state.activeViewId) return null;
       // getView returns a fresh wrapper. Key navigation by the stable source environment.
-      const env = SPEC.environments[state.env];
+      const env = SPEC.environments?.[state.env];
       if (!buildIndexes.has(env)) buildIndexes.set(env, createBuildOverview(env, SPEC.project.name, LOCALE));
       const index = buildIndexes.get(env);
       if (!index) return null;
@@ -2311,7 +2304,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     }
 
     function openBuildEntry(key) {
-      const index = buildIndexes.get(SPEC.environments[state.env]);
+      const index = buildIndexes.get(SPEC.environments?.[state.env]);
       const entry = index?.byKey.get(key);
       if (!entry) return;
       state.buildOptions = { focus: key };
@@ -2326,8 +2319,9 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     }
 
     function renderTopologyTab() {
+      if (!ENV_KEYS.length) return sectionOmissions("topology");
       const currentViewKey = state.activeViewId || state.env;
-      const activeView = getView(SPEC, currentViewKey) || SPEC.environments[state.env] || {};
+      const activeView = getView(SPEC, currentViewKey) || SPEC.environments?.[state.env] || {};
       if (SPEC.project?.coverage && !activeView.nodes?.length) {
         return '<div class="card">' + (LOCALE === "es" ? "No se detectaron componentes." : "No components detected.") + '</div>';
       }
@@ -2370,13 +2364,13 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
             (ENV_KEYS.length > 1 ? '<button class="btn btn-sm' + (state.compareMode ? " active" : "") + '" data-action="set-compare" data-val="true">' + T.modeCompare + '</button>' : '') +
           '</div>' +
           (!state.compareMode
-            ? '<div class="toolbar-group">' + ENV_KEYS.map((k) => '<button class="btn btn-sm' + (state.env === k ? " active" : "") + '" data-action="set-env" data-val="' + esc(k) + '">' + esc(SPEC.environments[k].shortName || SPEC.environments[k].name || k) + '</button>').join("") + '</div>'
+            ? '<div class="toolbar-group">' + ENV_KEYS.map((k) => '<button class="btn btn-sm' + (state.env === k ? " active" : "") + '" data-action="set-env" data-val="' + esc(k) + '">' + esc(SPEC.environments?.[k].shortName || SPEC.environments?.[k].name || k) + '</button>').join("") + '</div>'
             : '<div class="row" style="gap:5px;">' +
                 '<span class="cmp-pill">A</span>' +
-                '<select class="select select-sm" id="sel-comp-a">' + ENV_KEYS.map((k) => '<option value="' + esc(k) + '"' + (state.compareA === k ? " selected" : "") + '>' + esc(SPEC.environments[k].shortName || k) + '</option>').join("") + '</select>' +
+                '<select class="select select-sm" id="sel-comp-a">' + ENV_KEYS.map((k) => '<option value="' + esc(k) + '"' + (state.compareA === k ? " selected" : "") + '>' + esc(SPEC.environments?.[k].shortName || k) + '</option>').join("") + '</select>' +
                 '<button class="btn btn-sm btn-icon" data-action="swap-compare" title="Swap A ⇄ B">⇄</button>' +
                 '<span class="cmp-pill">B</span>' +
-                '<select class="select select-sm" id="sel-comp-b">' + ENV_KEYS.map((k) => '<option value="' + esc(k) + '"' + (state.compareB === k ? " selected" : "") + '>' + esc(SPEC.environments[k].shortName || k) + '</option>').join("") + '</select>' +
+                '<select class="select select-sm" id="sel-comp-b">' + ENV_KEYS.map((k) => '<option value="' + esc(k) + '"' + (state.compareB === k ? " selected" : "") + '>' + esc(SPEC.environments?.[k].shortName || k) + '</option>').join("") + '</select>' +
               '</div>'
           ) +
         '</div>' +
@@ -2987,8 +2981,8 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       let legendHtml = "";
       if (res.kind === "connection-pool" && res.breakdown) {
         const segs = [
-          { lbl: "API ×2", val: res.breakdown.apiRollingConnections || 0, color: "var(--chart-1)" },
-          { lbl: "Worker ×2", val: res.breakdown.workerRollingConnections || 0, color: "var(--chart-3)" },
+          { lbl: "API ×" + res.inputs.rollingMultiplier, val: res.breakdown.apiRollingConnections || 0, color: "var(--chart-1)" },
+          { lbl: "Worker ×" + res.inputs.rollingMultiplier, val: res.breakdown.workerRollingConnections || 0, color: "var(--chart-3)" },
           { lbl: "Job", val: res.breakdown.jobConnections || 0, color: "var(--chart-2)" },
         ].filter((s) => s.val > 0);
         segHtml = segs.map((s) => '<div class="bar-fill" style="width:' + ((s.val / denom) * 100).toFixed(1) + '%;background:' + s.color + ';" title="' + s.lbl + ': ' + s.val + '"></div>').join("");
@@ -3010,7 +3004,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
           limitMarker +
         '</div>' +
         legendHtml +
-        '<div class="xs">' + esc(res.verdict) + '</div>';
+        '<div class="xs">' + esc(res.verdict) + '</div><div class="xs muted">' + esc(availabilityText(res.availability)) + '</div>';
     }
 
     function poolSuffix(lbl) {
@@ -3054,7 +3048,8 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
 
       return '<div class="card col">' +
         '<div class="row-between">' +
-          '<div><div class="bold">' + esc(CM.title) + '</div><div class="xs muted">' + esc(CM.subtitle) + '</div></div>' +
+          '<div><div class="bold">' + esc(CM.title) + '</div><div class="xs muted">' + (es ? "Modelo · " : "Model · ") + esc(CM.subtitle) +
+            (linkedCounts() ? (es ? " · Instancias compartidas con el presupuesto" : " · Instance counts linked to pricing") : "") + '</div></div>' +
           '<div class="row">' +
             '<button class="btn btn-sm" data-action="cap-preset" data-val="current">' + T.capResetCurrent + '</button>' +
             '<button class="btn btn-sm btn-primary" data-action="cap-preset" data-val="recommended">' + T.capApplyRec + '</button>' +
@@ -3067,29 +3062,35 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     }
 
     function sliderRow(id, label, val, min, max, step, unit) {
+      if (Number.isFinite(val)) {
+        min = Math.min(val, min);
+        max = Math.max(val, max);
+      }
       return '<div class="col" style="gap:3px;">' +
-        '<div class="row-between xs"><span class="muted">' + esc(label) + '</span><span class="mono bold" data-val-for="' + id + '" data-unit="' + esc(unit || "") + '">' + val + ' ' + esc(unit || "") + '</span></div>' +
-        '<input type="range" id="' + id + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + val + '" />' +
+        '<div class="row-between xs"><span class="muted">' + esc(label) + '</span><span class="mono bold" data-val-for="' + id + '" data-unit="' + esc(unit || "") + '">' + esc(val ?? "?") + ' ' + esc(unit || "") + '</span></div>' +
+        '<input type="range" id="' + id + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + esc(val) + '" />' +
       '</div>';
     }
 
     function renderCostResultInner(res) {
-      const total = Math.max(1, res.totalMonthlyUsd);
-      const maxLine = Math.max(1, ...res.lineItems.map((l) => l.monthlyUsd));
-      const slaBadgeText = res.slaTier === "regional" ? CORE_I18N[LOCALE].slaRegional : res.slaTier === "zonal" ? CORE_I18N[LOCALE].slaZonal : CORE_I18N[LOCALE].slaNone;
-      const slaBadgeCls = res.slaTier === "regional" ? "badge-ok" : res.slaTier === "zonal" ? "badge-primary" : "badge-warn";
-      return '<div class="grid-3">' +
-        '<div class="subcard"><div class="xs muted">' + T.costPerUnit(res.unitMetricLabel) + '</div><div class="bold num">$' + fmtUsd(res.unitCostUsd) + '</div></div>' +
-        '<div class="subcard"><div class="xs muted">' + T.costBilling + '</div><div class="bold sm">' + esc(res.billingModeApi) + '</div></div>' +
-        '<div class="subcard"><div class="xs muted">' + T.costSla + '</div><div><span class="badge ' + slaBadgeCls + '">' + esc(slaBadgeText) + '</span></div></div>' +
-      '</div>' +
-      '<div class="col" style="gap:8px;">' + res.lineItems.map((l) => {
-        const pct = Math.round((l.monthlyUsd / total) * 100);
-        return '<div class="col" style="gap:3px;">' +
-          '<div class="row-between xs"><span>' + esc(l.component) + '</span><span class="mono num"><span class="muted" style="margin-right:8px;">' + pct + '%</span><strong style="color:var(--foreground);">$' + fmtUsd(l.monthlyUsd) + '</strong></span></div>' +
-          '<div class="bar-track" style="height:5px;"><div class="bar-fill" style="width:' + Math.max(2, Math.round((l.monthlyUsd / maxLine) * 100)) + '%;background:var(--bar-cost);"></div></div>' +
-        '</div>';
-      }).join("") + '</div>';
+      const complete = res.status === "ESTIMATE";
+      const maxLine = Math.max(1, ...res.lineItems.map(l => l.monthlyUsd || 0));
+      const context = res.narrative ? '<div class="xs muted">Legacy cost context · ' + esc(res.narrative) + '</div>' : "";
+      return (complete ? "" : '<div class="subcard sm" role="status">Known subtotal USD ' + esc(res.knownSubtotalUsd) +
+        ' · Unpriced inputs · ' + esc(res.missing.join(", ")) + '</div>') +
+        '<div class="row-between"><span class="xs muted">' + esc(T.costPerUnit(res.unitMetricLabel)) + '</span>' +
+        '<strong class="num">' + (res.unitCostUsd == null ? "Unknown" : "USD " + fmtUsd(res.unitCostUsd)) + '</strong></div>' +
+        '<div class="xs muted">' + esc(res.billingModeApi) + ' · Rounded to whole USD per line</div>' +
+        '<div class="col" style="gap:10px;">' + res.lineItems.map(l => {
+          return '<div class="col" data-cost-line="' + esc(l.id) + '" style="gap:3px;">' +
+            '<div class="row-between sm"><span>' + esc(l.component) + '</span><strong class="num">' +
+            (l.monthlyUsd == null ? "Unknown" : "USD " + fmtUsd(l.monthlyUsd)) + '</strong></div>' +
+            '<div class="xs muted">' + esc([lineCalculation(l), l.detail].filter(Boolean).join(" · ")) + '</div>' +
+            (l.monthlyUsd == null ? '' : '<div class="bar-track" style="height:4px;"><div class="bar-fill" style="width:' +
+              Math.round(l.monthlyUsd / maxLine * 100) + '%;background:var(--bar-cost);"></div></div>') + '</div>';
+        }).join("") + '</div>' +
+        '<div class="subcard xs" id="cost-coverage">' + esc(availabilityText(res.availability)) + '</div>' +
+        res.assumptions.map(item => '<div class="xs muted">' + esc(item) + '</div>').join("") + context;
     }
 
     function renderCostEstimatorCard() {
@@ -3108,21 +3109,21 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
             return '<div class="row-between xs"><span class="muted">' + esc(d.label) + '</span><select class="select" data-cost-dim="' + esc(d.id) + '">' +
               (d.options || []).map((o) => '<option value="' + esc(o.value) + '"' + (String(val) === String(o.value) ? " selected" : "") + '>' + esc(o.label) + '</option>').join("") + '</select></div>';
           }
-          return '<div class="col" style="gap:3px;"><div class="row-between xs"><span class="muted">' + esc(d.label) + '</span><span class="mono bold" data-val-for="dim-' + esc(d.id) + '" data-unit="' + esc(d.unit || "") + '">' + val + ' ' + esc(d.unit || "") + '</span></div>' +
-            '<input type="range" data-cost-dim="' + esc(d.id) + '" min="' + d.min + '" max="' + d.max + '" step="' + (d.step || 1) + '" value="' + val + '" /></div>';
+          return '<div class="col" style="gap:3px;"><div class="row-between xs"><span class="muted">' + esc(d.label) + '</span><span class="mono bold" data-val-for="dim-' + esc(d.id) + '" data-unit="' + esc(d.unit || "") + '">' + esc(val) + ' ' + esc(d.unit || "") + '</span></div>' +
+            '<input type="range" data-cost-dim="' + esc(d.id) + '" min="' + esc(d.min) + '" max="' + esc(d.max) + '" step="' + esc(d.step || 1) + '" value="' + esc(val) + '" /></div>';
         }).join("") + '</div>';
       } else {
         const L = COST_M.labels || {};
         controlsHtml = '<div class="grid-2" style="gap:10px;">' +
           '<div class="col" style="gap:8px;">' +
-            sliderRow("cost-api-inst", (L.apiName || "API") + (es ? " Instancias" : " Instances"), state.cost.apiInstances, 1, 10, 1, "inst") +
-            sliderRow("cost-worker-inst", (L.workerName || "Worker") + (es ? " Instancias" : " Instances"), state.cost.workerInstances, 0, 8, 1, "inst") +
+            sliderRow("cost-api-inst", (L.apiName || "API") + (es ? " Instancias" : " Instances"), state.cost.apiInstances, 1, 12, 1, "inst") +
+            sliderRow("cost-worker-inst", (L.workerName || "Worker") + (es ? " Instancias" : " Instances"), state.cost.workerInstances, 0, 12, 1, "inst") +
             (Number(COST_M.activeBillingThresholdHours ?? COST_M.sseInstanceBillingThresholdHours ?? 0) > 0
               ? sliderRow("cost-hours", es ? "Horas Activas / Streaming" : "Active / Streaming Hours", state.cost.activeHours, 0, 730, 10, "h/mo")
               : '') +
           '</div>' +
           '<div class="col" style="gap:8px;">' +
-            sliderRow("cost-storage", es ? "Almacenamiento BD" : "DB Storage", state.cost.storageGb, 10, 500, 10, "GB") +
+            sliderRow("cost-storage", es ? "Almacenamiento BD" : "DB Storage", state.cost.storageGb, 0, 500, 1, "GB") +
             sliderRow("cost-units", (es ? "Escala (" : "Scale (") + (L.unitMetricLabel || "units") + ")", state.cost.unitCount, 1, 200, 1, L.unitMetricLabel || "units") +
             '<div class="row" style="gap:8px;flex-wrap:wrap;">' +
               '<label class="row xs"><input type="checkbox" id="cost-waf"' + (state.cost.wafEnabled ? " checked" : "") + '/>' + esc(L.wafLabel || "WAF") + '</label>' +
@@ -3140,16 +3141,24 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       return '<div class="card col">' +
         '<div class="row-between">' +
           '<div><div class="bold">' + T.costTitle + ' (' + esc(res.cloudName) + ')</div><div class="xs muted">' + esc(COST_M.subtitle || "") + '</div></div>' +
-          '<div id="cost-total-badge" class="badge badge-neutral num" style="font-size:14px;padding:4px 11px;color:var(--foreground);">~$' + fmtUsd(res.totalMonthlyUsd) + ' ' + esc(res.currency) + '/mo</div>' +
+          '<div id="cost-total-badge" class="badge badge-neutral num" style="font-size:14px;padding:4px 11px;color:var(--foreground);">' + esc(costHeadline(res)) + '</div>' +
         '</div>' +
         (scenarios.length
           ? '<div class="row" style="gap:6px;">' + scenarios.map((s) =>
               '<button class="btn btn-sm' + (s.tone === "critical" ? " btn-danger" : state.cost.scenario === s.id ? " active" : "") + '" data-action="cost-scenario" data-val="' + esc(s.id) + '">' + esc(s.label) + '</button>'
             ).join("") + '</div>'
           : '') +
-        controlsHtml +
+        '<div class="row" style="gap:8px;"><button class="btn btn-sm" data-action="cost-reset">' +
+        (es ? "Restablecer" : "Reset scenario") + '</button><button class="btn btn-sm" data-action="export-cost">' +
+        (es ? "Exportar" : "Export estimate") + ' JSON</button></div>' + controlsHtml +
         '<div id="cost-result-box" class="col" style="gap:10px;">' + renderCostResultInner(res) + '</div>' +
       '</div>';
+    }
+
+    function sectionOmissions(...keys) {
+      if (!SPEC.reviewScope) return renderUnassessed();
+      return reviewSections(SPEC).filter(s => keys.includes(s.key) && !s.supplied)
+        .map(s => '<div class="card sm muted" data-omitted="' + s.key + '">' + esc(sectionText(s)) + '</div>').join("");
     }
 
     function renderUnassessed() {
@@ -3160,7 +3169,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     }
 
     function renderCapacityTab() {
-      const sc = SPEC.scaling || {};
+      const sc = queryScaling(SPEC, { tier: state.cap.tier });
       const matrixHtml = '<div class="card col"><div class="bold">' + T.statelessTitle + '</div>' +
         '<div class="table-wrap"><table><thead><tr>' +
           CORE_I18N[LOCALE].scalingCols.map((c) => '<th>' + esc(c) + '</th>').join("") +
@@ -3172,27 +3181,39 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         }).join("") +
         '</tbody></table></div></div>';
 
-      const stagesHtml = '<div class="grid-2">' +
-        '<div class="card col"><div class="bold">' + T.stagesTitle + '</div>' +
-          (sc.stages || []).map((st) => '<div class="subcard col" style="gap:4px;"><div class="row-between"><span class="badge badge-primary">' + esc(st.stage) + '</span><span class="xs muted">' + esc(st.target || "") + '</span></div>' + (st.name ? '<div class="semibold sm">' + esc(st.name) + '</div>' : '') + '<div class="xs muted">' + esc(st.changes || "") + '</div></div>').join("") +
-        '</div>' +
-        '<div class="card col"><div class="bold">' + T.testsTitle + '</div>' +
-          (sc.capacityTests || []).map((ct) =>
-            '<div class="subcard col" style="gap:4px;"><div class="row" style="gap:6px;"><span class="badge badge-warn">' + esc(ct.id) + '</span><span class="semibold sm">' + esc(ct.name) + '</span></div>' +
-            (ct.tool ? '<div class="xs"><span class="muted">' + (LOCALE === "es" ? "Herramienta: " : "Tool: ") + '</span><span class="mono">' + esc(ct.tool) + '</span></div>' : '') +
-            (ct.goal ? '<div class="xs muted">' + esc(ct.goal) + '</div>' : (ct.target ? '<div class="xs muted">' + esc(ct.target) + '</div>' : '')) +
-            (ct.threshold ? '<div class="xs"><span class="badge badge-ok" style="white-space:normal;">' + esc(ct.threshold) + '</span></div>' : '') +
-            '</div>'
-          ).join("") +
-        '</div>' +
-      '</div>';
+      const stages = sc.stages.length ? '<div class="card col"><div class="bold">' + T.stagesTitle + '</div>' +
+        sc.stages.map(st => '<div class="subcard col"><div class="row-between"><span class="badge badge-primary">' +
+          esc(st.stage) + '</span><span class="xs muted">' + esc(st.target || "") + '</span></div>' +
+          (st.name ? '<div class="semibold sm">' + esc(st.name) + '</div>' : '') +
+          '<div class="xs muted">' + esc(st.changes) + '</div></div>').join("") + '</div>' : "";
 
-      const scan = SPEC.project?.coverage;
-      const capacity = !scan || SPEC.capacityModel || SPEC.pgSimulatorDefaults ? renderCapacitySimulatorCard() : "";
-      const costs = !scan || SPEC.costModel ? renderCostEstimatorCard() : "";
-      const scaling = !scan || SPEC.scaling ? matrixHtml + stagesHtml : "";
-      if (!capacity && !costs && !scaling) return renderUnassessed();
-      return '<div class="grid-2">' + capacity + costs + '</div>' + scaling;
+      const tests = sc.capacityTests.length ? '<div class="card col"><div class="bold">' + T.testsTitle + '</div>' +
+        sc.capacityTests.map(ct => {
+          const tone = ct.status === "pass" ? "ok" : ct.status === "fail" ? "critical" : ct.status === "planned" ? "neutral" : "warn";
+          return '<div class="subcard col" data-test-id="' + esc(ct.id) + '"><div class="row">' +
+            '<span class="badge badge-' + tone + '" data-result="' + ct.status + '">' + ct.status + '</span>' +
+            '<span class="semibold sm">' + esc(ct.id) + ' · ' + esc(ct.name) + '</span></div>' +
+            '<div class="xs muted">' + esc(ct.summary) + '</div></div>';
+        }).join("") + '</div>' : "";
+      const estimates = sc.estimates.length ? '<div class="card col"><div class="bold">Assumptions and models</div>' +
+        sc.estimates.map(row => '<div class="sm">' + esc(row.id) + ' · ' + esc(row.summary) + '</div>').join("") + '</div>' : "";
+      const stagesHtml = [stages, tests, estimates].filter(Boolean).join("");
+
+      const capacity = CM.tiers.length ? renderCapacitySimulatorCard() : "";
+      const costs = SPEC.costModel ? renderCostEstimatorCard() : "";
+      const scaling = SPEC.scaling ? (sc.statelessMatrix?.length ? matrixHtml : "") + stagesHtml : "";
+      const omissions = SPEC.reviewScope ? sectionOmissions("capacityModel", "costModel", "scaling") : "";
+      if (!capacity && !costs && !scaling) return omissions || renderUnassessed();
+      return '<div class="grid-2">' + capacity + costs + '</div>' + scaling + omissions;
+    }
+
+    function operationCard(step) {
+      if (!step) return "";
+      const report = operationReview(step);
+      const tone = report.status === "observed" ? "ok" : ["invalid", "failed"].includes(report.status) ? "critical" : "neutral";
+      return '<div class="subcard col xs" data-operation-status="' + report.status + '" style="overflow-wrap:anywhere">' +
+        '<div><span class="badge badge-' + tone + '">' + report.status + '</span> ' + esc(step.component) + '</div>' +
+        '<div>' + esc(report.summary) + '</div></div>';
     }
 
     function renderMultiCloudTab() {
@@ -3201,12 +3222,12 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       const sh = SPEC.selfHosted || {};
 
       const mcCard = '<div class="card col">' +
-        '<div class="bold">' + T.scaleToZeroTitle + '</div>' +
-        (s2z.headline ? '<div class="status-strip" style="--strip-accent:var(--success);"><span class="dot" style="background:var(--success);"></span><div>' + esc(s2z.headline) + '</div></div>' : '') +
+        (s2z.headline ? '<div class="bold">' + T.scaleToZeroTitle + '</div>' +
+        '<div class="status-strip" style="--strip-accent:var(--success);"><span class="dot" style="background:var(--success);"></span><div>' + esc(s2z.headline) + '</div></div>' +
         '<div class="grid-2">' +
           '<div class="subcard col"><div class="semibold sm" style="color:var(--success-fg);">' + T.canZero + '</div><ul class="xs" style="margin:0 0 0 18px;">' + (s2z.canScaleToZero || []).map((x) => '<li>' + esc(x) + '</li>').join("") + '</ul></div>' +
           '<div class="subcard col"><div class="semibold sm" style="color:var(--warning-fg);">' + T.cannotZero + '</div><ul class="xs" style="margin:0 0 0 18px;">' + (s2z.cannotScaleToZero || []).map((x) => '<li>' + esc(x) + '</li>').join("") + '</ul></div>' +
-        '</div>' +
+        '</div>' : '') +
         '<div class="table-wrap"><table><thead><tr>' + CORE_I18N[LOCALE].multicloudCols.map((c) => '<th>' + esc(c) + '</th>').join("") + '</tr></thead><tbody>' +
           (mc.providers || []).map((p) => '<tr><td class="semibold">' + esc(p.name) + '</td><td>' + esc(p.compute) + '</td><td>' + esc(p.scaleToZero) + '</td><td>' + esc(p.database || p.datastore || p.postgres || "—") + '</td><td>' + esc(p.queue || p.messaging || "—") + '</td><td class="mono bold nowrap">' + esc(p.monthlyEst) + '</td></tr>').join("") +
         '</tbody></table></div>' +
@@ -3218,7 +3239,8 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         ? '<div class="card col"><div class="row-between"><span class="bold">' + T.selfHostedTitle + '</span><span class="badge badge-low">' + T.notApplicableLabel + '</span></div><div class="sm muted">' + esc(sh.notApplicable) + '</div></div>'
         : '<div class="card col">' +
             '<div><div class="bold">' + esc(sh.headline || T.selfHostedTitle) + '</div><div class="xs muted">' + esc(sh.summary || "") + '</div></div>' +
-            '<div class="semibold sm">' + T.ingressTitle + '</div>' +
+            (sh.operations || []).map(operationCard).join("") +
+            ((sh.ingressOptions || []).length ? '<div class="semibold sm">' + T.ingressTitle + '</div>' : '') +
             '<div class="' + ingressGridCls + '">' + (sh.ingressOptions || []).map((o) =>
               '<div class="subcard col" style="gap:5px;"><div class="row-between"><span class="bold sm">' + esc(o.name) + '</span><span class="badge badge-' + esc(o.status || "ok") + '">' + esc(o.portsOpen || "") + '</span></div>' +
               '<div class="xs">' + esc(o.pros) + '</div><div class="xs muted">' + esc(o.caveats) + '</div></div>'
@@ -3232,8 +3254,8 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
             '</div>' +
           '</div>';
 
-      if (!SPEC.project?.coverage) return mcCard + shCard;
-      return ((SPEC.multicloud ? mcCard : "") + (SPEC.selfHosted ? shCard : "")) || renderUnassessed();
+      const omissions = SPEC.reviewScope ? sectionOmissions("multicloud", "selfHosted") : "";
+      return ((SPEC.multicloud ? mcCard : "") + (SPEC.selfHosted ? shCard : "") + omissions) || renderUnassessed();
     }
 
     const PAGE_ROWS = 200;
@@ -3247,6 +3269,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       return (SPEC.findings || []).filter(f => {
         if (state.sevFilter !== "all" && f.sev !== state.sevFilter) return false;
         if (repo !== "all" && String(f.repo || "").toLowerCase() !== repo) return false;
+        if (state.ownerFilter !== "all" && (!workOpen(f) || workFor(SPEC, f).owner !== state.ownerFilter)) return false;
         if (!query) return true;
         return [f.id, f.title, f.file, f.category, f.impact, f.fix, f.assessment?.status, f.assessment?.check, f.subject?.entry].join(" ").toLowerCase().includes(query);
       });
@@ -3358,13 +3381,21 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       const badges = [...(levels || [[f.sev, 1]])].map(([level, n]) =>
         '<span class="badge badge-' + esc(level) + '">' + esc(level) + (levels?.size > 1 ? " × " + n : "") + '</span>').join(" ");
       const id = repeat ? sites.length + " IDs" : f.id;
+      const work = workFor(SPEC, f);
+      const action = workOpen(f)
+        ? '<div class="xs muted">' + esc(describeWork(work)) + '</div>' + esc(f.work ? work.checks.join(" · ") : f.assessment?.check || f.fix)
+        : '<div class="xs muted">Excluded from actionable work</div>';
       return '<tr><td class="mono semibold nowrap">' + esc(id) + '</td><td>' + badges +
         '</td><td class="mono xs nowrap">' + esc(f.repo) + '</td><td class="xs nowrap">' + esc(f.category) +
-        '</td><td class="semibold">' + esc(f.title) + decisionDetail(f) + '</td><td>' + evidence + '</td><td class="xs">' + esc(f.assessment?.check || f.fix) + '</td></tr>';
+        '</td><td class="semibold">' + esc(f.title) + decisionDetail(f) + '</td><td>' + evidence + '</td><td class="xs">' + action + operationCard(f.operation) + '</td></tr>';
     }
 
     function renderFindingsPage() {
       const selected = selectedFindings();
+      if (!SPEC.findings?.length && SPEC.reviewScope) {
+        return SPEC.reviewScope.sections?.findings?.status === "assessed"
+          ? '<div class="subcard sm">No findings in the reviewed scope.</div>' : sectionOmissions("findings");
+      }
       const rows = groupNativeFindings(selected);
       const data = resultPage(rows, state.findingsPage);
       visibleFindings = data.items;
@@ -3397,9 +3428,9 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       const findingRepos = [...new Set((SPEC.findings || []).map((f) => f.repo).filter(Boolean))];
       const repos = findingRepos.length ? findingRepos : [...new Set((SPEC.project?.repos || []).map((r) => r.name).filter(Boolean))];
 
-      const iamCards = SPEC.project?.coverage && !SPEC.iamAndNetwork ? renderUnassessed() : '<div class="grid-2">' +
+      const iamCards = !SPEC.iamAndNetwork ? sectionOmissions("iamAndNetwork") : '<div class="grid-2">' +
         '<div class="card col">' +
-          '<div class="row-between"><span class="bold">' + T.ilbTitle + '</span><span class="badge ' + (ilb.neededNow ? "badge-warn" : "badge-ok") + '">' + (ilb.neededNow ? T.ilbNeeded : T.ilbNotNeeded) + '</span></div>' +
+          '<div class="row-between"><span class="bold">' + T.ilbTitle + '</span><span class="badge ' + (ilb.neededNow == null ? "badge-neutral" : ilb.neededNow ? "badge-warn" : "badge-ok") + '">' + (ilb.neededNow == null ? "Unknown" : ilb.neededNow ? T.ilbNeeded : T.ilbNotNeeded) + '</span></div>' +
           '<div class="sm">' + esc(ilb.summary || "") + '</div>' +
           '<ul class="xs muted" style="margin:0 0 0 18px;">' + (ilb.reasons || []).map((r) => '<li>' + esc(r) + '</li>').join("") + '</ul>' +
         '</div>' +
@@ -3416,6 +3447,9 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
           '<div class="row" style="gap:6px;">' +
             '<select class="select" id="sev-filter"><option value="all">' + T.allSev + '</option><option value="critical"' + (state.sevFilter === "critical" ? " selected" : "") + '>' + (LOCALE === "es" ? "Crítico" : "Critical") + '</option><option value="high"' + (state.sevFilter === "high" ? " selected" : "") + '>' + (LOCALE === "es" ? "Alto" : "High") + '</option><option value="medium"' + (state.sevFilter === "medium" ? " selected" : "") + '>' + (LOCALE === "es" ? "Medio" : "Medium") + '</option><option value="low"' + (state.sevFilter === "low" ? " selected" : "") + '>' + (LOCALE === "es" ? "Bajo" : "Low") + '</option></select>' +
             '<select class="select" id="repo-filter"><option value="all">' + T.allRepos + '</option>' + repos.map((r) => '<option value="' + esc(r) + '"' + (state.repoFilter === r ? " selected" : "") + '>' + esc(r) + '</option>').join("") + '</select>' +
+            '<select class="select" id="owner-filter" aria-label="Work owner"><option value="all">All owners</option>' +
+              ["operator", "maintainer", "reviewer"].map(role => '<option value="' + role + '"' +
+                (state.ownerFilter === role ? " selected" : "") + '>' + role + '</option>').join("") + '</select>' +
             '<input class="input" id="finding-search" type="search" aria-label="' + esc(T.searchPlaceholder) + '" style="min-width:230px;" placeholder="' + esc(T.searchPlaceholder) + '" value="' + esc(state.searchQuery) + '" />' +
             '<button class="btn btn-sm btn-primary" data-action="export-jira">' + T.exportJira + '</button>' +
             '<button class="btn btn-sm" data-action="export-linear">' + T.exportLinear + '</button>' +
@@ -3430,7 +3464,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     }
 
     function renderComplianceTab() {
-      if (SPEC.project?.coverage && !SPEC.compliance) return renderUnassessed();
+      if (!SPEC.compliance) return sectionOmissions("compliance");
       const c = SPEC.compliance || {};
       if (c.notApplicable) {
         return '<div class="card col"><div class="row-between"><span class="bold">' + T.gdprTitle + '</span><span class="badge badge-low">' + T.notApplicableLabel + '</span></div><div class="sm muted">' + esc(c.notApplicable) + '</div></div>';
@@ -3456,7 +3490,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
     }
 
     function renderMarkdownTab() {
-      const fullMd = exportMarkdown(SPEC);
+      const fullMd = exportMarkdown(SPEC, { cost: state.cost, tier: state.cap.tier });
       const envCount = ENV_KEYS.length;
       const viewKeys = Object.keys(SPEC.views || {});
       const flowStepKeys = Object.keys(SPEC.flowSteps || {});
@@ -3465,17 +3499,17 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       const cliCheatsheet = [
         "# UNIX CLI (grep / jq / Select-String friendly)",
         "node infra-lens/bin/infra-lens.mjs findings --spec infra-spec.json --sev critical",
-        "node infra-lens/bin/infra-lens.mjs capacity --spec infra-spec.json --maxInstances 2 --apiPool 5",
-        "node infra-lens/bin/infra-lens.mjs cost --spec infra-spec.json --scenario " + ((COST_M.scenarios && COST_M.scenarios[0]?.id) || "prod"),
-        "node infra-lens/bin/infra-lens.mjs internals --spec infra-spec.json --env " + (sampleDrill ? sampleDrill.env : ENV_KEYS[0]) + " --node " + (sampleDrill ? sampleDrill.nodeId : "api"),
-        "node infra-lens/bin/infra-lens.mjs flow --spec infra-spec.json --flow " + (flowStepKeys[0] || "web"),
-        "node infra-lens/bin/infra-lens.mjs diff --spec infra-spec.json --from " + ENV_KEYS[0] + " --to " + ENV_KEYS[ENV_KEYS.length - 1],
+        CM.tiers.length ? "node infra-lens/bin/infra-lens.mjs capacity --spec infra-spec.json --maxInstances 2 --apiPool 5" : null,
+        SPEC.costModel ? "node infra-lens/bin/infra-lens.mjs cost --spec infra-spec.json --scenario " + (state.cost.scenario || "<scenario>") : null,
+        sampleDrill ? "node infra-lens/bin/infra-lens.mjs internals --spec infra-spec.json --env " + sampleDrill.env + " --node " + sampleDrill.nodeId : null,
+        flowStepKeys.length ? "node infra-lens/bin/infra-lens.mjs flow --spec infra-spec.json --flow " + flowStepKeys[0] : null,
+        envCount > 1 ? "node infra-lens/bin/infra-lens.mjs diff --spec infra-spec.json --from " + ENV_KEYS[0] + " --to " + ENV_KEYS[ENV_KEYS.length - 1] : null,
         (viewKeys.length >= 2
           ? "node infra-lens/bin/infra-lens.mjs diff --spec infra-spec.json --fromView " + viewKeys[0] + " --toView " + viewKeys[1]
           : null),
-        "node infra-lens/bin/infra-lens.mjs blast-radius --spec infra-spec.json --env " + ENV_KEYS[0] + " --node " + (SPEC.environments[ENV_KEYS[0]]?.nodes?.[0]?.id || "api"),
-        "node infra-lens/bin/infra-lens.mjs layout --spec infra-spec.json --out infra-spec.json",
-        "node infra-lens/bin/infra-lens.mjs export-mermaid --spec infra-spec.json --env " + ENV_KEYS[0],
+        envCount ? "node infra-lens/bin/infra-lens.mjs blast-radius --spec infra-spec.json --env " + ENV_KEYS[0] + " --node " + (SPEC.environments?.[ENV_KEYS[0]]?.nodes?.[0]?.id || "api") : null,
+        envCount ? "node infra-lens/bin/infra-lens.mjs layout --spec infra-spec.json --out infra-spec.json" : null,
+        envCount ? "node infra-lens/bin/infra-lens.mjs export-mermaid --spec infra-spec.json --env " + ENV_KEYS[0] : null,
         "node infra-lens/bin/infra-lens.mjs scan . --save && node infra-lens/bin/infra-lens.mjs changes",
         "node infra-lens/bin/infra-lens.mjs tickets --spec infra-spec.json --format jira-csv --out tickets.csv",
         "",
@@ -3665,7 +3699,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
             state.buildOptions = {};
             state.env = val;
             state.activeViewId = null;
-            const envNodes = SPEC.environments[val]?.nodes || [];
+            const envNodes = SPEC.environments?.[val]?.nodes || [];
             if (state.blastMode && state.blastNodeId && envNodes.some((n) => n.id === state.blastNodeId)) {
               state.selectedNode = state.blastNodeId;
             } else {
@@ -3680,10 +3714,10 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
           } else if (act === "drill-crumb") {
             const kind = el.dataset.kind;
             const vId = el.dataset.view;
-            if (kind === "environment" && SPEC.environments[vId]) {
+            if (kind === "environment" && SPEC.environments?.[vId]) {
               state.env = vId;
               state.activeViewId = null;
-              state.selectedNode = SPEC.environments[vId]?.nodes?.[0]?.id || null;
+              state.selectedNode = SPEC.environments?.[vId]?.nodes?.[0]?.id || null;
               state.zoom = 1;
               render();
             } else if (SPEC.views && SPEC.views[vId]) {
@@ -3740,8 +3774,8 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
                 const s0 = wt.steps[0];
                 if (s0.isChildView && SPEC.views && SPEC.views[s0.viewId]) {
                   state.activeViewId = s0.viewId;
-                  if (s0.parentEnv && SPEC.environments[s0.parentEnv]) state.env = s0.parentEnv;
-                } else if (SPEC.environments[s0.viewId]) {
+                  if (s0.parentEnv && SPEC.environments?.[s0.parentEnv]) state.env = s0.parentEnv;
+                } else if (SPEC.environments?.[s0.viewId]) {
                   state.env = s0.viewId;
                   state.activeViewId = null;
                 }
@@ -3813,41 +3847,17 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
             const src = val === "recommended" ? CM.recommended : CM.current;
             state.cap = { ...state.cap, ...src };
             if (src.tier) state.cost.tier = src.tier;
-            render();
-          } else if (act === "cost-scenario") {
-            const sc = (COST_M.scenarios || []).find((s) => s.id === val);
-            if (sc) {
-              state.cost.scenario = sc.id;
-              if (sc.tier) { state.cost.tier = sc.tier; state.cap.tier = sc.tier; }
-              if (IS_FORMULA_COST) {
-                for (const d of COST_M.dimensions || []) {
-                  if (sc[d.id] !== undefined) state.cost[d.id] = sc[d.id];
-                }
-              } else {
-                if (sc.inst !== undefined || sc.apiInstances !== undefined) {
-                  const v = Number(sc.apiInstances ?? sc.inst);
-                  state.cost.apiInstances = v; state.cap.maxInstances = v;
-                }
-                if (sc.api !== undefined) state.cap.apiPool = Number(sc.api);
-                if (sc.worker !== undefined) state.cap.workerPool = Number(sc.worker);
-                if (sc.job !== undefined) state.cap.jobPool = Number(sc.job);
-                if (sc.wSel && String(sc.wSel).includes(":")) {
-                  const [wi, wc] = String(sc.wSel).split(":").map(Number);
-                  state.cost.workerInstances = wi; state.cost.workerVcpu = wc; state.cap.workerInstances = wi;
-                }
-                if (sc.workerInstances !== undefined) { state.cost.workerInstances = Number(sc.workerInstances); state.cap.workerInstances = Number(sc.workerInstances); }
-                if (sc.apiCpu !== undefined) state.cost.apiCpu = Number(sc.apiCpu);
-                if (sc.activeHours !== undefined || sc.sse !== undefined) state.cost.activeHours = Number(sc.activeHours ?? sc.sse);
-                if (sc.storageGb !== undefined || sc.ssd !== undefined) state.cost.storageGb = Number(sc.storageGb ?? sc.ssd);
-                if (sc.unitCount !== undefined || sc.orgs !== undefined) state.cost.unitCount = Number(sc.unitCount ?? sc.orgs);
-                if (sc.queueMode !== undefined || sc.valkey !== undefined) state.cost.queueMode = String(sc.queueMode ?? sc.valkey);
-                if (sc.stagingMode !== undefined || sc.stg !== undefined) state.cost.stagingMode = String(sc.stagingMode ?? sc.stg);
-                if (sc.cdnFrontend !== undefined || sc.gcs !== undefined) state.cost.cdnFrontend = Boolean(sc.cdnFrontend ?? sc.gcs);
-                if (sc.wafEnabled !== undefined || sc.armor !== undefined) state.cost.wafEnabled = Boolean(sc.wafEnabled ?? sc.armor);
-                if (sc.observabilityEnabled !== undefined || sc.obs !== undefined) state.cost.observabilityEnabled = Boolean(sc.observabilityEnabled ?? sc.obs);
-              }
-              render();
+            if (linkedCounts()) {
+              state.cost.apiInstances = state.cap.maxInstances;
+              state.cost.workerInstances = state.cap.workerInstances;
             }
+            render();
+          } else if (act === "cost-scenario" || act === "cost-reset") {
+            applyCostScenario(act === "cost-reset" ? state.cost.scenario : val);
+            render();
+          } else if (act === "export-cost") {
+            downloadFile((SPEC.project?.id || "infra") + "-estimate.json",
+              JSON.stringify(estimateCost(SPEC, state.cost), null, 2), "application/json");
           } else if (act === "export-jira") {
             const csv = exportSelectedTickets("jira-csv");
             downloadFile((SPEC.project?.id || "infra") + "-jira-tickets.csv", csv, "text/csv");
@@ -3858,7 +3868,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
             const md = exportSelectedTickets("md");
             copyText(md, T.copied);
           } else if (act === "copy-md") {
-            copyText(exportMarkdown(SPEC, { fullFindings: true }), T.copied);
+            copyText(exportMarkdown(SPEC, { fullFindings: true, cost: state.cost, tier: state.cap.tier }), T.copied);
           } else if (act === "toggle-theme") {
             currentTheme = currentTheme === "dark" ? "light" : "dark";
             applyTheme(currentTheme);
@@ -3869,7 +3879,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
           } else if (act === "export-spec") {
             downloadFile((SPEC.project?.id || "infra") + "-spec.json", JSON.stringify(SPEC.activeAssessment ? { ...SOURCE_SPEC, assessmentPlan: { ...SOURCE_SPEC.assessmentPlan, defaultProfile: SPEC.activeAssessment.id } } : SOURCE_SPEC, null, 2), "application/json");
           } else if (act === "download-md") {
-            downloadFile((SPEC.project?.id || "infra") + "-infra-analysis.md", exportMarkdown(SPEC, { fullFindings: true }), "text/markdown");
+            downloadFile((SPEC.project?.id || "infra") + "-infra-analysis.md", exportMarkdown(SPEC, { fullFindings: true, cost: state.cost, tier: state.cap.tier }), "text/markdown");
           }
         });
       });
@@ -3883,7 +3893,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
           reader.onload = () => {
             try {
               const parsed = JSON.parse(String(reader.result || "{}"));
-              if (!parsed.environments || !parsed.project) throw new Error("Missing project or environments");
+              if (!parsed.project || (!parsed.environments && !parsed.reviewScope)) throw new Error("Missing project, topology or review scope");
               reloadSpec(parsed);
               showToast((LOCALE === "es" ? "Spec cargado: " : "Loaded spec: ") + parsed.project.name);
             } catch (err) {
@@ -3978,14 +3988,14 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         clearTimeout(searchTimer);
         SPEC = assessmentView(SOURCE_SPEC, { profile: id });
         state.findingsPage = state.checklistPage = 0;
-        state.sevFilter = state.repoFilter = "all";
+        state.sevFilter = state.repoFilter = state.ownerFilter = "all";
         state.searchQuery = "";
         state.checklistState = loadChecklistState();
         const p = SPEC.activeAssessment.profiles[0];
-        if (id !== "all" && p.environment && SPEC.environments[p.environment]) {
+        if (id !== "all" && p.environment && SPEC.environments?.[p.environment]) {
           state.env = p.environment;
           state.activeViewId = null;
-          state.selectedNode = SPEC.environments[state.env].nodes?.[0]?.id || null;
+          state.selectedNode = SPEC.environments?.[state.env].nodes?.[0]?.id || null;
         }
         render();
       });
@@ -4000,6 +4010,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       }
       bindSelect("sev-filter", v => { state.sevFilter = v; resetResults(); });
       bindSelect("repo-filter", v => { state.repoFilter = v; resetResults(); });
+      bindSelect("owner-filter", v => { state.ownerFilter = v; resetResults(); });
       document.getElementById("finding-search")?.addEventListener("input", e => {
         state.searchQuery = e.target.value;
         state.findingsPage = 0;
@@ -4053,7 +4064,9 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         const box = document.getElementById("cost-result-box");
         if (box) box.innerHTML = renderCostResultInner(res);
         const badge = document.getElementById("cost-total-badge");
-        if (badge) badge.textContent = "~$" + fmtUsd(res.totalMonthlyUsd) + " " + res.currency + "/mo";
+        if (badge) badge.textContent = costHeadline(res);
+        const headline = document.getElementById("cost-headline");
+        if (headline) headline.textContent = costHeadline(res);
         document.querySelectorAll('[data-action="cost-scenario"]').forEach((btn) => {
           btn.classList.toggle("active", Boolean(state.cost.scenario) && btn.dataset.val === state.cost.scenario);
         });
@@ -4072,8 +4085,6 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
           updateCapLive();
         });
       };
-      bindCapRange("cap-inst", (v) => { state.cap.maxInstances = v; });
-      bindCapRange("cap-winst", (v) => { state.cap.workerInstances = v; });
       bindCapRange("cap-api", (v) => { state.cap.apiPool = v; });
       bindCapRange("cap-worker", (v) => { state.cap.workerPool = v; });
       bindCapRange("cap-job", (v) => { state.cap.jobPool = v; });
@@ -4094,22 +4105,45 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         if (el) el.addEventListener("input", (e) => {
           const v = Number(e.target.value);
           fn(v);
-          state.cost.scenario = null;
           updateValLabel(id, v);
           updateCostLive();
         });
       };
-      bindCostRange("cost-api-inst", (v) => { state.cost.apiInstances = v; });
-      bindCostRange("cost-worker-inst", (v) => { state.cost.workerInstances = v; });
+      // A modeled peak and a billed quantity can differ. Link them only for an explicitly shared fleet.
+      function bindCounts(capId, capKey, costId, costKey) {
+        function mirror(id, value) {
+          const slider = document.getElementById(id);
+          if (!slider) return;
+          slider.max = Math.max(Number(slider.max), value);
+          slider.value = value;
+          updateValLabel(id, value);
+        }
+        bindCapRange(capId, v => {
+          state.cap[capKey] = v;
+          if (!linkedCounts()) return;
+          state.cost[costKey] = v;
+          mirror(costId, v);
+          updateCostLive();
+        });
+        bindCostRange(costId, v => {
+          state.cost[costKey] = v;
+          if (!linkedCounts()) return;
+          state.cap[capKey] = v;
+          mirror(capId, v);
+          updateCapLive();
+        });
+      }
+      bindCounts("cap-inst", "maxInstances", "cost-api-inst", "apiInstances");
+      bindCounts("cap-winst", "workerInstances", "cost-worker-inst", "workerInstances");
       bindCostRange("cost-hours", (v) => { state.cost.activeHours = v; });
       bindCostRange("cost-storage", (v) => { state.cost.storageGb = v; });
       bindCostRange("cost-units", (v) => { state.cost.unitCount = v; });
-      const bindToggle = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener("change", (e) => { fn(e.target.checked); state.cost.scenario = null; updateCostLive(); }); };
+      const bindToggle = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener("change", (e) => { fn(e.target.checked); updateCostLive(); }); };
       bindToggle("cost-waf", (v) => { state.cost.wafEnabled = v; });
       bindToggle("cost-cdn", (v) => { state.cost.cdnFrontend = v; });
       bindToggle("cost-obs", (v) => { state.cost.observabilityEnabled = v; });
-      bindSelect("cost-queue", (v) => { state.cost.queueMode = v; state.cost.scenario = null; updateCostLive(); });
-      bindSelect("cost-stg", (v) => { state.cost.stagingMode = v; state.cost.scenario = null; updateCostLive(); });
+      bindSelect("cost-queue", (v) => { state.cost.queueMode = v; updateCostLive(); });
+      bindSelect("cost-stg", (v) => { state.cost.stagingMode = v; updateCostLive(); });
 
       // Formula Cost dimensions
       document.querySelectorAll("[data-cost-dim]").forEach((el) => {
@@ -4118,7 +4152,6 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         el.addEventListener(ev, () => {
           const v = el.type === "checkbox" ? el.checked : el.type === "range" ? Number(el.value) : el.value;
           state.cost[dimId] = v;
-          state.cost.scenario = null;
           if (el.type === "range") updateValLabel("dim-" + dimId, v);
           updateCostLive();
         });

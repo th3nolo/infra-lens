@@ -74,6 +74,59 @@ function parseNumFlag(val) {
   return Number.isFinite(n) ? n : undefined;
 }
 
+function costOptions(spec, merged) {
+  const costParams = {};
+  if (merged.scenario) costParams.scenario = merged.scenario;
+  if (merged.tier) costParams.tier = merged.tier;
+  const boolean = value => {
+    const parsed = parseBoolFlag(value, undefined);
+    if (parsed === undefined) throw Error("Expected a boolean price input.");
+    return parsed;
+  };
+  if (merged["no-sla"]) costParams.sla = false;
+  else if (merged.sla !== undefined) costParams.sla = boolean(merged.sla);
+  const pickNum = (...vals) => {
+    for (const v of vals) {
+      if (v === undefined) continue;
+      const n = parseNumFlag(v);
+      if (typeof v === "boolean" || n === undefined || n < 0) throw Error("Expected a non-negative numeric price input.");
+      return n;
+    }
+    return undefined;
+  };
+  const apiInstVal = pickNum(merged.apiInstances, merged["api-instances"], merged.inst);
+  if (apiInstVal !== undefined) costParams.apiInstances = apiInstVal;
+  const apiCpuVal = pickNum(merged.apiCpu, merged["api-cpu"]);
+  if (apiCpuVal !== undefined) costParams.apiCpu = apiCpuVal;
+  const workerInstVal = pickNum(merged.workerInstances, merged["worker-instances"]);
+  if (workerInstVal !== undefined) costParams.workerInstances = workerInstVal;
+  const workerVcpuVal = pickNum(merged.workerVcpu, merged["worker-vcpu"]);
+  if (workerVcpuVal !== undefined) costParams.workerVcpu = workerVcpuVal;
+  const activeHoursVal = pickNum(merged.activeHours, merged["active-hours"], merged.sseHours, merged["sse-hours"]);
+  if (activeHoursVal !== undefined) costParams.activeHours = activeHoursVal;
+  const streams = pickNum(merged.concurrentStreams, merged["concurrent-streams"], merged.streams);
+  if (streams !== undefined) costParams.concurrentStreams = streams;
+  const storageGbVal = pickNum(merged.storageGb, merged["storage-gb"], merged.ssd);
+  if (storageGbVal !== undefined) costParams.storageGb = storageGbVal;
+  const unitCountVal = pickNum(merged.unitCount, merged["unit-count"], merged.orgs);
+  if (unitCountVal !== undefined) costParams.unitCount = unitCountVal;
+  if (merged.queueMode ?? merged["queue-mode"] ?? merged.valkey) costParams.queueMode = merged.queueMode ?? merged["queue-mode"] ?? merged.valkey;
+  if (merged.stagingMode ?? merged["staging-mode"]) costParams.stagingMode = merged.stagingMode ?? merged["staging-mode"];
+  else if (merged.staging !== undefined) costParams.staging = boolean(merged.staging);
+  if (merged["no-gcs"] || merged["no-cdn"]) costParams.cdnFrontend = false;
+  else if (merged.cdnFrontend !== undefined) costParams.cdnFrontend = boolean(merged.cdnFrontend);
+  else if (merged.gcsFrontend !== undefined) costParams.cdnFrontend = boolean(merged.gcsFrontend);
+  if (merged.wafEnabled !== undefined || merged.waf !== undefined) costParams.wafEnabled = boolean(merged.wafEnabled ?? merged.waf);
+  if (merged.observabilityEnabled !== undefined || merged.obs !== undefined) costParams.observabilityEnabled = boolean(merged.observabilityEnabled ?? merged.obs);
+  // Forward arbitrary formula dimensions from JSON or flags
+  for (const dim of spec.costModel?.dimensions || []) {
+    if (merged[dim.id] !== undefined && costParams[dim.id] === undefined) {
+      costParams[dim.id] = dim.type === "slider" || dim.type === "number" ? pickNum(merged[dim.id]) : dim.type === "toggle" ? boolean(merged[dim.id]) : merged[dim.id];
+    }
+  }
+  return costParams;
+}
+
 function parseCliArgs(argv) {
   const positionals = [];
   const flags = {};
@@ -185,7 +238,7 @@ function printHelp() {
     "  Decision filters    findings [--decision <status>] [--priority <level>] [--include-resolved]",
     "  capacity            [--tier <id>] [--maxInstances|--inst N] [--workerInstances N] [--apiPool|--api N] [--workerPool|--worker N] [--jobPool|--job N] [--rps N --avgDurationMs N] [--serviceCount N --replicasPerService N]",
     "  cost                [--scenario <id>] [--tier <id>] [--sla true|false|--no-sla] [--apiInstances N] [--workerVcpu|--worker-vcpu N] [--activeHours|--sseHours|--sse-hours N] [--stagingMode off|zero|on] [--cdnFrontend|--no-gcs] [--wafEnabled]",
-    "  scale               Stateless vs stateful matrix, scaling stages, and capacity tests",
+    "  scale               [--tier <id>] [--env <name>] [--profile <id>] Scaling plans and measured results",
     "  clouds              [--cloud <providerId>] Multi-cloud + scale-to-zero analysis",
     "  iam                 ILB decision verdict, separation principles, and Service Accounts",
     "  compliance          [--area all|gdpr|dsar|reprocessing|customers|contracts]",
@@ -193,12 +246,12 @@ function printHelp() {
     "  search <query>      [--query <text>] Full-text grep-friendly search across the entire infra spec",
     "  diff                --from|--fromEnv <envA> --to|--toEnv <envB> OR --fromView <viewA> --toView <viewB> [--out <diff.json>]",
     "  export-env          --env <envKey> [--out <env.json>]",
-    "  tickets             [--format json|jira-csv|linear-csv|md] [--sev ...] [--repo ...] [--from|--fromEnv <A> --to|--toEnv <B>] [--out <file>]",
+    "  tickets             [--format json|jira-csv|linear-csv|md] [--owner operator|maintainer|reviewer] [--scope deployment|upstream|review] [--work-type verification|hardening|defect|review] [--sev ...] [--repo ...] [--from|--fromEnv <A> --to|--toEnv <B>] [--out <file>]",
     "  self-hosted         Inspect self-hosted/bare-metal playbook & cloud graduation triggers",
     `  scan [repoPath]     [--repoPath <dir>] [--name|--projectName <project>] [--org|--orgName <org>] [--kind ${VALID_REPO_KINDS.join("|")}] [--include-excerpts] [--save] [--state <dir>] [--since <prev.json>] [--out <spec.json>]`,
     "  changes             [--project <id>] [--spec <cur.json>] [--previous <prev.json>] [--state <dir>] [--json|--ndjson|--tsv|--md] Diff two persisted repository scan graphs over time",
     "  build-ui            --spec <spec.json> [--out <studio.html>] [--no-compress] Build standalone offline Studio HTML",
-    "  export-md           --spec <spec.json> [--out <report.md>] [--full-findings] Group findings above 200 by default",
+    "  export-md           --spec <spec.json> [--out <report.md>] [--full-findings] [--scenario <id> and cost overrides] Group findings above 200 by default",
     "  export-mermaid      --spec <spec.json> [--env <envKey>] [--view <viewId>] [--all] [--direction LR|TD] [--flow <key>] [--fenced] [--out <diagram.mmd>] Export topology as Mermaid flowchart",
     "  materialize         --spec <spec.json> [--out <dir>] Materialize mcpfs-compatible resources/ & tools/ directory",
     "  tools               List MCP tool schemas exposed by this binary",
@@ -400,9 +453,11 @@ try {
           : ev?.kind === "absent"
             ? `${ev.file} (absent; ${ev.scope?.fileCount ?? 0} files)`
             : f.file;
-        return { ...f, evidence: evCol, decision: f.assessment?.status || "unknown", priority: f.assessment?.priority || f.sev, check: f.assessment?.check || f.fix };
+        return { ...f, evidence: evCol, guidance: f.operationReview?.summary, decision: f.assessment?.status || "unknown", priority: f.assessment?.priority || f.sev, check: f.assessment?.check || f.fix };
       });
-      emit(res, merged, { rows, columns: ["id", "sev", "repo", "category", "title", "evidence", "fix", "decision", "priority", "check"] });
+      const columns = ["id", "sev", "repo", "category", "title", "evidence", "fix", "decision", "priority", "check"];
+      if (rows.some(row => row.guidance)) columns.push("guidance");
+      emit(res, merged, { rows, columns });
       break;
     }
 
@@ -433,45 +488,7 @@ try {
 
     case "cost": {
       const spec = loadSpec(resolveSpecPath(merged));
-      const costParams = {};
-      if (merged.scenario) costParams.scenario = merged.scenario;
-      if (merged.tier) costParams.tier = merged.tier;
-      if (merged["no-sla"]) costParams.sla = false;
-      else if (merged.sla !== undefined) costParams.sla = parseBoolFlag(merged.sla, true);
-      const pickNum = (...vals) => {
-        for (const v of vals) {
-          if (v !== undefined && v !== null && v !== "") return parseNumFlag(v);
-        }
-        return undefined;
-      };
-      const apiInstVal = pickNum(merged.apiInstances, merged["api-instances"], merged.inst);
-      if (apiInstVal !== undefined) costParams.apiInstances = apiInstVal;
-      const apiCpuVal = pickNum(merged.apiCpu, merged["api-cpu"]);
-      if (apiCpuVal !== undefined) costParams.apiCpu = apiCpuVal;
-      const workerInstVal = pickNum(merged.workerInstances, merged["worker-instances"]);
-      if (workerInstVal !== undefined) costParams.workerInstances = workerInstVal;
-      const workerVcpuVal = pickNum(merged.workerVcpu, merged["worker-vcpu"]);
-      if (workerVcpuVal !== undefined) costParams.workerVcpu = workerVcpuVal;
-      const activeHoursVal = pickNum(merged.activeHours, merged["active-hours"], merged.sseHours, merged["sse-hours"]);
-      if (activeHoursVal !== undefined) costParams.activeHours = activeHoursVal;
-      const storageGbVal = pickNum(merged.storageGb, merged["storage-gb"], merged.ssd);
-      if (storageGbVal !== undefined) costParams.storageGb = storageGbVal;
-      const unitCountVal = pickNum(merged.unitCount, merged["unit-count"], merged.orgs);
-      if (unitCountVal !== undefined) costParams.unitCount = unitCountVal;
-      if (merged.queueMode ?? merged["queue-mode"] ?? merged.valkey) costParams.queueMode = merged.queueMode ?? merged["queue-mode"] ?? merged.valkey;
-      if (merged.stagingMode ?? merged["staging-mode"]) costParams.stagingMode = merged.stagingMode ?? merged["staging-mode"];
-      else if (merged.staging !== undefined) costParams.staging = parseBoolFlag(merged.staging, false);
-      if (merged["no-gcs"] || merged["no-cdn"]) costParams.cdnFrontend = false;
-      else if (merged.cdnFrontend !== undefined) costParams.cdnFrontend = parseBoolFlag(merged.cdnFrontend, true);
-      else if (merged.gcsFrontend !== undefined) costParams.cdnFrontend = parseBoolFlag(merged.gcsFrontend, true);
-      if (merged.wafEnabled !== undefined || merged.waf !== undefined) costParams.wafEnabled = parseBoolFlag(merged.wafEnabled ?? merged.waf, false);
-      if (merged.observabilityEnabled !== undefined || merged.obs !== undefined) costParams.observabilityEnabled = parseBoolFlag(merged.observabilityEnabled ?? merged.obs, true);
-      // Forward arbitrary formula dimensions from JSON or flags
-      for (const dim of spec.costModel?.dimensions || []) {
-        if (merged[dim.id] !== undefined && costParams[dim.id] === undefined) {
-          costParams[dim.id] = dim.type === "slider" || dim.type === "number" ? parseNumFlag(merged[dim.id]) : dim.type === "toggle" ? parseBoolFlag(merged[dim.id], dim.default) : merged[dim.id];
-        }
-      }
+      const costParams = costOptions(spec, merged);
       const res = estimateCost(spec, costParams);
       emit(res, { ...merged, json: !merged.ndjson });
       break;
@@ -479,7 +496,7 @@ try {
 
     case "scale": {
       const spec = loadSpec(resolveSpecPath(merged));
-      const res = queryScaling(spec);
+      const res = queryScaling(spec, { tier: merged.tier, env: merged.env, profile: merged.profile });
       emit(res, { ...merged, json: !merged.tsv && !merged.ndjson }, merged.tsv ? { rows: res.statelessMatrix, columns: ["component", "classification", "horizontalReady", "blocker"] } : null);
       break;
     }
@@ -560,6 +577,7 @@ try {
       const spec = loadSpec(resolveSpecPath(merged));
       const fmt = merged.format || "json";
       const res = generateTickets(spec, {
+        owner: merged.owner, scope: merged.scope, workType: merged.workType ?? merged["work-type"],
         sev: merged.sev,
         profile: merged.profile, env: merged.env,
         repo: merged.repo,
@@ -685,7 +703,7 @@ try {
 
     case "export-md": {
       const spec = loadSpec(resolveSpecPath(merged));
-      const md = exportMarkdown(spec, { profile: merged.profile, env: merged.env, fullFindings: parseBoolFlag(merged["full-findings"] ?? merged.fullFindings, false) });
+      const md = exportMarkdown(spec, { profile: merged.profile, env: merged.env, cost: costOptions(spec, merged), fullFindings: parseBoolFlag(merged["full-findings"] ?? merged.fullFindings, false) });
       if (merged.out) {
         const outPath = resolve(merged.out);
         mkdirSync(dirname(outPath), { recursive: true });

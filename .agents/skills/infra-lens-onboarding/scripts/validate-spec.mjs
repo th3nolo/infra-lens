@@ -51,6 +51,22 @@ try {
   process.exit(1);
 }
 
+// Reject malformed containers before dereferencing optional rows.
+if (!spec || typeof spec !== "object" || Array.isArray(spec)) {
+  console.error("Expected a JSON object.");
+  process.exit(1);
+}
+for (const [name, list] of Object.entries({
+  findings: spec.findings, checklist: spec.checklist, tiers: (spec.capacityModel || spec.pgSimulatorDefaults)?.tiers,
+  scenarios: spec.costModel?.scenarios, lineItems: spec.costModel?.lineItems, dimensions: spec.costModel?.dimensions,
+  estimates: spec.costModel?.estimates, markdownSections: spec.markdownSections,
+})) {
+  if (list !== undefined && (!Array.isArray(list) || list.some(x => !x || typeof x !== "object" || Array.isArray(x)))) {
+    console.log("[ERROR] " + name + " must be an array of objects.");
+    process.exit(1);
+  }
+}
+
 // Geometry helpers
 const rectsOverlap = (a, b, pad = 0) =>
   a.x - pad < b.x + b.w && a.x + a.w + pad > b.x && a.y - pad < b.y + b.h && a.y + a.h + pad > b.y;
@@ -102,8 +118,12 @@ if (!spec.project?.id || !spec.project?.name) err("project.id and project.name a
 if (spec.locale && !["en", "es"].includes(String(spec.locale).toLowerCase())) {
   warn(`spec.locale "${spec.locale}" is non-standard (recommended: "en" or "es").`);
 }
-if (!spec.environments || typeof spec.environments !== "object" || Object.keys(spec.environments).length === 0) {
-  err("At least one environment under spec.environments is required.");
+if (!spec.environments || typeof spec.environments !== "object" || Array.isArray(spec.environments) || !Object.keys(spec.environments).length) {
+  const omitted = spec.reviewScope?.sections?.topology;
+  if (spec.project?.coverage !== undefined || spec.scanMeta || !["unknown", "inapplicable"].includes(omitted?.status) ||
+      spec.defaultEnv || spec.defaultNode || (spec.environments != null && (typeof spec.environments !== "object" || Array.isArray(spec.environments)))) {
+    err("Supply an environment or explicitly explain why the authored review omits topology and its defaults.");
+  }
 } else {
   if (spec.defaultEnv && !spec.environments[spec.defaultEnv]) {
     err(`spec.defaultEnv "${spec.defaultEnv}" does not exist in spec.environments.`);
@@ -119,6 +139,7 @@ if (!spec.environments || typeof spec.environments !== "object" || Object.keys(s
 // of requiring missing audit sections. Explicit sections still get all checks.
 const coverage = spec.project?.coverage;
 const isScan = coverage !== undefined;
+if (spec.scanMeta && !isScan) err("Scanned reports require their original project.coverage.");
 const analyzed = new Set();
 const hasCitation = (file) => typeof file === "string" && analyzed.has(file.replace(/:[1-9]\d*$/, ""));
 const hasLine = (file) => hasCitation(file) && /:[1-9]\d*$/.test(file);
@@ -428,7 +449,6 @@ try {
   err("Evidence verification failed: " + e.message);
 }
 const nonServiceKind = ["cli", "library", "mcp-server", "os-kernel", "unknown"].includes(repoKind);
-if (findings.length === 0 && !nonServiceKind && !isScan) warn("spec.findings is empty.");
 for (const f of findings) {
   if (!f.id || !f.title || !f.file || !f.impact || !f.fix) err(`finding ${f.id || "?"} missing required field (id/title/file/impact/fix).`);
   if (f.file === ".") err(`finding ${f.id || "?"}: file must not be "." — cite a real file/line or manifest scope.`);
@@ -447,69 +467,19 @@ for (const f of findings) {
       err(`finding ${f.id}: absent evidence must include scope { globs, fileCount, pattern }.`);
     }
   }
-  for (const nid of f.nodeIds || []) {
+  if (f.nodeIds !== undefined && !Array.isArray(f.nodeIds)) err(`finding ${f.id}: expected nodeIds array.`);
+  for (const nid of Array.isArray(f.nodeIds) ? f.nodeIds : []) {
     if (!allNodeIds.has(nid)) warn(`finding ${f.id}: nodeId "${nid}" not present in any environment.`);
   }
 }
 
-// 5. Checklist
-if ((!Array.isArray(spec.checklist) || spec.checklist.length === 0) && !nonServiceKind && (!isScan || findings.length)) warn("spec.checklist is empty.");
-
-// 6. Scaling, Stateless Matrix & Capacity Tests
-if (!isScan || spec.scaling != null) {
-  const sc = spec.scaling || {};
-  if (!Array.isArray(sc.statelessMatrix) || sc.statelessMatrix.length === 0) warn("scaling.statelessMatrix is empty.");
-  for (const r of sc.statelessMatrix || []) {
-    const hasCanonical = ["stateless", "nearly-stateless", "stateful"].includes(String(r.statefulness || "").toLowerCase());
-    const hasTextPrefix = /^(Stateless|Nearly Stateless|Mostly Stateless|Semi-Stateless|Casi Stateless|Stateful)/i.test(r.classification || "");
-    if (!hasCanonical && !hasTextPrefix) {
-      warn(`scaling.statelessMatrix[${r.component}]: set statefulness ("stateless"|"nearly-stateless"|"stateful") or prefix classification accordingly.`);
-    }
-  }
-  if (!Array.isArray(sc.stages) || sc.stages.length < 3) warn("scaling.stages should define at least 3 progressive stages (e.g. E0 -> E2/E3).");
-  if (!Array.isArray(sc.capacityTests) || sc.capacityTests.length < 3) warn("scaling.capacityTests should define at least 3 concrete capacity tests.");
+// A scan must retain its inventory and generated review context. Authored
+// reviews can be narrower. Check what they assert, including empty results.
+if (isScan) {
+  if (!nonServiceKind && findings.length && !spec.checklist?.length) warn("Scan checklist is empty.");
+  if (!spec.decisionRationale?.length) warn("Scan decisionRationale is empty.");
+  if (!spec.markdownSections?.length) warn("Scan markdownSections is empty.");
 }
-
-// 7. Multi-Cloud & Scale-to-Zero
-if (!isScan || spec.multicloud != null) {
-  const mc = spec.multicloud || {};
-  if (!mc.scaleToZeroVerdict?.headline) warn("multicloud.scaleToZeroVerdict.headline is missing.");
-  if (!Array.isArray(mc.providers) || mc.providers.length < 2) warn("multicloud.providers should compare at least 2 cloud/hosting options.");
-}
-
-// 8. IAM, ILB & Service Accounts
-if (!isScan || spec.iamAndNetwork != null) {
-  const iam = spec.iamAndNetwork || {};
-  if (typeof iam.ilbVerdict?.neededNow !== "boolean" || !iam.ilbVerdict?.summary) warn("iamAndNetwork.ilbVerdict (neededNow + summary) is missing.");
-  if (!Array.isArray(iam.serviceAccounts) || iam.serviceAccounts.length === 0) warn("iamAndNetwork.serviceAccounts is empty.");
-  for (const sa of iam.serviceAccounts || []) {
-    if (!sa.mustNotHave) warn(`serviceAccount "${sa.name}" should explicitly document mustNotHave least-privilege boundaries.`);
-  }
-}
-
-// 9. Data Protection, GDPR, Reprocessing & Contracts (supports compliance.notApplicable)
-if (!isScan || spec.compliance != null) {
-  const comp = spec.compliance || {};
-  if (!comp.notApplicable) {
-    if (!Array.isArray(comp.gdprScorecard) || comp.gdprScorecard.length === 0) warn("compliance.gdprScorecard is empty (or set compliance.notApplicable with a reason).");
-    if (!Array.isArray(comp.reprocessingRisks) || comp.reprocessingRisks.length === 0) warn("compliance.reprocessingRisks is empty (or set compliance.notApplicable).");
-    if (!Array.isArray(comp.customerReadiness) || comp.customerReadiness.length === 0) warn("compliance.customerReadiness is empty (or set compliance.notApplicable).");
-    if (!Array.isArray(comp.contractualChecklist) || comp.contractualChecklist.length === 0) warn("compliance.contractualChecklist is empty (or set compliance.notApplicable).");
-  }
-}
-
-// 10. Self-Hosted Playbook (supports selfHosted.notApplicable) & Decision Rationale
-if (!isScan || spec.selfHosted != null) {
-  const sh = spec.selfHosted || {};
-  if (!sh.notApplicable) {
-    if (!Array.isArray(sh.ingressOptions) || sh.ingressOptions.length === 0) warn("selfHosted.ingressOptions is empty (or set selfHosted.notApplicable for cloud-only projects).");
-    if (!Array.isArray(sh.graduationTriggers) || sh.graduationTriggers.length === 0) warn("selfHosted.graduationTriggers is empty (or set selfHosted.notApplicable).");
-  }
-}
-if (!Array.isArray(spec.decisionRationale) || spec.decisionRationale.length === 0) warn("decisionRationale is empty (document why recommended topology choices were made & trade-offs).");
-
-// 11. Markdown Sections
-if (!Array.isArray(spec.markdownSections) || spec.markdownSections.length === 0) warn("markdownSections is empty.");
 
 // 12. End-to-End Infra Studio Build, Standalone CSS, Engine Math & MCP Resource Check
 if (infraLensDir) {
@@ -518,15 +488,20 @@ if (infraLensDir) {
     const engMod = await import(pathToFileURL(resolve(infraLensDir, "src/engine.mjs")).href);
     const mcpMod = await import(pathToFileURL(resolve(infraLensDir, "src/mcp-server.mjs")).href);
 
+    const { reviewErrors } = await import(pathToFileURL(resolve(infraLensDir, "src/review-validation.mjs")).href);
+    reviewErrors(spec).forEach(err);
+
     // Verify engine math runs cleanly
     const capRes = engMod.simulateCapacity(spec);
-    if (isScan && !cm) {
+    if (!cm) {
       if (capRes.status !== "NOT_ASSESSED" || capRes.totalPeak != null) err("Scan invents capacity without a model.");
     } else if (!Number.isFinite(capRes.totalPeak)) err("simulateCapacity returned non-numeric totalPeak.");
     const costRes = engMod.estimateCost(spec);
-    if (isScan && !spec.costModel) {
+    if (!spec.costModel) {
       if (costRes.status !== "NOT_ASSESSED" || costRes.totalMonthlyUsd != null) err("Scan invents costs without a model.");
-    } else if (!Number.isFinite(costRes.totalMonthlyUsd)) err("estimateCost returned non-numeric totalMonthlyUsd.");
+    }
+    const { pricingErrors } = await import(pathToFileURL(resolve(infraLensDir, "src/pricing.mjs")).href);
+    pricingErrors(spec, engMod.estimateCost).forEach(err);
 
     // Verify standalone HTML syntax, zero external CDN scripts, and embedded :root vars
     const html = uiMod.renderStudioHtml(spec);
@@ -541,7 +516,7 @@ if (infraLensDir) {
     else new Function(match[1]);
 
     const md = engMod.exportMarkdown(spec);
-    if (!md || md.length < 100) err("exportMarkdown produced empty/short output.");
+    if (!md.trim()) err("exportMarkdown produced empty output.");
     if (md.includes("| undefined |")) err("exportMarkdown rendered literal 'undefined' in a Markdown table.");
 
     const resources = mcpMod.buildResources(spec);

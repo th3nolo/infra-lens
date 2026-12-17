@@ -13,15 +13,12 @@ description: >-
 
 # Infrastructure Audit Blueprint (Project- & Cloud-Agnostic Runbook)
 
-Use this skill together with [`infra-lens-onboarding`](../infra-lens-onboarding/SKILL.md) to conduct a **senior infrastructure engineer audit** of **any** software project (serverless FaaS, managed containers, Kubernetes microservices, monoliths, or self-hosted VPS/bare-metal) and produce a complete, evidence-backed `infra-spec.json` (`schemaVersion: "2.1.0"`, `locale: "en" | "es"`).
+Use the [onboarding guide](../infra-lens-onboarding/SKILL.md) to review an open source project for its intended use. Keep the scanner’s `schemaVersion: "2.3.0"` and `specVersion: "2.3"` for new scans. The six domains below are a menu. Select those relevant to the operator. A library can have no standalone runtime and a batch worker can need only one restore drill.
 
 ## Non-Negotiable Audit Standards
 
-1. **Codebase Evidence Over Guesswork:** Every finding, node note, compliance gap, and capacity limit MUST cite exact `path/to/file:line-range` verified directly from source code, Dockerfiles, reverse-proxy configs, IaC (Terraform/CDK/SAM/Bicep/Pulumi/Helm), CI workflows, migrations, or ADRs.
-2. **Archetype-Driven Scope (Never Force Irrelevant Patterns):** Detect the project's actual archetype first:
-   - *Self-Hosted / VPS → Managed Cloud*: model `current`, `current_hardened` (low-cost hardened step), `planned`, and `recommended`, and populate `selfHosted`.
-   - *100% Cloud-Native (AWS Serverless / Lambda / Managed K8s / Cloud PaaS)*: omit `current_hardened` unless bare-metal is on the roadmap, and set `selfHosted.notApplicable` with a clear reason.
-   - *Internal / Non-PII Systems*: set `compliance.notApplicable` with a clear reason instead of fabricating GDPR items.
+1. **Evidence.** Cite the exact path and line range for source claims. Identify operator requirements, external agreements, model assumptions and measured results separately. Preserve the searched scope of an absence.
+2. **Intended use.** Set `reviewScope.role` and declare sections assessed with evidence, unknown with a reason, or inapplicable with a reason. Keep a genuine empty result. Omit unsupported recommendations. The [schema](../infra-lens-onboarding/references/spec-schema.md) defines the keys.
 3. **Cross-Repo Contract Verification:** When a project spans multiple repositories or services, explicitly check for cross-repo mismatches (proxy missing webhook/gRPC routes, streaming buffering/timeouts, cookie vs CORS assumptions, OpenAPI/proto drift, branch lag).
 4. **Brutal Honesty on SPOFs, SLA & Scale-to-Zero:** Flag every single point of failure and warn whenever contractual SLAs exceed the underlying datastore/compute tier.
 5. **Zero Visual Overlap & Offline Standalone Fidelity:** Every topology map (both top-level L2 `environments` and child L3/L4 `views`) MUST pass `validate-spec.mjs --strict` (zero node overlaps, zero label collisions, zero Liang-Barsky edge segments crossing intermediate nodes, zero `childViewId` cycles, valid `flowSteps`, and zero external CDN dependencies).
@@ -30,7 +27,7 @@ Use this skill together with [`infra-lens-onboarding`](../infra-lens-onboarding/
 
 ## Audit Execution Order (6 Pillars)
 
-Read each reference guide just-in-time as you audit that domain:
+Read the matching reference when a domain applies. Keep unsupported sections open and mark exclusions with their rationale.
 
 ### Pillar 1 — Codebase Discovery & Topology Classification
 Read: **[`01-topology-and-visual-rules.md`](./references/01-topology-and-visual-rules.md)**
@@ -47,12 +44,12 @@ Read: **[`02-capacity-scaling-and-math.md`](./references/02-capacity-scaling-and
   - `"custom"` for specialized streaming/GPU/analytics ceilings.
 - Choose `costModel`: declarative `mode: "formula"` (`dimensions[]` + `lineItems[]`) for serverless/K8s/custom stacks, or spec-driven `managed` compute+DB+queue model with explicit labels/rates.
 - Classify every component in `scaling.statelessMatrix` using canonical `statefulness: "stateless" | "nearly-stateless" | "stateful"`.
-- Author 3–4 progressive horizontal scaling stages and 3–5 falsifiable capacity/chaos tests targeting the project's actual bottlenecks.
+- Describe each evidenced bottleneck, the next relevant step and a falsifiable check. A proposed test stays planned until a compatible observation is supplied.
 
 ### Pillar 3 — Multi-Cloud & Honest Scale-to-Zero Analysis
 Read: **[`03-multicloud-and-scale-to-zero.md`](./references/03-multicloud-and-scale-to-zero.md)**
 - Evaluate what **CAN** scale to zero vs. what **CANNOT** scale to zero in production.
-- Compare at least 2–4 relevant hosting options objectively (e.g., AWS, GCP, Azure, Hetzner/Fly/Coolify/OCI/Vercel) using `providers[].database` and `providers[].queue` (no technology-specific column lock-in).
+- Describe the intended platform. For an explicit comparison set `reviewScope.compareProviders` to true and compare two or more distinct, viable options against the same workload and conditions.
 
 ### Pillar 4 — Networking (ILB vs. ALB), IAM Identities & Risk Matrix
 Read: **[`04-iam-ilb-and-risk-matrix.md`](./references/04-iam-ilb-and-risk-matrix.md)**
@@ -70,7 +67,7 @@ Read: **[`05-gdpr-data-reprocessing-contracts.md`](./references/05-gdpr-data-rep
 Read: **[`06-self-hosted-observability-and-tickets.md`](./references/06-self-hosted-observability-and-tickets.md)**
 1. If self-hosted/VPS/Coolify/bare-metal is relevant: populate `selfHosted` (zero-open-port ingress trade-offs, add-on observability/backups, bare-metal hardening, phased cloud graduation triggers). Otherwise set `selfHosted.notApplicable`.
 2. Populate `decisionRationale[]` documenting why each recommended architectural change was chosen, hybrid nuances, and explicit trade-offs.
-3. Set `project.issuePrefix` and `project.primaryAdr` for component-linked Jira CSV, Linear CSV, and Markdown ticket generation (`infra-lens tickets`).
+3. For each actionable finding, state who owns it and how to verify completion. Use optional `work` fields for explicit routing or a relevant decision record. Review the local `infra-lens tickets` exports.
 4. Write concise executive `markdownSections[]` (do not duplicate tables already appended by `exportMarkdown`).
 5. Run the strict validation gate:
    ```bash

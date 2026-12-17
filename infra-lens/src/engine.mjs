@@ -222,6 +222,7 @@ export const TOOL_DEFINITIONS = [
         workerVcpu: { type: "number", description: "vCPU per worker instance" },
         activeHours: { type: "number", description: "Active hours/month for request vs instance billing (alias: sseHours)" },
         sseHours: { type: "number", description: "Alias for activeHours (long-lived streaming hours/month)" },
+        concurrentStreams: { type: "number", description: "Concurrent streams in this scenario" },
         storageGb: { type: "number", description: "Database storage in GB" },
         unitCount: { type: "number", description: "Business scale units (orgs, tenants, 1M reqs, services)" },
         queueMode: { type: "string", description: "Queue/cache mode (e.g. none, base, pico, ha)" },
@@ -236,8 +237,10 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: "infra_scale",
-    description: "Return stateless vs. stateful matrix, progressive horizontal scaling roadmap, and capacity/chaos test plan.",
-    inputSchema: { type: "object", properties: {} },
+    description: "Return scaling decisions, modeled estimates and capacity tests for a selected deployment.",
+    inputSchema: { type: "object", properties: {
+      tier: { type: "string" }, env: { type: "string" }, profile: { type: "string" },
+    } },
   },
   {
     name: "infra_clouds",
@@ -315,7 +318,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: "infra_tickets",
-    description: "Generate component-linked engineering tickets (JSON, Jira CSV, Linear CSV, or Markdown) with code evidence, ADR refs, and acceptance criteria, optionally scoped to an environment diff.",
+    description: "Export actionable work with scope, ownership, evidence and completion checks. No tracker requests are sent.",
     inputSchema: {
       type: "object",
       properties: {
@@ -323,6 +326,9 @@ export const TOOL_DEFINITIONS = [
         env: { type: "string", description: "Restrict deployment profiles by environment" },
         sev: { type: "string", enum: ["critical", "high", "medium", "low"] },
         repo: { type: "string", description: "Repository or service name filter" },
+        owner: { type: "string", enum: ["operator", "maintainer", "reviewer"] },
+        scope: { type: "string", enum: ["deployment", "upstream", "review"] },
+        workType: { type: "string", enum: ["verification", "hardening", "defect", "review"] },
         fromEnv: { type: "string", description: "Optional source environment key for diff-scoped tickets" },
         toEnv: { type: "string", description: "Optional target environment key for diff-scoped tickets" },
         format: { type: "string", enum: ["json", "jira-csv", "linear-csv", "md"] },
@@ -454,7 +460,7 @@ export function dispatchTool(spec, name, args = {}) {
     case "infra_cost":
       return core.estimateCost(spec, args);
     case "infra_scale":
-      return core.queryScaling(spec);
+      return core.queryScaling(spec, args);
     case "infra_clouds":
       return core.queryClouds(spec, args);
     case "infra_iam":

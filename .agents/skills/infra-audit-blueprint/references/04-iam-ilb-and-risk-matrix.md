@@ -44,7 +44,7 @@ Example baseline for a modular monolith + async worker (adapt to your workload r
 
 ## 4. Strict Severity Rubric (`findings[]`)
 
-Every finding MUST link to affected `nodeIds`, cite exact `file:line`, and follow this deterministic severity scale:
+Link affected `nodeIds` when a topology exists. Cite the source location or the searched scope. Assess severity for the intended deployment.
 
 | Severity | Definition | Examples |
 | --- | --- | --- |
@@ -57,4 +57,4 @@ Every finding MUST link to affected `nodeIds`, cite exact `file:line`, and follo
 
 ## 5. Pre-Production Checklist (`checklist[]`)
 
-Convert the highest-priority findings + ADR prerequisites + privacy/compliance blockers into 10–15 concise, checkable tasks with canonical `priority` (`"critical" | "high" | "medium" | "low"`) and localized display `tag` (e.g., `"Critical"`/`"High"`/`"Medium"` or `"Crítico"`/`"Alto"`/`"Medio"`), ordered from **Phase 1 (Launch Blockers)** → **Phase 2 (Operational Stability)** → **Phase 3 (Scale/Compliance)**.
+Convert applicable findings and documented prerequisites into concise, checkable tasks with canonical `priority` (`"critical" | "high" | "medium" | "low"`) and localized display `tag` (e.g., `"Critical"`/`"High"`/`"Medium"` or `"Crítico"`/`"Alto"`/`"Medio"`), ordered from **Phase 1 (Launch Blockers)** → **Phase 2 (Operational Stability)** → **Phase 3 (Scale/Compliance)**.

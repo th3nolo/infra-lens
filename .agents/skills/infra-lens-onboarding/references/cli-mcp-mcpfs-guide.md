@@ -1,4 +1,4 @@
-# CLI, Local MCP & `openai/mcpfs` Consumption Guide (v2.2)
+# CLI, Local MCP & `openai/mcpfs` Consumption Guide (v2.3)
 
 `infra-lens` implements the **build-once, consume-everywhere** pattern: one pure core (`src/core.mjs` + `src/engine.mjs`) serves the UNIX CLI, the local stdio MCP server, `openai/mcpfs`, and the standalone offline HTML Studio identically.
 
@@ -27,7 +27,8 @@ node infra-lens/bin/infra-lens.mjs capacity --spec infra-spec.json --maxInstance
 node infra-lens/bin/infra-lens.mjs capacity --spec aws-lambda.json --rps 300 --avgDurationMs 150 --burstFactor 3
 
 # Polymorphic cost estimator (named scenario preset or explicit overrides)
-node infra-lens/bin/infra-lens.mjs cost --spec infra-spec.json --scenario prod
+node infra-lens/bin/infra-lens.mjs cost --spec infra-spec.json --scenario pilot
+node infra-lens/bin/infra-lens.mjs export-md --spec infra-spec.json --scenario pilot
 echo '{"scenario":"growth","wafEnabled":true}' | node infra-lens/bin/infra-lens.mjs cost --spec infra-spec.json --stdin
 
 # Inspect C4 Level 3/4 service internals & numbered flow walkthroughs (v2.1+)
@@ -53,13 +54,15 @@ node infra-lens/bin/infra-lens.mjs export-env --spec infra-spec.json --env recom
 node infra-lens/bin/infra-lens.mjs diff --spec infra-spec.json --fromEnv staging --toEnv recommended --out adr-diff.json
 node infra-lens/bin/infra-lens.mjs diff --spec infra-spec.json --fromView staging-api --toView recommended-api --json
 
-# Generate component-linked Jira / Linear / Markdown tickets (all or scoped to an A -> B diff)
+# Generate actionable Jira / Linear / Markdown tickets
+node infra-lens/bin/infra-lens.mjs tickets --spec infra-spec.json --owner operator --scope deployment
+node infra-lens/bin/infra-lens.mjs tickets --spec infra-spec.json --work-type defect --scope upstream
 node infra-lens/bin/infra-lens.mjs tickets --spec infra-spec.json --format jira-csv --out jira-tickets.csv
 node infra-lens/bin/infra-lens.mjs tickets --spec infra-spec.json --fromEnv staging --toEnv recommended --format linear-csv --out linear.csv
 node infra-lens/bin/infra-lens.mjs self-hosted --spec infra-spec.json
 
 # Query specialized domains
-node infra-lens/bin/infra-lens.mjs scale --spec infra-spec.json
+node infra-lens/bin/infra-lens.mjs scale --spec infra-spec.json --tier small --env pilot
 node infra-lens/bin/infra-lens.mjs clouds --spec infra-spec.json --cloud aws
 node infra-lens/bin/infra-lens.mjs iam --spec infra-spec.json --json
 node infra-lens/bin/infra-lens.mjs compliance --spec infra-spec.json --area dsar
