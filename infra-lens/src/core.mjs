@@ -1360,6 +1360,15 @@ function citationRank(edge) {
 }
 
 export function edgeProvenance(edge) {
+  const call = edge.sourceCall;
+  if (!edge.inferred && call?.kind === "direct-qualified-go-call" && call.direction === "caller-to-target" &&
+      Array.isArray(call.sites) && call.sites[0]?.file && Number.isSafeInteger(call.sites[0].line) && call.sites[0].line > 0 &&
+      call.definition?.file && Number.isSafeInteger(call.definition.line) && call.definition.line > 0) {
+    return {
+      sourceCall: call, reference: { ...call.sites[0], kind: call.kind },
+      inferred: false, reason: "Recorded direct syntactic call; build selection and runtime unverified.",
+    };
+  }
   const build = edge.buildResolution === "declared-default" && edge.definitions?.length
     ? { buildResolution: edge.buildResolution, definitions: edge.definitions, source: edge.source } : {};
   const ref = edgeReference(edge);

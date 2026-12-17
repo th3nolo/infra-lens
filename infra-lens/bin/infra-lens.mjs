@@ -44,6 +44,7 @@ import { renderStudioHtml } from "../src/ui-template.mjs";
 import { TOOL_VERSION as CLI_VERSION } from "../src/scan-provenance.mjs";
 import { assessmentView, withAssessment } from "../src/assessment.mjs";
 import { resolveGoOrganization, resolveGoRepositories } from "../src/go-repo-resolver.mjs";
+import { goCallSnapshot } from "../src/go-call-snapshot.mjs";
 import { discoverRepository } from "../src/repo-discovery.mjs";
 import { validateEvidence } from "../src/evidence-integrity.mjs";
 
@@ -258,7 +259,7 @@ function printHelp() {
     `  scan [repoPath]     [--repoPath <dir>] [--name|--projectName <project>] [--org|--orgName <org>] [--kind ${VALID_REPO_KINDS.join("|")}] [--include-excerpts] [--include-vendored] [--save] [--state <dir>] [--since <prev.json>] [--out <spec.json>]`,
     "  scan <repoPath> --mode firefox-build --revision <commit> [--build-file <path> --build-target <path>] [--out <spec.json>] Pinned Firefox build slice",
     "  repo-discover <repoPath> [--revision <commit>] Inventory pinned build-file and workspace signals as JSON",
-    `  go-resolve          (--catalog <file.json> | --inventory <file.json>) [--from <catalog-id>] [--to <versioned-id>] [--import <exact-go-package>] [--symbol <exported-func>] [--out <report.json>]`,
+    `  go-resolve          (--catalog <file.json> | --inventory <file.json>) [--from <catalog-id>] [--to <versioned-id>] [--import <exact-go-package>] [--symbol <exported-func>] [--snapshot] [--out <report.json>]`,
     "  changes             [--project <id>] [--spec <cur.json>] [--previous <prev.json>] [--state <dir>] [--json|--ndjson|--tsv|--md] Diff two persisted repository scan graphs over time",
     "  build-ui            --spec <spec.json> [--out <studio.html>] [--no-compress] Build standalone offline Studio HTML",
     "  export-md           --spec <spec.json> [--out <report.md>] [--full-findings] [--scenario <id> and cost overrides] Group findings above 200 by default",
@@ -648,7 +649,7 @@ try {
       const options = { from: merged.from, to: merged.to, importPath: merged.import, symbol: merged.symbol };
       const result = (merged.inventory ? resolveGoOrganization : resolveGoRepositories)(
         input, dirname(location), options);
-      const json = JSON.stringify(result, null, 2) + "\n";
+      const json = JSON.stringify(parseBoolFlag(merged.snapshot, false) ? goCallSnapshot(result) : result, null, 2) + "\n";
       if (merged.out) writeFileSync(resolve(merged.out), json, "utf8");
       else process.stdout.write(json);
       break;

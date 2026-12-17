@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync, execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -265,4 +265,58 @@ test("symbol lookup cannot turn package types into callable definitions", { skip
   const { rows } = JSON.parse(run.stdout).symbolEvidence;
   assert.equal(rows[0].status, "missing-or-ambiguous-function");
   assert.deepEqual(rows[0].calls, []);
+});
+
+test("saved Go call snapshot preserves source scope, offline MCP direction and Studio citations", { skip: !optionalGo }, t => {
+  const f = fixture(t, { source: {
+    "cmd/main.go": `package main\nimport lib "${imported}"\nfunc main() { lib.Open() }\n`,
+    "sub/go.mod": "module example.test/sub\nrequire example.test/lib/v2 v2.1.0\n",
+    "sub/ignored.go": `package sub\nimport lib "${imported}"\nvar held = lib.Open\n`,
+    "unknown/go.mod": "module example.test/unknown\n",
+    "unknown/main.go": "package unknown\n",
+  } });
+  const pins = [f.consumer, f.lib].map(repoPin).concat({ repo: "org/missing", availability: "unavailable" });
+  const args = ["--to", "org-2.1", "--import", imported, "--symbol", "Open"];
+  const defaults = orgRun(f, pins, ...args);
+  assert.equal(defaults.status, 0, defaults.stderr);
+  assert.equal(JSON.parse(defaults.stdout).sourceQuery, undefined);
+  const run = orgRun(f, pins, ...args, "--snapshot");
+  assert.equal(run.status, 0, run.stderr);
+  const snapshot = JSON.parse(run.stdout);
+  assert.equal(snapshot.readOnly, true);
+  const graph = snapshot.environments.source;
+  assert.deepEqual(graph.edges.map(e => [e.from, e.to]), [["org-1.1", "org-2.1"]]);
+  assert.equal(graph.edges[0].sourceCall.definition.revision, f.lib.revision);
+  assert.ok(!run.stdout.includes(f.base));
+  const file = join(f.base, "go-call.json");
+  writeFileSync(file, run.stdout);
+  const cliRun = (...params) => execFileSync(process.execPath, [cli, ...params], { encoding: "utf8", cwd: f.base });
+  const ask = (from, to) => JSON.parse(cliRun("path", "--spec", file, "--from", from, "--to", to));
+  const found = ask("org-1.1", "org-2.1");
+  assert.equal(found.found, true);
+  assert.equal(found.sourceScope.direction, "caller-to-target");
+  assert.equal(found.edges[0].sourceCall.definition.line, 3);
+  assert.equal(found.edges[0].reference.file, "cmd/main.go");
+  assert.equal(found.sourceScope.runtimeVerified, false);
+  assert.equal(ask("org-2.1", "org-1.1").sourceScope.status, "outside-queried-direction");
+  assert.equal(ask("org-1.2", "org-2.1").sourceScope.status, "bounded-no-direct-call");
+  assert.equal(ask("org-1.3", "org-2.1").sourceScope.status, "unknown-no-evaluated-edge");
+  assert.ok(ask("org-1.3", "org-2.1").sourceScope.unavailable.some(x => x.repo === "org/missing"));
+  const requests = [
+    { method: "tools/list", params: {} },
+    { method: "tools/call", params: { name: "infra_path", arguments: { from: "org-1.1", to: "org-2.1" } } },
+  ].map((r, i) => JSON.stringify({ jsonrpc: "2.0", id: i + 1, ...r })).join("\n") + "\n";
+  const mcp = execFileSync(process.execPath, [cli, "mcp", "--spec", file], { encoding: "utf8", input: requests });
+  const [tools, result] = mcp.trim().split("\n").map(line => JSON.parse(line));
+  assert.ok(!tools.result.tools.some(tool => tool.name === "infra_scan_repo"));
+  assert.deepEqual(JSON.parse(result.result.content[0].text), found);
+  const html = join(f.base, "index.html");
+  cliRun("build-ui", "--spec", file, "--out", html);
+  const page = JSON.parse(readFileSync(file, "utf8"));
+  assert.equal(page.sourceQuery.symbol, "Open");
+  const markup = readFileSync(html, "utf8");
+  assert.match(markup, /Pinned Go source calls/);
+  assert.match(markup, /caller-to-target/);
+  assert.match(markup, /pkg\/lib\.go:3/);
+  assert.doesNotMatch(markup, /<script[^>]+src=["']https?:\/\//);
 });

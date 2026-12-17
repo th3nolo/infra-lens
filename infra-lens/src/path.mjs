@@ -76,7 +76,14 @@ export function findPath(spec, args = {}) {
   checkArguments(args);
   const { from, to, maxHops = DEFAULT_PATH_HOPS } = args;
   const key = args.view ?? args.env ?? spec.defaultEnv ?? Object.keys(spec.environments || {})[0];
-  const result = { from, to, view: key ?? null, maxHops, found: false };
+  const query = key === "source" && spec.sourceQuery?.kind === "go-direct-call-snapshot" ? spec.sourceQuery : null;
+  const sourceScope = query ? {
+    scope: query.bound, direction: query.direction, target: query.to, symbol: query.symbol, importPath: query.importPath,
+    buildSelectionVerified: false, runtimeVerified: false,
+    status: to === query.to ? (Array.isArray(query.sourceScopes) && query.sourceScopes.find(row => row?.id === from)?.status) || "unknown-no-evaluated-edge"
+      : "outside-queried-direction", unavailable: query.unavailable,
+  } : undefined;
+  const result = { from, to, view: key ?? null, maxHops, found: false, ...(sourceScope ? { sourceScope } : {}) };
   const scope = [spec.environments, spec.views].find(group => group && Object.hasOwn(group, key));
   if (!scope) return { ...result, reason: "unknown-view" };
   const view = scope[key];
