@@ -15,7 +15,7 @@ test("a fixed log label and a guarded copy produce no review prompts", () => {
   assert.deepEqual(scan(lines.join("\r\n")), []);
   const [f] = inspect(copy);
   assert.equal(f.rule.id, "native-calls:memcpy");
-  assert.equal(f.rule.version, 2);
+  assert.equal(f.rule.version, 3);
   assert.equal(f.evidence.guard, undefined);
 });
 
@@ -27,7 +27,7 @@ test("literal formats include escapes, precision, padding and the terminating by
   for (const fmt of ['"12345678"', '"%.8s", src', '"%2s", src', '"%8.1s", src', '"%.*s", n, src', 'src']) {
     const [f] = inspect(`sprintf(dst, ${fmt});`);
     assert.equal(f.rule.id, "native-calls:sprintf", fmt);
-    assert.equal(f.rule.version, 2);
+    assert.equal(f.rule.version, 3);
   }
   assert.equal(inspect('sprintf(dst, "abc");', "char *dst", "").length, 1);
   assert.equal(inspect('sprintf(dst + 7, "abc");').length, 1);
@@ -123,4 +123,61 @@ test("a neighboring method and a bare assignment are not guards", () => {
   ].join("\n");
   assert.equal(checkNativeCalls("toy.cc", code)[0].evidence.guard, undefined);
   assert.equal(inspect("if (n = next()) { " + copy + " }")[0].evidence.guard, undefined);
+});
+
+const levels = code => scan(code).map(f => f.rule.severity);
+
+test("gets is critical only at a call, including after a continued macro", () => {
+  assert.deepEqual(levels("#define WRAP(x) " + "\\" + "\n gets(x)\nchar *gets(char *s);\nvoid run(char *s) { gets(s); }"), ["critical"]);
+});
+
+test("only a nonliteral shell argument raises the priority of a shell call", () => {
+  for (const api of ["popen", "system"]) {
+    const mode = api === "popen" ? ', "r"' : "";
+    const hits = levels(`void run(char *cmd) { ${api}("help"${mode}); ${api}(cmd${mode}); }`);
+    assert.deepEqual(hits, ["medium", "high"]);
+  }
+});
+
+test("unbounded string output into a local byte array has high severity", () => {
+  for (const call of ["strcpy(d, s)", "strcat(d, s)", 'sprintf(d, "%s", s)']) {
+    assert.deepEqual(levels(`void f(char *s) { char d[32]; ${call}; }`), ["high"]);
+    assert.deepEqual(levels(`void f(char *s, char *d) { ${call}; }`), ["medium"]);
+  }
+  assert.deepEqual(levels('void f(void) { char d[32]; strcpy(d, "ok"); }'), ["medium"]);
+});
+
+test("an unchecked allocation is high within the input routine only", () => {
+  for (const allocation of ["malloc(n)", "calloc(n, 1)"]) {
+    const use = `char *p = ${allocation}; p[0] = 1;`;
+    const code = `void handle() { copy_from_user(dst, src, n); ${use} }
+      void ordinary() { /* copy_from_user */ ${use} }
+      void device_ioctl() { ${use} }`;
+    assert.deepEqual(levels(code), ["high", "medium", "high"]);
+  }
+});
+
+test("two visible copy limits are low, a proven direct bound is omitted, an open length stays medium", () => {
+  const code = `void f(size_t n) {
+    char dst[16]; char src[16];
+    if (n <= sizeof(dst) && n <= sizeof(src)) memcpy(dst, src, n);
+    memcpy(dst, src, min(sizeof(dst), sizeof(src)));
+  }
+  void bounded(size_t n, const char *src) {
+    char dst[16];
+    if (n > 16) return;
+    memcpy(dst, src, n);
+  }
+  void g(char *d, char *s, size_t n) { memcpy(d, s, n); }`;
+  assert.deepEqual(levels(code), ["low", "low", "medium"]);
+});
+
+test("the smaller of the requested length and destination size remains a review prompt", () => {
+  const code = `void f(char *src, size_t len) {
+    char dst[16];
+    memcpy(dst, src, min_t(size_t, len, sizeof(dst)));
+    memcpy(dst, src, min(len, sizeof(other)));
+    memcpy(dst, src, min(len, sizeof(dst)) + 1);
+  }`;
+  assert.deepEqual(levels(code), ["low", "medium", "medium"]);
 });

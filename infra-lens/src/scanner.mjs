@@ -1199,8 +1199,8 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   // Store each rule definition once in the snapshot. A future release can
   // explain this scan without consulting its own (possibly changed) rules.
   const rules = {};
-  function storeRule({ id, version, threshold, limitation, severity }) {
-    rules[id] ??= { version, threshold, limitation, severityRule: `Every match of ${id} v${version} is assigned ${severity}.` };
+  function storeRule({ id, version, threshold, limitation, severity, severityRule }) {
+    rules[id] ??= { version, threshold, limitation, severityRule: severityRule ?? `Every match of ${id} v${version} is assigned ${severity}.` };
   }
   for (const f of vendored.findings) storeRule(f.rule);
   const serviceSignal = repoKind === "mcp-server" ? signals.nonLoopback : httpServerMatch || signals.tcp;

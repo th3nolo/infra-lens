@@ -22,7 +22,7 @@ The first release in this sequence improved scan evidence and large reports. Fin
 
 ## Sequence and limits
 
-1. Verify configured controls ([#23](https://github.com/th3nolo/infra-lens/issues/23)), remove declaration-only noise and agree on defensible severity rules ([#26](https://github.com/th3nolo/infra-lens/issues/26)). Judge severity rules against labeled examples and document their limits. Keep the remaining severity work open.
+1. Verify configured controls ([#23](https://github.com/th3nolo/infra-lens/issues/23)), remove declaration-only noise and agree on defensible severity rules ([#26](https://github.com/th3nolo/infra-lens/issues/26)). Judge severity rules against labeled examples and document their limits. The [native priority rules](../infra-lens/README.md#reading-a-scan) apply to review prompts. Deployment decisions remain separate.
 2. Define the evidence format before adding explanations or graph queries. Preserve file and line references. Require explicit opt-in before embedding source lines or surrounding context. Mark missing revision information, and let older specs answer only from fields they have.
 3. Add explanations, impact citations and paths in that order. Keep the tools deterministic and local. Test declared and inferred edges, cycles, disconnected components and incomplete snapshots.
 4. Verify a read-only server with no checkout, no history directory and no network. The server must refuse repository and state access in that mode. The portable artifact is the JSON spec. Compressing Studio in [#28](https://github.com/th3nolo/infra-lens/issues/28) improves viewing and leaves the JSON contract separate.

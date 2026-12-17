@@ -1,9 +1,33 @@
-import { callArguments, copyGuard, formatFits } from "./native-bounds.mjs";
+import { callArguments, copyGuard, formatFits, literal, localArray } from "./native-bounds.mjs";
 
 // Conservative, source-local checks. A match is a review prompt, never a
 // claim that a call is reachable or that a buffer is too small.
 const CALL = /\b(strcpy|strcat|sprintf|gets|system|popen|malloc|calloc|memcpy)\s*\(/g;
 const TRIVIA = /\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\n]*|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'/g;
+
+// Store the complete policy once per API. Different sites of the same
+// versioned rule can have different levels in a single snapshot.
+function priority(api, code, text, scope, at, args, paired) {
+  if (api === "gets") return ["critical", "Critical because gets has no input length limit."];
+  if (api === "memcpy") {
+    return [paired ? "low" : "medium", "Low for visible source and destination limits together, medium for other unresolved lengths."];
+  }
+  const prefix = code.slice(Math.max(scope, at - 4096), at);
+  if (api === "malloc" || api === "calloc") {
+    const input = /\bcopy_from_user\s*\(/.test(prefix) ||
+      /\b\w*(?:ioctl|netlink|_store|_show)\w*\s*\(/.test(prefix.split("{", 1)[0]);
+    return [input ? "high" : "medium", "High after copy_from_user or in an ioctl, netlink, store or show callback, medium elsewhere."];
+  }
+  const raw = index => args[index] ? text.slice(...args[index]).trim() : "";
+  if (api === "system" || api === "popen") {
+    const dynamic = args.length && literal(raw(0)) == null;
+    return [dynamic ? "high" : "medium", "High for a command without a recognized string literal, medium for a literal command."];
+  }
+  const fixed = args.length >= 2 && localArray(prefix, code.slice(...args[0]).trim());
+  const unbounded = api === "sprintf" || literal(raw(1)) == null;
+  return [fixed && unbounded ? "high" : "medium",
+    "High for a fixed local byte array with an unresolved format or nonliteral input, medium otherwise."];
+}
 
 function isVariableSize(size) {
   if (!size) return false;
@@ -94,6 +118,8 @@ export function checkNativeCalls(path, text) {
     let title, impact, fix, threshold, guard;
     const scope = scopes.at(-1) ?? 0;
     const open = match.index + match[0].length - 1;
+    const args = callArguments(code, open);
+    let paired = false;
     if (api === "malloc" || api === "calloc") {
       if (!uncheckedAssignment(prefix, code.slice(open + 1))) continue;
       threshold = "A simple allocation assignment is used in the next statement without a recognized guard.";
@@ -101,11 +127,11 @@ export function checkNativeCalls(path, text) {
       impact = "The next statement uses the allocation without a visible failure check.";
       fix = "Check for a null result before using the allocated memory.";
     } else if (api === "memcpy") {
-      const args = callArguments(code, open);
       const size = args.length === 3 && code.slice(...args[2]).trim();
       if (!isVariableSize(size)) continue;
       const result = copyGuard(code, text, scope, match.index, args, size);
       if (result.skip) continue;
+      paired = result.paired;
       if (result.guard != null) {
         const delta = code.slice(result.guard, match.index).split("\n").length - 1;
         guard = { file: path, line: line - delta, column: result.guard - code.lastIndexOf("\n", result.guard - 1), status: "unverified" };
@@ -120,7 +146,7 @@ export function checkNativeCalls(path, text) {
       impact = "The call passes a command to a shell.";
       fix = "Prefer an API with an explicit argument list and validate inputs.";
     } else {
-      if (api === "sprintf" && formatFits(code, text, scope, match.index, callArguments(code, open))) continue;
+      if (api === "sprintf" && formatFits(code, text, scope, match.index, args)) continue;
       threshold = api === "sprintf"
         ? "The formatted output, including its terminator, could not be proven to fit a local byte array."
         : "A direct call without a destination capacity parameter was found in a statement.";
@@ -129,8 +155,9 @@ export function checkNativeCalls(path, text) {
       fix = "Use a size-aware operation and check the result.";
     }
     const column = match.index - code.lastIndexOf("\n", match.index - 1);
+    const [severity, severityRule] = priority(api, code, text, scope, match.index, args, paired);
     const rule = {
-      id: `native-calls:${api}`, version: api === "memcpy" || api === "sprintf" ? 2 : 1, severity: "medium", threshold,
+      id: `native-calls:${api}`, version: api === "memcpy" || api === "sprintf" ? 3 : 2, severity, severityRule, threshold,
       limitation: "Review prompt only. Reachability and exploitability are not established.",
     };
     const evidence = { kind: "present", file: path, line, column, detail: `${api}()` };

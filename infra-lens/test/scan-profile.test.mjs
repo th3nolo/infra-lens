@@ -302,3 +302,17 @@ test("Go embed directives, vendor trees and minified content are inventory only"
   });
   assert.equal(plain.evidence.httpServer, true);
 });
+
+test("native levels and explanations survive mixed severities for one rule", t => {
+  const s = scan(t, { "demo.c": `void f(char *cmd) {
+    gets(cmd);
+    system(cmd);
+    system("help");
+    char a[8]; char b[8];
+    memcpy(a, b, min(sizeof(a), sizeof(b)));
+  }` });
+  assert.deepEqual(s.findings.map(f => f.sev), ["critical", "high", "medium", "low"]);
+  assert.match(exportMarkdown(s), /critical 1 · high 1 · medium 1 · low 1/);
+  assert.match(s.scanMeta.rules["native-calls:system"].severityRule, /high.*medium/i);
+  assert.ok(s.findings.every(f => f.file === "demo.c:" + f.evidence.line));
+});

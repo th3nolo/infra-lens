@@ -36,7 +36,7 @@ function stillVisible(tail, name) {
   return true;
 }
 
-function localArray(prefix, name) {
+export function localArray(prefix, name) {
   if (!IDENTIFIER.test(name) || name.length > 100) return null;
   // Only actual local byte arrays count. Function array parameters decay to
   // pointers. A later declaration or an expired block invalidates the match.
@@ -50,7 +50,7 @@ function localArray(prefix, name) {
 
 // Only ordinary printable narrow literals, simple escapes and literal
 // concatenation. Hex/octal escapes can encode a conversion character.
-function literal(raw) {
+export function literal(raw) {
   if (!raw || raw.length > MAX_LOCAL) return null;
   const piece = /"((?:[\x20-\x21\x23-\x5b\x5d-\x7e]|\\[\\'"abfnrtv?])*)"\s*/y;
   let value = "";
@@ -140,6 +140,23 @@ function unsignedLength(prefix, name) {
   return found && stillVisible(prefix.slice(found.index + found[0].length), name);
 }
 
+// A paired size expression is a triage hint only. The types of fields,
+// macro definitions and the actual readable extent remain unverified.
+function pairedLimits(dst, src, size) {
+  if (size.length > 512 || !/^(?:min|MIN|min_t)\s*\(/.test(size)) return false;
+  const compact = size.replace(/\s/g, "");
+  const open = compact.indexOf("(");
+  const args = callArguments(compact, open);
+  if (args.length !== (compact.startsWith("min_t(") ? 3 : 2) || args.at(-1)[1] !== compact.length - 1) return false;
+  const [a, b] = args.slice(-2).map(span => compact.slice(...span));
+  const target = "sizeof(" + dst.replace(/\s/g, "") + ")";
+  const limit = a === target ? b : b === target ? a : null;
+  if (!limit) return false;
+  const from = src.replace(/\s/g, "");
+  return limit === "sizeof(" + from + ")" || limit === "strlen(" + from + ")" ||
+    /^(?:[\w.]+->)*[\w.]*(?:len|length|size|count|bytes)$/i.test(limit);
+}
+
 export function copyGuard(code, text, scope, at, args, size) {
   const name = size.match(/\b[A-Za-z_]\w*\b/)?.[0];
   if (!name || name.length > 100) return {};
@@ -153,11 +170,12 @@ export function copyGuard(code, text, scope, at, args, size) {
     const condition = (keyword === "for" ? test.split(";")[1] : test)?.trim();
     if (condition && mention.test(condition)) candidate = { match, keyword, condition };
   }
+  const dst = code.slice(...args[0]).trim();
+  const src = code.slice(...args[1]).trim();
+  if (pairedLimits(dst, src, size)) return { paired: true };
   if (!candidate) return {};
   const { match, keyword, condition } = candidate;
   const guard = start + match.index;
-  const dst = code.slice(...args[0]).trim();
-  const src = code.slice(...args[1]).trim();
   const quoted = src ? null : literal(text.slice(...args[1]).trim());
   const sourceSize = quoted != null ? quoted.length + 1 : localArray(local, src);
   const before = local.slice(0, match.index).trimEnd();
@@ -169,6 +187,12 @@ export function copyGuard(code, text, scope, at, args, size) {
       && unsignedLength(local, name)
       && bounded(condition, tail, keyword, size, dst, localArray(local, dst), sourceSize)) {
     return { skip: true };
+  }
+  if (name === size && start === scope && keyword === "if" && (tail === "" || tail === "{") &&
+      localArray(local, dst) && sourceSize && unsignedLength(before, name) && !text.slice(start, at).includes("#")) {
+    const limits = [dst, src].map(x => "sizeof(" + x + ")");
+    const tests = condition.replace(/\s/g, "").split("&&");
+    if (tests.length === 2 && limits.every(limit => tests.includes(name + "<=" + limit))) return { paired: true, guard };
   }
   return { guard };
 }

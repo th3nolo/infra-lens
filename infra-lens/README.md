@@ -66,7 +66,16 @@ Modules with more than 40 packages group related paths by their first segment in
 
 `evidence.controls` distinguishes configured uses of observability, key management and rate limiting from declarations and missing evidence. A recognized call or resource records its file, line, column and a short matching expression. `Detected` means the scanner found configuration in source. It cannot verify live operation. `Declared only` indicates an import, dependency or local declaration. `Not detected` can also mean the scanner missed an unfamiliar API. Review citations before sharing a report.
 
-Native review prompts skip preprocessor directives and recognizable prototypes, including local declarations with a named return type. Headers and source files below `include/` or `usr/dummy-include/` require a recognizable body. This includes control-flow blocks in fragments included inside functions. A namespace, linkage block or initializer alone does not qualify. These checks work on local syntax without expanding macros or resolving types. The prompts stay at `medium` and describe places to review. The report shows the recorded severity counts.
+Native review prompts skip preprocessor directives and recognizable prototypes, including local declarations with a named return type. Headers and source files below `include/` or `usr/dummy-include/` require a recognizable body. This includes control-flow blocks in fragments included inside functions. A namespace, linkage block or initializer alone does not qualify. These checks work on local syntax without expanding macros or resolving types. The Markdown report counts each severity and groups sites by file and API. Each finding retains its line and column. Severity sets review priority. The scanner does not establish reachability or exploitability.
+
+| Level | Local evidence |
+| --- | --- |
+| Critical | A direct `gets` call. |
+| High | A nonliteral command to `system` or `popen`, unresolved `sprintf` or nonliteral `strcpy` or `strcat` input targeting a fixed local byte array, or an unchecked allocation used immediately after input handling or in a recognized input callback. |
+| Medium | Remaining review sites, including copies with an unverified guard. |
+| Low | A variable copy with paired size checks or a minimum of the destination size and a source size or named length. These expressions still need review because local types, macros and runtime lengths can differ. |
+
+The native checks use a bounded local context. They omit a literal format proven to fit or an unsigned copy with a recognized direct guard that fits its destination and any known source size. A candidate guard that cannot establish the limit remains cited. `infra_why_finding` returns the recorded policy for the rule version in the snapshot.
 
 The version 2 checks for `sprintf` and `memcpy` suppress prompts when a local byte array and the supported literal format or local length bound establish a fit. Field width alone cannot cap a string. When a possible guard is inconclusive, the prompt retains its call location and `evidence.guard` gives the candidate guard's location with status `unverified`.
 
