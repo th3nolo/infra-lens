@@ -1,0 +1,426 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { scanRepository } from "../src/scanner.mjs";
+import { whyFinding } from "../src/why-finding.mjs";
+import { sourceOptions, validateEvidence } from "../src/evidence-integrity.mjs";
+import { dispatchTool } from "../src/engine.mjs";
+import { exportMarkdown, searchSpec, formatScanChangesMarkdown, generateTickets } from "../src/core.mjs";
+
+const cli = fileURLToPath(new URL("../bin/infra-lens.mjs", import.meta.url));
+const validate = fileURLToPath(new URL("../../.agents/skills/infra-lens-onboarding/scripts/validate-spec.mjs", import.meta.url));
+function tree(t, data) {
+  const dir = mkdtempSync(join(tmpdir(), "attribution-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const repo = join(dir, "sample");
+  for (const [p, content] of Object.entries(data)) {
+    mkdirSync(dirname(join(repo, p)), { recursive: true });
+    writeFileSync(join(repo, p), content);
+  }
+  const check = (spec) => {
+    const path = join(dir, "report.json");
+    writeFileSync(path, JSON.stringify(spec));
+    execFileSync(process.execPath, [validate, path, "--strict"], { stdio: "pipe" });
+  };
+  return { repo, check };
+}
+const native = "void sample(char *out, const char *in, size_t n) { memcpy(out, in, n); }\n";
+const inline = {
+  "go.mod": "module example.com/hello\n",
+  "pkg/service/main.go": "package service\n",
+  "pkg/service/other/CMakeLists.txt": "project(helper)\n",
+  "pkg/service/other/COPYING": "fixture\n",
+  "pkg/service/other/src/dep.c": native,
+  "pkg/service/other/Makefile": "all: dep.o\n",
+  "pkg/service/other/helper.go": "package library\n",
+  "pkg/service/other/extra/package.json": '{"dependencies":{"express":"*"}}',
+  "pkg/service/other/extra/service.js": "require('express')",
+  "pkg/service/other/extra/compose.yaml": "redis",
+  "pkg/service/extra/extra.c": native,
+  "pkg/service/extra/CMakeLists.txt": "project(main)\n",
+};
+test("a service absence names the actual code signal and keeps absence separate from a hit", t => {
+  for (const [path,code] of [
+    ["src/main.ts", "// import express from 'express'\nimport express from 'express';"],
+    ["app/services/x.rb", "# require 'sinatra'\nrequire 'sinatra'"],
+    ["app/server.py", "# from fastapi import FastAPI\nfrom fastapi import FastAPI"],
+  ]) {
+    const {repo,check} = tree(t, {"package.json": '{"name":"demo","dependencies":{"express":"*"}}', [path]: code});
+    const spec = scanRepository(repo, null, null, {includeExcerpts:true});
+    assert.ok(spec.findings.length);
+    for (const f of spec.findings.filter(f => f.evidence.kind === "absent")) {
+      assert.equal(f.file, path + ":2");
+      assert.equal(f.evidence.file, path);
+      assert.deepEqual(f.evidence.trigger, {file:path, line:2, kind:"service"});
+      assert.equal(f.evidence.line, undefined);
+      assert.equal(f.excerpt, undefined);
+      const w = whyFinding(spec, f.id);
+      assert.equal(w.location, path + ":2");
+      assert.deepEqual(w.evidence.trigger, f.evidence.trigger);
+      assert.equal(w.excerpt, null);
+    }
+    check(spec);
+  }
+});
+test("an absence with no source trigger remains project-scoped", t => {
+  const {repo,check} = tree(t, {"package.json": '{"name":"demo","dependencies":{"express":"4"}}',
+    "src/other.js": "export const answer = 42;", "test/fake.js":"require('express')"});
+  const s = scanRepository(repo);
+  assert.ok(s.findings.length);
+  for (const f of s.findings) {
+    assert.equal(f.file,null);
+    assert.equal(f.evidence.file,null);
+    assert.equal(f.evidence.attribution, "project");
+    assert.equal(f.evidence.trigger, undefined);
+    assert.equal(whyFinding(s,f.id).location, null);
+  }
+  const matches=searchSpec(s,s.findings[0].title).hits.filter(r=>r.kind==="finding");
+  assert.ok(matches[0].detail.startsWith("Project scope"));
+  for (const text of [exportMarkdown(s), JSON.stringify(generateTickets(s)),
+    formatScanChangesMarkdown({summary:{hasChanges:true},newFindings:s.findings})]) {
+    assert.match(text,/Project scope/);
+    assert.doesNotMatch(text,/`null`/);
+  }
+  check(s);
+});
+
+test("a manifest with a source extension cannot become a service trigger", t => {
+  const {repo,check}=tree(t,{
+    "setup.py":"from fastapi import FastAPI\n",
+    "requirements.txt":"fastapi\n",
+    "compose.yaml":"services: {}",
+    "package.json":'{"name":"test"}',
+  });
+  const s=scanRepository(repo);
+  assert.ok(s.findings.length && s.findings.every(f=>f.file===null));
+  check(s);
+  const f=s.findings[0];
+  f.file="package.json:1";
+  Object.assign(f.evidence,{attribution:"service",file:"package.json",trigger:{kind:"service",file:"package.json",line:1}});
+  assert.throws(()=>check(s));
+});
+
+test("examples inside strings and documentation cannot provide a service citation", t => {
+  const samples = {
+    "message.js": "const example = `require('express')`;",
+    "fragment.go": "package fragment\nconst example = `http.ListenAndServe()`",
+    "dialog.py": '"""\nfrom fastapi import FastAPI\n"""',
+    "comment.rb": "=begin\nrequire 'sinatra'\n=end",
+  };
+  const {repo,check} = tree(t, { ...samples, "package.json":'{"name":"app","dependencies":{"express":"4"}}' });
+  const s = scanRepository(repo);
+  assert.deepEqual(s.evidence.files.httpServer, ["package.json"]);
+  assert.ok(s.findings.length && s.findings.every(f=>f.file===null));
+  check(s);
+});
+
+test("service citations follow the package owning a source trigger instead of the largest workspace", t => {
+  const {repo,check}=tree(t,{
+    "package.json":'{"name":"workspace","private":true,"workspaces":["packages/*"]}',
+    "packages/big/package.json":'{"name":"big"}',
+    "packages/big/one.js":"export const x = 42;",
+    "packages/big/two.js":"export const y = 43;",
+    "packages/small/package.json":'{"name":"small"}',
+    "packages/small/service.js":"import app from 'express';",
+  });
+  const s=scanRepository(repo);
+  const node=s.environments.detected.nodes.find(n=>n.location==="packages/small");
+  assert.ok(node && s.findings.length);
+  for (const f of s.findings) {
+    assert.deepEqual(f.nodeIds,[node.id]);
+    assert.equal(f.file,"packages/small/service.js:1");
+  }
+  check(s);
+});
+
+test("a Rust TCP service and a Go framework serving call have real, line-specific citations", t => {
+  for (const [path, code, manifest] of [
+    ["src/main.rs", "// start service\nfn serve() { let s = TcpListener::bind(addr); }", {"Cargo.toml":'[package]\nname="sample"'}],
+    ["cmd/api/main.go", "package main\nimport `github.com/gin-gonic/gin`; func main() { gin.Default().Run(addr) }", {"go.mod":"module example.test/m"}],
+  ]) {
+    const {repo,check}=tree(t,{...manifest,[path]:code});
+    const spec=scanRepository(repo);
+    assert.ok(spec.findings.length);
+    for (const f of spec.findings) assert.equal(f.file,path+":2");
+    check(spec);
+  }
+});
+
+test("application declarations anchor service checks when deployment metadata was the only signal", t => {
+  const signals = {
+    "src/main.rs":"HttpServer::new(build_app);",
+    "internal/web/app.go":'import "net/http"; func run() { http.Serve(listener, mux) }',
+    "web/asgi.py":"application = get_asgi_application()",
+    "bootstrap/app.php":"$app = new \\Demo\\App\\Application();",
+  };
+  for (const [path,source] of Object.entries(signals)) {
+    const lead = path.endsWith(".go") ? "package web\n" : "\n";
+    const {repo,check}=tree(t,{"compose.yaml":"services: {}",[path]:lead+source});
+    const s=scanRepository(repo);
+    assert.ok(s.findings.length);
+    for (const f of s.findings) {
+      assert.equal(f.file,path+":2");
+      assert.deepEqual(f.evidence.trigger,{kind:"service",file:path,line:2});
+    }
+    check(s);
+  }
+  for (const [path,source] of [
+    ["cli/main.php","$app = new \\Console\\Application();"],
+    ["internal/app.go", 'package web\nimport _ `github.com/gin-gonic/gin`'],
+    ["internal/app.go", "package web\nfunc StartWebServer() []*http.Server { return nil }"],
+    ["internal/web.go","package web\nfunc StartWebServer() string { return \"offline\" }"],
+    ["lib.py",'# application = get_wsgi_application()'],
+    ["src/demo.rs",'// HttpServer::new(build_app)'],
+  ]) {
+    const s=scanRepository(tree(t,{[path]:source}).repo);
+    assert.equal(s.evidence.httpServer,false);
+  }
+});
+test("inline upstream trees are attached to one Go package without product dependencies or findings", t => {
+  const {repo,check} = tree(t, inline);
+  const s=scanRepository(repo);
+  assert.deepEqual(s.findings.map(f=>f.evidence.file),["pkg/service/extra/extra.c"]);
+  assert.equal(s.evidence.httpServer,false);
+  assert.equal(s.evidence.datastore,false);
+  assert.equal(s.project.languageStats.Go,1);
+  assert.equal(s.project.languageStats.C,1);
+  assert.equal(s.project.repos.some(p=>p.location.includes("/other")),false);
+  const [copy]=s.vendored.trees;
+  assert.equal(copy.path,"pkg/service/other");
+  assert.equal(copy.owner,"pkg/service");
+  assert.deepEqual(copy.nativeFiles,["pkg/service/other/src/dep.c"]);
+  assert.deepEqual(s.project.repos.find(p=>p.location==="pkg/service").go.vendored,[copy.path]);
+  assert.equal(s.vendored.enabled,false);
+  assert.deepEqual(s.vendored.findings,[]);
+  assert.ok(s.project.coverage.skipped.some(x=>x.path.endsWith("dep.c") && x.reason==="vendored"));
+  check(s);
+});
+test("named vendor directories, opt-in and clean segregation through CLI and MCP", t => {
+  const {repo,check} = tree(t, {"src/demo.c":native,"third_party/extra/copy.h":native,
+    "vendor/dep/external.c":native,"third-party/lib/other.c":native,
+    "third_party/extra/entry.go":"package main\n", "node_modules/vendor/never.c":native});
+  const base=scanRepository(repo);
+  assert.deepEqual(base.findings.map(x=>x.file),["src/demo.c:1"]);
+  assert.equal(base.vendored.trees.length,3);
+  assert.deepEqual(base.vendored.findings,[]);
+  const opts = {repoPath:repo,includeVendored:true};
+  const mcp = dispatchTool({}, "infra_scan_repo", opts);
+  const parsed=JSON.parse(execFileSync(process.execPath, [cli,"scan","--include-vendored",repo,"--json"], {encoding:"utf8"}));
+  for (const s of [mcp,parsed]) {
+    assert.equal(s.vendored.enabled,true);
+    assert.equal(s.scanMeta.config.includeVendored,true);
+    assert.deepEqual(s.findings,base.findings);
+    assert.deepEqual(s.project.languageStats,base.project.languageStats);
+    assert.deepEqual(s.checklist,base.checklist);
+    assert.equal(s.vendored.findings.length,3);
+    assert.ok(s.vendored.findings.every(f=>f.vendored && f.id.startsWith("V") && !f.excerpt));
+    assert.deepEqual(s.vendored.findings.map(f=>f.file).sort(),["third-party/lib/other.c:1","third_party/extra/copy.h:1","vendor/dep/external.c:1"]);
+    check(s);
+    for (const entry of s.vendored.findings) {
+      const detail = whyFinding(s, entry.id);
+      assert.equal(detail.vendored, true);
+      assert.equal(detail.tree, entry.tree);
+      assert.equal(detail.evidence.file, entry.evidence.file);
+      assert.equal(detail.excerpt, null);
+      assert.equal(detail.rule.threshold, entry.rule.threshold);
+    }
+  }
+  assert.throws(() => whyFinding(base, "V1"), /not found/);
+  assert.equal(dispatchTool({}, "infra_scan_repo", {...opts,includeVendored:"false"}).vendored.enabled,false);
+});
+
+test("an opt-in vendored-only rule can be explained without changing product findings", t => {
+  const {repo,check}=tree(t,{"app.js":"const answer=42;", "third_party/dep/example.c":native});
+  const s=scanRepository(repo,null,null,{includeVendored:true,includeExcerpts:true});
+  assert.deepEqual(s.findings,[]);
+  assert.equal(s.vendored.findings.length,1);
+  const why=whyFinding(s,"V1");
+  assert.equal(why.excerpt,null);
+  assert.ok(why.severity.rule && why.rule.threshold);
+  assert.equal(why.vendored,true);
+  check(s);
+});
+
+test("strict validation rejects inconsistent Go evidence and cross-scope vendor references", t => {
+  const {repo,check}=tree(t,{...inline,
+    "main.go":'package main\nimport "example.com/hello/pkg/service"\n',
+  });
+  const spec=scanRepository(repo, null, null, {includeVendored:true});
+  check(spec);
+  function rejected(change, pattern) {
+    const edited=structuredClone(spec);
+    change(edited);
+    assert.throws(() => check(edited), err => pattern.test(String(err.stdout)+String(err.stderr)));
+  }
+  rejected(s => s.evidence.go.packageCount++, /Go package/);
+  rejected(s => s.evidence.go.imports[0].sites[0].file="pkg/service/main.go", /Go import/);
+  rejected(s => s.evidence.go.imports[0].target="example.com/other", /Go import/);
+  rejected(s => s.project.repos.find(r=>r.go).go.evidence.line=0, /Go package/);
+  rejected(s => s.vendored.trees[0].owner="pkg/not-here", /vendored/i);
+  rejected(s => s.vendored.enabled=false, /vendored/i);
+  rejected(s => s.vendored.findings[0].evidence.file="pkg/service/extra/extra.c", /vendored/i);
+  rejected(s => s.findings.push({...s.vendored.findings[0],id:"S2",vendored:false}), /vendored/i);
+});
+
+test("project absence and guard citations cannot be fabricated or moved between files", t => {
+  const {repo,check}=tree(t,{"app.js":'import express from "express";',
+    "other.c":"void sample(char *out, char *in, size_t n) {\n if (n > 8) return;\n memcpy(out, in, n);\n}"});
+  const s=scanRepository(repo);
+  check(s);
+  const absence=s.findings.find(f=>f.evidence.kind==="absent");
+  const present=s.findings.find(f=>f.evidence.kind==="present");
+  assert.ok(absence.evidence.trigger);
+  assert.ok(present.evidence.guard);
+  absence.evidence.trigger.file="other.c";
+  assert.throws(()=>check(s));
+  absence.evidence.trigger.file="app.js";
+  present.evidence.guard.line=present.evidence.line+1;
+  assert.throws(()=>check(s));
+  delete present.evidence.guard;
+  present.file=present.evidence.file=null;
+  present.evidence.attribution="project";
+  assert.throws(()=>check(s));
+});
+test("the project root and a lone build file are not an embedded dependency", t => {
+  const {repo}=tree(t, {"CMakeLists.txt":"", "COPYING":"", "src/main.c":native, "lib/CMakeLists.txt":"", "lib/inhouse.c":native});
+  symlinkSync(join(repo,"COPYING"),join(repo,"lib/COPYING"));
+  const s=scanRepository(repo);
+  assert.equal(s.findings.length,2);
+  assert.equal(s.vendored.trees.length,0);
+});
+test("why reports a same-file candidate guard without copying source or trusting arbitrary guard data", t => {
+  const {repo}=tree(t, {"src/demo.c":"void sample(char *out, char *in, size_t n) {\n if (n > 8) return;\n memcpy(out, in, n);\n}"});
+  const s=scanRepository(repo);
+  const f=s.findings[0];
+  const why=whyFinding(s,f.id);
+  assert.deepEqual(why.evidence.guard,{file:"src/demo.c",line:2,column:2,status:"unverified"});
+  assert.ok(!JSON.stringify(why).includes("if (n > 8)"));
+  f.evidence.guard.file="elsewhere.c";
+  assert.equal(whyFinding(s,f.id).evidence.guard,undefined);
+});
+
+test("only a CI-linked Go helper with a real image build makes the CI claim inconclusive", t => {
+  const reference = "jobs:\n  check:\n    steps:\n      - run: go run ./build/ci.go test\n";
+  const command = 'package main\nimport "os/exec"\nfunc images(){ exec.Command("docker", "buildx", "build", ".") }';
+  const common = {
+    "go.mod":"module example.com/helper\n", "Dockerfile":"FROM scratch",
+    ".github/workflows/ci.yml": reference,
+    "tools/vendor/other/.github/workflows/ci.yml":"jobs:\n  build:\n    run: docker build .\n",
+    "cmd/server/main.go":"package main\n",
+  };
+  const fixture = tree(t, {...common, "build/ci.go":command});
+  const s=scanRepository(fixture.repo);
+  assert.equal(s.findings.some(x=>x.rule.id==="docker-ci"),false);
+  assert.deepEqual(s.evidence.ciImageBuild, { status:"indirect-unverified",
+    workflow:{file:".github/workflows/ci.yml",line:4}, command:{file:"build/ci.go",line:3} });
+  assert.ok(s.project.appliedRules.skipped.some(x=>x.rule==="docker-ci"));
+  fixture.check(s);
+  for (const extra of [
+    {"build/unrelated.go":command}, {"build/ci.go":command.replace("exec.Command","// exec.Command")},
+    {"build/ci.go":command.replace("buildx","inspect")}, {"build/ci.go":command.replace("docker","other")},
+    {"build/ci.go":command, ".github/workflows/ci.yml":"jobs:\n  check:\n    # go run build/ci.go"},
+  ]) {
+    const other=scanRepository(tree(t,{...common,...extra}).repo);
+    assert.ok(other.findings.some(f=>f.rule.id==="docker-ci"));
+    assert.equal(other.evidence.ciImageBuild,undefined);
+  }
+});
+
+test("Go build packages and test-prefixed production sources belong to the graph", t => {
+  const {repo,check}=tree(t,{
+    "go.mod":"module example.com/m\n",
+    "internal/build/file.go":"package build\n",
+    "internal/cmdtest/test_cmd.go":"package cmdtest\n",
+    "cmd/cli/main.go":'package main\nimport (\n"example.com/m/internal/build"\n"example.com/m/internal/cmdtest"\n)\n',
+    "tests/fake/main.go":"package main\n",
+    "internal/testonly/x_test.go":"package testonly\n",
+  });
+  const s=scanRepository(repo);
+  assert.equal(s.evidence.go.packageCount,3);
+  assert.equal(s.evidence.go.importCount,2);
+  check(s);
+});
+
+test("different listeners retain their own line, subject and independent source proof", t => {
+  const listener = (port) => "import express from 'express'\nconst app = express()\napp.listen(" + port + ")\n";
+  const { repo, check } = tree(t, {
+    "package.json": '{"name":"two-entries"}',
+    "src/api.js": listener(8001),
+    "src/admin.js": "// separate listener\n" + listener(8002),
+  });
+  const spec = scanRepository(repo);
+  const scoped = spec.findings.filter(f => f.subject?.entry);
+  const expected = new Map([["src/api.js", 1], ["src/admin.js", 2]]);
+  assert.equal(scoped.length, 4);
+  assert.equal(new Set(scoped.map(f => f.origin.ref)).size, scoped.length);
+  for (const f of scoped) {
+    const path = f.subject.entry, line = expected.get(path);
+    assert.ok(line);
+    assert.equal(f.evidence.scope.entry, path);
+    assert.equal(f.evidence.file, path);
+    assert.deepEqual(f.evidence.trigger, {kind:"service", file:path, line});
+    assert.equal(whyFinding(spec, f.id).location, path + ":" + line);
+  }
+  check(spec);
+  const verified = validateEvidence(spec, sourceOptions(["--source", repo]));
+  assert.deepEqual(verified.errors, []);
+  assert.equal(verified.verified, spec.findings.length);
+  const f = scoped[0];
+  f.file = f.evidence.file + ":3";
+  f.evidence.trigger.line = 3;
+  assert.ok(validateEvidence(spec).errors.some(e => e.includes("observation reference mismatch")));
+});
+
+test("a project search stays unverified without a source citation and rejects an invented location", t => {
+  const { repo } = tree(t, { "package.json": '{"name":"web","dependencies":{"express":"4"}}' });
+  const spec = scanRepository(repo);
+  assert.ok(spec.findings.length);
+  const result = validateEvidence(spec, sourceOptions(["--source", repo]));
+  assert.equal(result.status, "unverified");
+  assert.equal(result.unverified, spec.findings.length);
+  assert.equal(result.verified, 0);
+  assert.deepEqual(result.errors, []);
+  const f = spec.findings[0];
+  f.file = "package.json:1";
+  assert.ok(validateEvidence(spec).errors.some(e => e.includes("project scope")));
+});
+
+test("Go roles and import edges are checked against independent source bytes", t => {
+  const { repo, check } = tree(t, {
+    "go.mod": "module example.org/demo\n",
+    "cmd/app/main.go": 'package main\nimport _ "example.org/demo/lib"\nfunc main(){}\n',
+    "lib/data.go": "package lib\n",
+  });
+  const spec = scanRepository(repo);
+  const options = sourceOptions(["--source", repo]);
+  assert.equal(spec.evidence.go.imports.length, 1);
+  assert.deepEqual(validateEvidence(spec, options).errors, []);
+  assert.ok(validateEvidence(spec, options).supporting >= 3);
+  check(spec);
+  writeFileSync(join(repo,"lib/data.go"), "package changed\n");
+  assert.ok(validateEvidence(spec, options).errors.some(e => e.includes("source digest mismatch")));
+  spec.evidence.go.imports[0].sites[0].line = 9999;
+  assert.ok(validateEvidence(spec, options).errors.some(e => e.includes("outside source bounds")));
+});
+
+test("a Go helper cannot certify other image targets or hide unresolved siblings", t => {
+  const common = {
+    "go.mod": "module example.org/demo\n",
+    "build/ci.go": 'package main\nimport "os/exec"\nfunc build(){ exec.Command("docker", "build", ".") }\n',
+    ".github/workflows/release.yml": "on: push\njobs:\n  release:\n    steps:\n      - run: go run ./build/ci.go test\n",
+    "other/Dockerfile": "FROM scratch\n",
+  };
+  for (const extra of [{}, {"Dockerfile":"FROM scratch\n"}]) {
+    const {repo, check} = tree(t,{...common, ...extra});
+    const spec = scanRepository(repo);
+    const f = spec.findings.find(x => x.rule.id === "docker-ci");
+    assert.ok(f.subject.artifacts.includes("other/Dockerfile"));
+    assert.ok(spec.evidence.imageCoverage.artifacts.every(a => a.status !== "configured"));
+    assert.equal(spec.evidence.ciImageBuild, undefined);
+    check(spec);
+  }
+});

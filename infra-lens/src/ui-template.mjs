@@ -2885,7 +2885,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
                         const evLine = f.evidence && f.evidence.kind === "present"
                           ? '<code class="xs" style="display:block;color:var(--code-foreground);">' + esc(f.evidence.file + ":" + f.evidence.line) + '</code>' + (f.evidence.detail ? '<div class="xs muted">' + esc(f.evidence.detail) + '</div>' : '')
                           : f.evidence && f.evidence.kind === "absent"
-                            ? '<div class="xs mono muted">' + esc(f.evidence.file) + ' · absent (' + esc(String(f.evidence.scope?.fileCount ?? 0)) + ' files)</div>'
+                            ? '<div class="xs mono muted">' + esc(f.file || f.evidence.file || (LOCALE === "es" ? "Proyecto" : "Project scope")) + ' · absent (' + esc(String(f.evidence.scope?.fileCount ?? 0)) + ' files)</div>'
                             : '<code class="xs muted">' + esc(f.file) + '</code>';
                         return '<div class="subcard col" style="gap:4px;"><div class="row-between"><span class="badge badge-' + esc(f.sev) + '">' + esc(f.id) + ' · ' + esc(f.sev) + '</span><span class="xs muted">' + esc(f.category) + '</span></div><div class="xs bold">' + esc(f.title) + '</div>' + evLine + '<div class="xs muted">' + esc(f.assessment?.check || f.fix) + '</div></div>';
                       }).join("")
@@ -3400,7 +3400,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         evidence = '<div class="col" style="gap:2px;"><span class="native-file mono xs">' + esc(ref) + '</span>' +
           (e.detail ? '<span class="xs muted">' + esc(e.detail) + '</span>' : '') + '</div>';
       } else if (e?.kind === "absent") {
-        evidence = '<div class="col" style="gap:2px;"><span class="mono xs muted">' + esc(e.file || f.file) +
+        evidence = '<div class="col" style="gap:2px;"><span class="mono xs muted">' + esc(f.file || e.file || (LOCALE === "es" ? "Proyecto" : "Project scope")) +
           '</span><span class="xs muted">absent · ' + esc(String(e.scope?.fileCount ?? 0)) + ' files searched</span></div>';
       }
       const badges = [...(levels || [[f.sev, 1]])].map(([level, n]) =>

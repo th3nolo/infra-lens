@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -9,6 +9,7 @@ import { gunzipSync } from "node:zlib";
 import { renderStudioHtml } from "../src/ui-template.mjs";
 import { exportMarkdown, generateTickets, groupNativeFindings } from "../src/core.mjs";
 import { buildResources } from "../src/mcp-server.mjs";
+import { scanRepository } from "../src/scanner.mjs";
 
 const cli = fileURLToPath(new URL("../bin/infra-lens.mjs", import.meta.url));
 const example = JSON.parse(readFileSync(new URL("../examples/acme-saas.json", import.meta.url)));
@@ -269,6 +270,42 @@ function runStudio(t, spec, check) {
   assert.ok(summary, "Browser did not complete the Studio interaction test");
   return JSON.parse(summary[1]);
 }
+
+test("headless Studio opens a Go group and returns to the package navigator", browserTest, t => {
+  const dir = scratch(t);
+  writeFileSync(join(dir, "go.mod"), "module example.test/m\n");
+  for (let i = 0; i < 22; i++) {
+    const group = "g" + i;
+    for (const p of ["a", "b"]) mkdirSync(join(dir, group, p), { recursive:true });
+    writeFileSync(join(dir, group, "a", "a.go"), 'package a\nimport "example.test/m/' + group + '/b"');
+    writeFileSync(join(dir, group, "b", "b.go"), "package b\n");
+  }
+  const spec = scanRepository(dir, "sample");
+  const output = runStudio(t, spec, function checkPackages() {
+    const result = { errors: [] };
+    const one = selector => document.querySelector(selector);
+    window.addEventListener("error", e => result.errors.push(e.message));
+    const timer = setInterval(() => {
+      if (!window.__infraLens || !one("#app [data-tab]")) return;
+      clearInterval(timer);
+      try {
+        one('[data-tab="topology"]').click();
+        result.cards = document.querySelectorAll(".build-overview .node-group").length;
+        const group = one(".build-overview [data-drill-view]");
+        group.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        result.children = document.querySelectorAll(".canvas-svg .node-group").length;
+        result.library = one(".canvas-svg").textContent.includes("Library package");
+        result.edges = document.querySelectorAll(".canvas-svg .edge-group").length;
+        one('[data-action="drill-up"]').click();
+        result.back = Boolean(one(".build-overview [data-drill-view]"));
+      } catch (error) { result.errors.push(error.message); }
+      const summary = document.createElement("pre");
+      summary.textContent = JSON.stringify(result);
+      document.body.replaceChildren(summary);
+    }, 20);
+  });
+  assert.deepEqual(output, { errors: [], cards: 9, children: 2, library: true, edges: 1, back: true });
+});
 
 test("headless Studio renders all six tabs and bounds both lists for 20,000 rows", browserTest, t => {
   assert.deepEqual(runStudio(t, large, checkStudio), {

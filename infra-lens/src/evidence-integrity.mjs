@@ -80,18 +80,36 @@ export function validateEvidence(spec, { sources = new Map(), requireSource = fa
     const loc = parseCitation(f.file);
     const fail = issue => errors.push(label + " (" + f.id + ") " + issue);
     const e = f.evidence;
-    if (!loc) return fail("invalid citation or unsafe path");
     const anchor = e?.kind === "absent";
     if (!support && scanned && inventory) {
       if (f.origin?.kind !== "scanner" || f.origin.ref !== observationKey(f, inventory)) fail("observation reference mismatch");
       if (refs.has(f.origin?.ref)) fail("duplicate observation reference");
       refs.add(f.origin?.ref);
     }
-    if (e && (e.file !== loc.file || (anchor && (loc.start || e.line != null)) ||
-        (!anchor && (e.line !== loc.start || (e.endLine ?? e.line) !== loc.end)))) fail("citation must match evidence");
-    if (!anchor && !loc.start) fail("a positive observation needs a line or range");
     if (anchor && (!e.scope?.pattern || !Array.isArray(e.scope.globs) || !e.scope.globs.length ||
         !Number.isSafeInteger(e.scope.fileCount) || e.scope.fileCount < 1)) fail("missing absence search scope");
+    // A project-level search without a service signal makes no file claim.
+    // It may be structurally valid but cannot count as a verified citation.
+    if (scanned && !support && anchor && e.attribution === "project") {
+      if (e.file !== null || f.file !== null || e.trigger || e.line != null || e.column != null ||
+          e.endLine != null || f.excerpt != null) fail("citation must match project scope");
+      unverified++;
+      return;
+    }
+    if (!loc) return fail("invalid citation or unsafe path");
+    if (e && e.file !== loc.file) fail("citation must match evidence");
+    if (anchor) {
+      const t = e.trigger;
+      const legacy = !t && e.attribution == null && !loc.start;
+      const service = scanned && e.attribution === "service" && t?.kind === "service" &&
+        t.file === loc.file && loc.start && t.line === loc.start && loc.start === loc.end &&
+        f.file === t.file + ":" + t.line && (!f.subject?.entry || f.subject.entry === t.file) &&
+        (!e.scope?.entry || e.scope.entry === t.file);
+      if (e.line != null || e.endLine != null || e.column != null || (!legacy && !service)) {
+        fail("citation must match evidence");
+      }
+    } else if (!loc.start) fail("a positive observation needs a line or range");
+    else if (e && (e.line !== loc.start || (e.endLine ?? e.line) !== loc.end)) fail("citation must match evidence");
     const record = scanned ? get(inventory, loc.file) : undefined;
     if (inventory && scanned && (!record || loc.end > record.lines)) fail("citation outside saved source bounds");
     const repo = e?.repo || f.repo;
@@ -175,7 +193,8 @@ export function validateEvidence(spec, { sources = new Map(), requireSource = fa
         if (child && typeof child === "object") visit(child, label + "." + k);
       }
     };
-    for (const group of ["controlScopes", "imageCoverage", "controls", "goListeners", "embeddedStores", "requestBounds", "goLimiters"]) visit(spec.evidence?.[group], group);
+    for (const group of ["controlScopes", "imageCoverage", "controls", "go", "ciImageBuild", "goListeners", "embeddedStores", "requestBounds", "goLimiters"]) visit(spec.evidence?.[group], group);
+    for (const pkg of workspace) visit(pkg?.go?.evidence, "Go package");
   }
   for (const [i, f] of (spec.assessmentPlan?.reviews || []).entries()) {
     item(f, "reviews[" + i + "]", false);

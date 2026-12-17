@@ -3,8 +3,9 @@ import { isScriptSource, sourceLanguage } from "./scan-inputs.mjs";
 
 // Keep source counts separate from configuration and build files, which
 // also contribute to coverage. Examples and tests never activate rules.
-export function sourceProfile(analyzed, sources, hasManifest) {
+export function sourceProfile({ analyzed, scriptExclusions = [] }, sources, hasManifest, usesCgo) {
   const all = {}, product = {}, scripts = {};
+  const assets = new Set(scriptExclusions.map(x => x.path));
   function count(stats, language) {
     stats[language] = (stats[language] || 0) + 1;
   }
@@ -12,7 +13,7 @@ export function sourceProfile(analyzed, sources, hasManifest) {
     const language = sourceLanguage(path);
     if (!language) continue;
     count(all, language);
-    if (isScriptSource(path)) count(scripts, language);
+    if (isScriptSource(path) && !assets.has(path)) count(scripts, language);
   }
   for (const path of sources) count(product, sourceLanguage(path));
   const total = (stats) => Object.values(stats).reduce((sum, n) => sum + n, 0);
@@ -22,12 +23,16 @@ export function sourceProfile(analyzed, sources, hasManifest) {
   const stats = useScripts ? scripts : product;
   const ranked = Object.entries(stats).sort(([a, n], [b, m]) => m - n || a.localeCompare(b));
   const threshold = total(stats) * 0.01;
-  const stack = ranked.filter(([, n]) => n >= threshold).map(([language]) => language).join(" + ") || "Unknown";
+  const excluded = Object.fromEntries(Object.entries(all).map(([lang, count]) =>
+    [lang, count - (stats[lang] || 0)]).filter(([, count]) => count > 0));
+  // An explicit cgo import plus local C inputs is evidence even when
+  // removing a large upstream library drops C below the usual 1% cutoff.
+  const stack = ranked.filter(([lang, n]) => n >= threshold || (lang === "C" && usesCgo)).map(([language]) => language).join(" + ") || "Unknown";
   const dominant = !useScripts && ranked[0]?.[1] > (ranked[1]?.[1] || 0) ? ranked[0][0] : null;
   const summary = Object.keys(all).sort((a, b) => all[b] - all[a] || a.localeCompare(b))
-    .map(language => `${language}: ${all[language]} analyzed (${product[language] || 0} product)`).join(" · ");
+    .map(language => `${language}: ${all[language]} analyzed (${product[language] || 0} product)` + (excluded[language] ? `, ${excluded[language]} excluded` : "")).join(" · ");
   return {
-    fields: { languageStats: stats, languageStatsAll: all, languageStatsScope: useScripts ? "scripts" : "product", stack },
+    fields: { languageStats: stats, languageStatsAll: all, languageStatsExcluded: excluded, languageStatsScope: useScripts ? "scripts" : "product", stack },
     summary, dominant, sample: dominant && representativeFile(sources, dominant),
     scriptCount: useScripts ? total(scripts) : 0,
   };

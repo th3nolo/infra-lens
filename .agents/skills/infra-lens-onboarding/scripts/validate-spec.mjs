@@ -17,7 +17,7 @@
  *     - exportMarkdown + MCP resources non-empty check
  */
 import { existsSync, readFileSync } from "node:fs";
-import { resolve, dirname } from "node:path";
+import { resolve, dirname, posix } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -260,7 +260,9 @@ function validateGraphView(scopeLabel, viewKey, viewObj, { isChildView = false }
     if (isScan && e.evidence !== undefined) {
       const ev = e.evidence;
       if (!ev || !analyzed.has(ev.file) || !Number.isSafeInteger(ev.line) || ev.line < 1 ||
-          !["manifest", "build"].includes(ev.kind) ||
+          !["manifest", "build", "go-import"].includes(ev.kind) ||
+          (ev.kind === "go-import" && (e.kind !== ev.kind || e.file !== `${ev.file}:${ev.line}` ||
+            !Array.isArray(e.sites) || !e.sites.some(s => s?.file === ev.file && s.line === ev.line))) ||
           (ev.kind === "build" && e.file !== `${ev.file}:${ev.line}`) ||
           (ev.excerpt !== null && (typeof ev.excerpt !== "string" || !ev.excerpt.trim()))) {
         err(`${scopeLabel}: invalid edge citation for ${e.from}->${e.to}.`);
@@ -419,8 +421,77 @@ if (cm && Array.isArray(cm.tiers) && cm.tiers.length > 0) {
   }
 }
 
+// Scans keep ungrouped package evidence even when the diagram groups a
+// large module. Check each citation against the owning product directory.
+const goPackages = new Map();
+if (isScan) {
+  const go = spec.evidence?.go;
+  const isSite = (site, dir) => analyzed.has(site?.file) && site.file.endsWith(".go") &&
+    posix.dirname(site.file) === dir && Number.isInteger(site.line) && site.line > 0;
+  for (const pkg of spec.project?.repos || []) {
+    if (!pkg.go) continue;
+    const { location, go: info } = pkg;
+    if (goPackages.has(location) || !info.name || !isSite(info.evidence, location) ||
+        !["command", "handler", "storage", "library"].includes(info.role)) {
+      err(`Invalid Go package or role citation at ${location}.`);
+    }
+    goPackages.set(location, info);
+  }
+  if (go || goPackages.size) {
+    const env = spec.environments?.[spec.defaultEnv];
+    if (go?.packageCount !== goPackages.size || go?.visible !== env?.nodes?.filter(n => n.go).length) {
+      err("Go package counts do not match the inventory and diagram.");
+    }
+    const pairs = new Set();
+    if (!Array.isArray(go?.imports) || go.importCount !== go.imports.length) {
+      err("Missing or inconsistent Go import inventory.");
+    } else for (const edge of go.imports) {
+      const key = edge?.fromDir + "\0" + edge?.toDir;
+      const first = edge?.sites?.[0];
+      if (edge?.kind !== "go-import" || !goPackages.has(edge.fromDir) || !edge.target ||
+          edge.fromDir === edge.toDir || pairs.has(key) || goPackages.get(edge.toDir)?.importPath !== edge.target ||
+          !Array.isArray(edge.sites) || !first || edge.file !== `${first.file}:${first.line}` ||
+          edge.sites.some(s => !isSite(s, edge.fromDir))) err(`Invalid Go import or citation at ${edge?.file}.`);
+      pairs.add(key);
+    }
+  }
+}
+
 // 4. Findings & Severity Rubric
 const findings = spec.findings || [];
+if (isScan && spec.vendored) {
+  const { enabled, trees, findings: upstream } = spec.vendored;
+  if (typeof enabled !== "boolean" || !Array.isArray(trees) || !Array.isArray(upstream) ||
+      (!enabled && upstream.length) || enabled !== spec.scanMeta?.config?.includeVendored) {
+    err("Invalid vendored inventory or opt-in state.");
+  } else {
+    const files = new Map(), ids = new Set(findings.map(f => f.id));
+    const listed = new Set([...analyzed, ...(coverage?.skipped || []).map(item => item.path)]);
+    for (const tree of trees) {
+      if (!tree?.path || !Array.isArray(tree.nativeFiles) ||
+          (tree.owner != null && !goPackages.get(tree.owner)?.vendored?.includes(tree.path))) {
+        err("Invalid vendored tree or package owner.");
+        continue;
+      }
+      for (const path of tree.nativeFiles) {
+        if (!listed.has(path) || !path.startsWith(tree.path + "/") || files.has(path)) {
+          err(`Invalid or duplicate vendored path ${path}.`);
+        }
+        files.set(path, tree.path);
+      }
+    }
+    if (findings.some(f => f.vendored || files.has(f.evidence?.file))) err("Vendored finding in the product list.");
+    for (const f of upstream) {
+      const ev = f.evidence;
+      if (!f.vendored || !/^V[1-9]\d*$/.test(f.id) || ids.has(f.id) || f.excerpt != null ||
+          !f.tree || files.get(ev?.file) !== f.tree || ev?.kind !== "present" ||
+          !Number.isInteger(ev.line) || ev.line < 1 || f.file !== `${ev.file}:${ev.line}` || !hasLine(f.file)) {
+        err(`Invalid vendored finding ${f.id}.`);
+      }
+      ids.add(f.id);
+    }
+  }
+}
 const repoKind = String(spec.project?.kind || "").toLowerCase();
 const infraLensDir = findInfraLensDir();
 let sourceResult;
@@ -450,16 +521,32 @@ try {
 }
 const nonServiceKind = ["cli", "library", "mcp-server", "os-kernel", "unknown"].includes(repoKind);
 for (const f of findings) {
-  if (!f.id || !f.title || !f.file || !f.impact || !f.fix) err(`finding ${f.id || "?"} missing required field (id/title/file/impact/fix).`);
+  const ev = f.evidence;
+  const projectOnly = isScan && ev?.kind === "absent" && ev.attribution === "project" &&
+    ev.file === null && f.file === null && !ev.trigger && ev.line == null && ev.column == null;
+  if (!f.id || !f.title || (!projectOnly && !f.file) || !f.impact || !f.fix) err(`finding ${f.id || "?"} missing required field (id/title/file/impact/fix).`);
   if (f.file === ".") err(`finding ${f.id || "?"}: file must not be "." — cite a real file/line or manifest scope.`);
   if (!["critical", "high", "medium", "low"].includes(f.sev)) err(`finding ${f.id}: invalid severity "${f.sev}".`);
-  if (isScan && (!analyzed.has(f.evidence?.file) || !hasCitation(f.file)
+  if (isScan && !projectOnly && (!analyzed.has(f.evidence?.file) || !hasCitation(f.file)
       || (f.evidence.kind === "present" && f.file !== `${f.evidence.file}:${f.evidence.line}`))) {
     err(`finding ${f.id}: citation must match evidence in an analyzed file.`);
   }
+  if (isScan && ev?.attribution === "project" && !projectOnly) err(`finding ${f.id}: invalid project scope.`);
+  if (isScan && (ev?.trigger || ev?.attribution === "service")) {
+    const t = ev.trigger;
+    if (ev.kind !== "absent" || ev.attribution !== "service" || ev.line != null || ev.column != null ||
+        t?.kind !== "service" || t.file !== ev.file || !Number.isInteger(t.line) || t.line < 1 ||
+        /(?:^|\/)(?:setup\.py|package\.json|Cargo\.toml|go\.mod|go\.sum|Gemfile|[^/]+\.lock)$/i.test(t.file) ||
+        f.file !== `${t.file}:${t.line}` || !hasLine(f.file)) err(`finding ${f.id}: invalid service trigger.`);
+  }
+  if (isScan && ev?.guard) {
+    const g = ev.guard;
+    if (ev.kind !== "present" || g.file !== ev.file || g.status !== "unverified" ||
+        !Number.isInteger(g.line) || g.line < 1 || !Number.isInteger(g.column) || g.column < 1 ||
+        !(g.line < ev.line || (g.line === ev.line && g.column < ev.column))) err(`finding ${f.id}: invalid guard location.`);
+  }
   if (f.evidence !== undefined) {
-    const ev = f.evidence;
-    if (!ev || typeof ev !== "object" || !["present", "absent"].includes(ev.kind) || !ev.file || ev.file === "." || !ev.detail) {
+    if (!ev || typeof ev !== "object" || !["present", "absent"].includes(ev.kind) || (!projectOnly && !ev.file) || ev.file === "." || !ev.detail) {
       err(`finding ${f.id}: invalid evidence object (requires kind 'present'|'absent', non-dot file, detail).`);
     } else if (ev.kind === "present" && (!Number.isInteger(ev.line) || ev.line < 1)) {
       err(`finding ${f.id}: present evidence must include a positive integer line number.`);

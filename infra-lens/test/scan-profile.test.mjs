@@ -264,3 +264,55 @@ test("an included statement fragment retains both conditional arms and ends at t
   const native = spec.findings.filter(f => f.category === "Native code");
   assert.deepEqual(native.map(f => f.evidence.line), [2, 4, 7]);
 });
+
+test("JavaScript assets stay in language totals without contributing service signals", t => {
+  const s = scan(t, {
+    "app.js": "export const version = 1;",
+    "public/vendor.min.js": "require('express')",
+    "js/bignumber.js": "/* bignumber.js v2.0.3 https://github.com/MikeMcl/bignumber.js/LICENCE */\nrequire('express')",
+    "rpc/testdata/tracer.js": "require('express')",
+  });
+  assert.deepEqual(s.project.languageStats, { "Node/TS": 1 });
+  assert.deepEqual(s.project.languageStatsAll, { "Node/TS": 4 });
+  assert.deepEqual(s.project.languageStatsExcluded, { "Node/TS": 3 });
+  assert.equal(s.evidence.httpServer, false);
+  assert.match(exportMarkdown(s), /3 excluded/);
+});
+
+test("Go embed directives, vendor trees and minified content are inventory only", t => {
+  const s = scan(t, {
+    "go.mod": "module sample",
+    "web/z.go": 'package web\nimport "embed"\n//go:embed *.js static/index.html\nvar files embed.FS',
+    "web/a.js": "require('express')",
+    "internal/testhelper/helper_test.go": "package testhelper",
+    "internal/testhelper/makeTest.js": "require('express')",
+    "scripts/bundle.js": "a();".repeat(150),
+    "vendor/js/dep.js": "require('express')",
+    "assets/plain.js": "module.exports = true",
+    "client/index.ts": "export const data = 1;",
+  });
+  assert.deepEqual(s.project.languageStats, { Go: 1, "Node/TS": 2 });
+  assert.equal(s.project.languageStatsAll["Node/TS"], 6);
+  assert.equal(s.evidence.httpServer, false);
+  assert.equal(scan(t, {"scripts/bundle.js":"a();".repeat(150)}).project.stack, "Unknown");
+  const plain = scan(t, {
+    "go.mod":"module sample",
+    "main.go":'package main\nimport _ "embed"\nvar s = `\n//go:embed *.js\n`',
+    "app.js":"require('express')",
+  });
+  assert.equal(plain.evidence.httpServer, true);
+});
+
+test("native levels and explanations survive mixed severities for one rule", t => {
+  const s = scan(t, { "demo.c": `void f(char *cmd) {
+    gets(cmd);
+    system(cmd);
+    system("help");
+    char a[8]; char b[8];
+    memcpy(a, b, min(sizeof(a), sizeof(b)));
+  }` });
+  assert.deepEqual(s.findings.map(f => f.sev), ["critical", "high", "medium", "low"]);
+  assert.match(exportMarkdown(s), /critical 1 · high 1 · medium 1 · low 1/);
+  assert.match(s.scanMeta.rules["native-calls:system"].severityRule, /high.*medium/i);
+  assert.ok(s.findings.every(f => f.file === "demo.c:" + f.evidence.line));
+});

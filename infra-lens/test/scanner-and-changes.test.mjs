@@ -223,7 +223,7 @@ test("Issue #6: scan --save persists graph, detects empty diff on unchanged tree
     const mcpReqs = [
       { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "infra_changes", arguments: { projectId: "demo-svc", stateDir } } },
     ].map((x) => JSON.stringify(x)).join("\n") + "\n";
-    const mcpRes = spawnSync("node", [CLI, "mcp", "--spec", savedGraphPath], { input: mcpReqs, encoding: "utf8" });
+    const mcpRes = spawnSync("node", [CLI, "mcp", "--allow-repository", "--spec", savedGraphPath], { input: mcpReqs, encoding: "utf8" });
     assert.equal(mcpRes.status, 0, mcpRes.stderr);
     const mcpPayload = JSON.parse(JSON.parse(mcpRes.stdout.trim()).result.content[0].text);
     assert.equal(mcpPayload.exportKind, "infra-scan-diff");
@@ -350,7 +350,7 @@ test("Issue #9: changes --state auto-selects sole stored project, lists candidat
     const mcpReqs = [
       { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "infra_changes", arguments: { stateDir: singleState } } },
     ].map((x) => JSON.stringify(x)).join("\n") + "\n";
-    const mcpRes = spawnSync("node", [CLI, "mcp", "--spec", savedGraphPath], { input: mcpReqs, encoding: "utf8" });
+    const mcpRes = spawnSync("node", [CLI, "mcp", "--allow-repository", "--spec", savedGraphPath], { input: mcpReqs, encoding: "utf8" });
     assert.equal(mcpRes.status, 0, mcpRes.stderr);
     const mcpPayload = JSON.parse(JSON.parse(mcpRes.stdout.trim()).result.content[0].text);
     assert.equal(mcpPayload.exportKind, "infra-scan-diff");

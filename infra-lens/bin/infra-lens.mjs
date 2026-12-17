@@ -140,8 +140,8 @@ function parseCliArgs(argv) {
         flags[raw.slice(0, eqIdx)] = raw.slice(eqIdx + 1);
       } else {
         const next = argv[i + 1];
-        const excerptSwitch = raw === "include-excerpts" || raw === "includeExcerpts";
-        if (!next || next.startsWith("--") || (excerptSwitch && positionals.length === 1 && parseBoolFlag(next) === undefined)) {
+        const scanSwitch = ["include-excerpts", "includeExcerpts", "include-vendored", "includeVendored"].includes(raw);
+        if (!next || next.startsWith("--") || (scanSwitch && positionals.length === 1 && parseBoolFlag(next) === undefined)) {
           flags[raw] = true;
         } else {
           flags[raw] = next;
@@ -250,14 +250,14 @@ function printHelp() {
     "  export-env          --env <envKey> [--out <env.json>]",
     "  tickets             [--format json|jira-csv|linear-csv|md] [--owner operator|maintainer|reviewer] [--scope deployment|upstream|review] [--work-type verification|hardening|defect|review] [--sev ...] [--repo ...] [--from|--fromEnv <A> --to|--toEnv <B>] [--out <file>]",
     "  self-hosted         Inspect self-hosted/bare-metal playbook & cloud graduation triggers",
-    `  scan [repoPath]     [--repoPath <dir>] [--name|--projectName <project>] [--org|--orgName <org>] [--kind ${VALID_REPO_KINDS.join("|")}] [--include-excerpts] [--save] [--state <dir>] [--since <prev.json>] [--out <spec.json>]`,
+    `  scan [repoPath]     [--repoPath <dir>] [--name|--projectName <project>] [--org|--orgName <org>] [--kind ${VALID_REPO_KINDS.join("|")}] [--include-excerpts] [--include-vendored] [--save] [--state <dir>] [--since <prev.json>] [--out <spec.json>]`,
     "  changes             [--project <id>] [--spec <cur.json>] [--previous <prev.json>] [--state <dir>] [--json|--ndjson|--tsv|--md] Diff two persisted repository scan graphs over time",
     "  build-ui            --spec <spec.json> [--out <studio.html>] [--no-compress] Build standalone offline Studio HTML",
     "  export-md           --spec <spec.json> [--out <report.md>] [--full-findings] [--scenario <id> and cost overrides] Group findings above 200 by default",
     "  export-mermaid      --spec <spec.json> [--env <envKey>] [--view <viewId>] [--all] [--direction LR|TD] [--flow <key>] [--fenced] [--out <diagram.mmd>] Export topology as Mermaid flowchart",
     "  materialize         --spec <spec.json> [--out <dir>] Materialize mcpfs-compatible resources/ & tools/ directory",
     "  tools               List MCP tool schemas exposed by this binary",
-    "  mcp                 --spec <spec.json> Run as local stdio JSON-RPC 2.0 MCP server (compatible with openai/mcpfs)",
+    "  mcp                 --spec <spec.json> [--read-only | --allow-repository] Local stdio MCP server. Snapshot only by default",
   ];
   process.stdout.write(lines.join("\n") + "\n");
 }
@@ -308,9 +308,15 @@ try {
       break;
     }
 
-    case "mcp":
-      runMcpServer(resolveSpecPath(merged));
+    case "mcp": {
+      const allow = merged["allow-repository"] ?? merged.allowRepository;
+      const readOnly = merged["read-only"] ?? merged.readOnly;
+      if (allow !== undefined && readOnly !== undefined) throw Error("Cannot combine --read-only and --allow-repository.");
+      if (allow !== undefined && allow !== true) throw Error("Use --allow-repository as a standalone flag.");
+      if (readOnly !== undefined && readOnly !== true) throw Error("Use --read-only as a standalone flag.");
+      runMcpServer(resolveSpecPath(merged), { readOnly: allow !== true });
       break;
+    }
 
     case "nodes": {
       const spec = loadSpec(resolveSpecPath(merged));
@@ -463,7 +469,7 @@ try {
         const evCol = ev?.kind === "present"
           ? `${ev.file}:${ev.line}`
           : ev?.kind === "absent"
-            ? `${ev.file} (absent; ${ev.scope?.fileCount ?? 0} files)`
+            ? `${f.file || ev.file || "Project scope"} (absent in ${ev.scope?.fileCount ?? 0} files)`
             : f.file;
         return { ...f, evidence: evCol, guidance: f.operationReview?.summary, decision: f.assessment?.status || "unknown", priority: f.assessment?.priority || f.sev, check: f.assessment?.check || f.fix };
       });
@@ -621,6 +627,7 @@ try {
       let scanned = scanRepository(target, merged.projectName || merged.name, merged.orgName || merged.org, {
         kind: merged.kind,
         includeExcerpts: parseBoolFlag(merged["include-excerpts"] ?? merged.includeExcerpts, false),
+        includeVendored: parseBoolFlag(merged["include-vendored"] ?? merged.includeVendored, false),
       });
       const { coverage } = scanned.project;
       if (coverage.skipped.length) {
@@ -632,7 +639,9 @@ try {
           stateDir: merged.state || merged.stateDir,
           sincePath: merged.since,
         });
-        scanned = savedInfo.spec;
+        // Keep the absolute checkout path in private history only.
+        const { repoPath, ...scanMeta } = savedInfo.spec.scanMeta;
+        scanned = { ...savedInfo.spec, scanMeta };
       } else if (merged.since) {
         const prev = loadSpec(merged.since);
         scanned.changesSincePrevious = diffSpecs(prev, scanned);
@@ -686,7 +695,7 @@ try {
           ...delta.addedNodes.map((n) => ({ change: "added_node", id: n.id, detail: n.label })),
           ...delta.removedNodes.map((n) => ({ change: "removed_node", id: n.id, detail: n.label })),
           ...delta.changedNodes.map((n) => ({ change: "changed_node", id: n.id, detail: n.changes.map((c) => `${c.field}:${c.from}->${c.to}`).join("; ") })),
-          ...delta.newFindings.map((f) => ({ change: "new_finding", id: f.id, detail: `${f.sev} ${f.title} (${f.file})` })),
+          ...delta.newFindings.map((f) => ({ change: "new_finding", id: f.id, detail: `${f.sev} ${f.title} (${f.file || "Project scope"})` })),
           ...delta.resolvedFindings.map((f) => ({ change: "resolved_finding", id: f.id, detail: `${f.sev} ${f.title}` })),
         ];
         emit(delta, merged, { rows, columns: ["change", "id", "detail"] });

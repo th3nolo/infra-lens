@@ -38,7 +38,7 @@
     "target": {"role": "service", "component": "src/frontend", "entry": "src/frontend/main.go", "artifact": "src/frontend/Dockerfile"},
     "files": 365,
     "analyzed": 199,
-    "codeowners": {"file": ".github/CODEOWNERS", "matchedNodes": 14},
+    "codeowners": {"file": ".github/CODEOWNERS", "matchedNodes": 21},
     "originalRaw": 1,
     "baseline": {"raw": 7, "actions": 3},
     "kind": "service",
@@ -69,12 +69,12 @@
     "tree": "74efb3295ddf7d9ba6b68b07b9ae189db2f7ba76",
     "target": {"role": "service", "component": ".", "entry": "cmd/geth/main.go", "artifact": "Dockerfile"},
     "files": 2490,
-    "analyzed": 1684,
-    "codeowners": {"file": ".github/CODEOWNERS", "matchedNodes": 16},
+    "analyzed": 1566,
+    "codeowners": {"file": ".github/CODEOWNERS", "matchedNodes": 14},
     "originalRaw": 22,
     "baseline": {"raw": 28, "actions": 3},
     "kind": "service",
-    "rules": {"native": 20, "iac": 1, "docker-ci": 1, "observability-otel": 3},
+    "rules": {"iac": 1, "docker-ci": 1, "observability-otel": 3},
     "selected": ["iac", "docker-ci", "plan/entry"]
   },
   {
@@ -88,8 +88,8 @@
     "analyzed": 97,
     "originalRaw": 3,
     "baseline": {"raw": 3, "actions": 0},
-    "kind": "service",
-    "rules": {"iac": 1, "observability-otel": 1, "rate-limiting": 1},
+    "kind": "cli",
+    "rules": {},
     "selected": []
   },
   {
@@ -144,8 +144,8 @@
     "tree": "c5afa30f2c6954266f2795685c12d396ecbd8a00",
     "target": {"role": "service", "component": ".", "entry": "cmd/prometheus/main.go", "artifact": "Dockerfile"},
     "files": 1796,
-    "analyzed": 1464,
-    "codeowners": {"file": "CODEOWNERS", "matchedNodes": 10},
+    "analyzed": 1470,
+    "codeowners": {"file": "CODEOWNERS", "matchedNodes": 25},
     "baseline": {"raw": 1, "actions": 2},
     "kind": "service",
     "rules": {"iac": 1, "docker-ci": 1, "observability-otel": 1},
@@ -201,7 +201,7 @@
     "tree": "d801fdbe4938e6ece70d3c4b05bb56d98165adfe",
     "target": {"role": "library"},
     "files": 7109,
-    "analyzed": 3020,
+    "analyzed": 3086,
     "baseline": {"raw": 7, "actions": 0},
     "kind": "service",
     "rules": {"iac": 1, "observability-otel": 3, "rate-limiting": 3},
@@ -229,10 +229,10 @@
     "tree": "f4804e9ae3bd7fac00a4a541346daecd8ef0914e",
     "target": {"role": "service", "component": ".", "entry": "src/server.c", "artifact": "docker/Dockerfile.noble"},
     "files": 1962,
-    "analyzed": 963,
+    "analyzed": 902,
     "baseline": {"raw": 344, "actions": 2},
     "kind": "library",
-    "rules": {"native": 343, "docker-ci": 1},
+    "rules": {"native": 317, "docker-ci": 1},
     "selected": ["docker-ci", "plan/entry"]
   }
 ]

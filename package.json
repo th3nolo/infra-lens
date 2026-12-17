@@ -27,6 +27,7 @@
   ],
   "files": [
     "infra-lens/",
+    "scripts/verify-snapshot.mjs",
     ".agents/skills/",
     "docs/production-assessments.md",
     "docs/assessment-evidence.md",

@@ -24,7 +24,7 @@ function scannerBuild() {
   if (buildId !== undefined) return buildId;
   try {
     const modules = ["scanner", "scan-inputs", "scan-provenance", "snapshot-identity", "control-evidence",
-      "scoped-controls", "go-evidence", "ci-coverage", "native-build", "native-checks", "source-profile", "assessment"];
+      "scoped-controls", "ci-coverage", "go-evidence", "go-packages", "native-build", "native-checks", "native-bounds", "source-profile", "assessment"];
     buildId = digest(modules.map(name => [name, sha256(readFileSync(new URL("./" + name + ".mjs", import.meta.url)))]));
   } catch {
     buildId = null;
@@ -37,7 +37,7 @@ function scannerBuild() {
 export function observationKey(finding, inventory) {
   const e = finding.evidence;
   return "obs-" + digest([finding.rule, finding.subject, e?.kind, e?.file, e?.line, e?.column,
-    e?.scope?.pattern, inventory?.[e?.file]?.sha256]).slice(0, 32);
+    e?.scope?.pattern, inventory?.[e?.file]?.sha256, ...(e?.trigger ? [e.trigger] : [])]).slice(0, 32);
 }
 
 export function snapshotKey(meta, findings, evidence, coverage) {

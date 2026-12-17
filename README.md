@@ -39,7 +39,7 @@
 | :--- | :--- |
 | Scans manifests, code, native builds, and IaC into `infra-spec.json`, then renders HTML, Mermaid, Markdown, and Jira/Linear CSVs. | Does not deploy or mutate cloud resources (use Terraform, Pulumi, CDK, or Bicep). |
 | Evaluates static graph reachability and user-defined capacity/cost formulas locally. | Does not connect to cloud accounts, billing APIs, or live clusters. Zero credentials or network calls. |
-| Exposes the spec via UNIX CLI (`--ndjson`, `--tsv`), a 20-tool stdio MCP server, `openai/mcpfs`, and a PR Action. | Does not replace live APM, observability, or CVE/secret scanners. Automatic scans leave costs, capacity, access policies, and compliance unassessed unless authored. |
+| Exposes the spec via UNIX CLI (`--ndjson`, `--tsv`), a read-only stdio MCP server with optional repository access, `openai/mcpfs`, and a PR Action. | Does not replace live APM, observability, or CVE/secret scanners. Automatic scans leave costs, capacity, access policies, and compliance unassessed unless authored. |
 
 ## Quickstart
 
@@ -130,7 +130,9 @@ Every command accepts kebab-case flags or camelCase MCP keys and outputs text, `
 
 ### Scan and track drift
 
-The scanner detects repo kind (`service`, `mcp-server`, `cli`, `library`) so libraries and CLIs skip noisy web-service rules. It reads workspace manifests (`package.json`, `pnpm-workspace.yaml`, `pyproject.toml`, `requirements.txt`, `go.mod`, `Cargo.toml`, `.csproj`, `pom.xml`), attaches `file:line` evidence, and stores history in `.infra-lens/` when `--save` is passed.
+The scanner uses repository kind to decide which checks apply. Findings cite observed files and lines. A missing control cites the service signal when available and records the scope searched. Project-wide absences without a source signal have `file: null`. History stays in `.infra-lens/` when `--save` is passed.
+
+The [scan guide](infra-lens/README.md#reading-a-scan) explains the Go package graph, import sites, and package roles. Vendored trees have a separate inventory. Add `--include-vendored` to review their native prompts separately.
 
 Go scans cite HTTP and gRPC serving calls in `evidence.goListeners`. Recognized debug, metrics and administrative listeners stay in the inventory and cannot enable service checks on their own. `evidence.embeddedStores` separates in-process engines from network services and distinguishes package imports from open calls. Confirm the active engine, durable data path and restore procedure for your deployment.
 
@@ -191,7 +193,9 @@ Run `node infra-lens/bin/infra-lens.mjs help` for all commands and options.
 
 ## MCP and `mcpfs`
 
-`infra-lens mcp` runs a local stdio JSON-RPC 2.0 server exposing **21 tools**, **`12 + 2N + V` virtual resources** (`summary.md`, `findings.ndjson`, `tickets-jira.csv`, `topology-<env>.json`, `diagram-<env>.mmd`, `internals-<viewId>.json`, plus `coverage.json` on scanned specs), and 2 prompts. See the [MCP scope decision](docs/mcp-scope.md) for what stays in the server versus the client.
+Run `infra-lens mcp --spec snapshot.json` to [review a snapshot offline](infra-lens/README.md#review-a-snapshot-offline). The server defaults to read-only even for older specs. If a trusted client needs to scan a local repository or compare saved scans, start the server with `--allow-repository`.
+
+`infra-lens mcp` runs a local stdio JSON-RPC 2.0 server exposing **19 tools by default** (21 with `--allow-repository`), **`12 + 2N + V` virtual resources** (`summary.md`, `findings.ndjson`, `tickets-jira.csv`, `topology-<env>.json`, `diagram-<env>.mmd`, `internals-<viewId>.json`, plus `coverage.json` on scanned specs), and 2 prompts. See the [MCP scope decision](docs/mcp-scope.md) for what stays in the server versus the client.
 
 ### Client config
 
@@ -226,7 +230,7 @@ node infra-lens/bin/infra-lens.mjs materialize --spec infra-lens/examples/acme-s
 ```
 
 <details>
-<summary>All 21 MCP tools</summary>
+<summary>MCP tools and repository access</summary>
 
 | Tool | Purpose |
 | :--- | :--- |
@@ -245,12 +249,12 @@ node infra-lens/bin/infra-lens.mjs materialize --spec infra-lens/examples/acme-s
 | `get_flow_walkthrough` | Return ordered flow steps across L2 and L3 views |
 | `infra_tickets` | Export tickets as JSON, Jira CSV, Linear CSV, or Markdown |
 | `infra_self_hosted` | Read self-hosted playbook and cloud graduation triggers |
-| `infra_scan_repo` | Scan a local repository into a starter spec |
+| `infra_scan_repo` | Scan a local repository into a starter spec. Requires `--allow-repository` |
 | `infra_layout` | Auto-layout nodes, zones, and orthogonal edges |
 | [`infra_blast_radius`](infra-lens/README.md#trace-impact-with-evidence) | Trace one node through a view with citations, explicit inferences, contacts, findings and gaps in observed dependencies |
 | [`infra_path`](infra-lens/README.md#find-a-directed-path) | Find a shortest directed path in one view, with evidence for every hop, alternatives and explicit search limits |
 | `infra_export_mermaid` | Export an environment, child view, or all views as Mermaid |
-| `infra_changes` | Diff two persisted scan graphs over time |
+| `infra_changes` | Diff two persisted scan graphs over time. Requires `--allow-repository` |
 
 </details>
 
@@ -307,7 +311,7 @@ flowchart LR
 
 ### Process and concurrency model
 
-`infra-lens mcp` handles one request at a time per process. It checks the spec's file identity, size and timestamps and reloads the JSON when they change. If the current file is unreadable, `infra_why_finding`, `infra_blast_radius` and `infra_path` return an error to avoid quoting a stale snapshot. For concurrent clients, run one MCP process per client against the same read-only spec.
+`infra-lens mcp` handles one request at a time per process. It checks the spec's file identity, size and timestamps and reloads the JSON when they change. In read-only mode, requests that need the spec fail if the current file is unreadable. With `--allow-repository`, `infra_why_finding`, `infra_blast_radius` and `infra_path` also require the current file. For concurrent clients, run one MCP process per client against the same read-only spec.
 
 ```mermaid
 flowchart TB

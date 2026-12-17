@@ -1179,7 +1179,7 @@ export function generateTickets(spec, { sev, repo, profile, env, fromEnv, toEnv,
       typeof site.file === "string" && site.file &&
       Number.isInteger(site.line) && site.line > 0 && Number.isInteger(site.column) && site.column > 0
       ? `${site.file}:${site.line}:${site.column}`
-      : f.file;
+      : f.file || "Project scope";
     const decision = f.assessment;
     const priority = decision?.priority || f.sev;
     const labels = [...new Set(["infra-audit", priority, decision?.status, f.repo, "work-" + work.workType,
@@ -1288,9 +1288,10 @@ export function searchSpec(spec, query) {
     }
   }
   for (const f of spec.findings || []) {
-    const hay = `${f.id} ${f.sev} ${f.repo} ${f.category} ${f.title} ${f.file} ${f.impact} ${f.fix} ${f.assessment?.status || ""} ${f.assessment?.check || ""} ${f.subject?.entry || ""}`.toLowerCase();
+    const where = f.file || "Project scope";
+    const hay = `${f.id} ${f.sev} ${f.repo} ${f.category} ${f.title} ${where} ${f.impact} ${f.fix} ${f.assessment?.status || ""} ${f.assessment?.check || ""} ${f.subject?.entry || ""}`.toLowerCase();
     if (hay.includes(q)) {
-      hits.push({ kind: "finding", scope: f.repo, id: f.id, status: f.assessment?.status || f.sev, title: f.title, detail: `${f.file} — ${f.assessment?.check || f.fix}` });
+      hits.push({ kind: "finding", scope: f.repo, id: f.id, status: f.assessment?.status || f.sev, title: f.title, detail: `${where} — ${f.assessment?.check || f.fix}` });
     }
   }
   for (const sa of spec.iamAndNetwork?.serviceAccounts || []) {
@@ -1631,7 +1632,7 @@ function groupedFindings(findings, es) {
     if (group.rule !== f.title) group.rule = rule;
     group.count++;
     const ref = f.evidence?.kind === "present" && f.evidence.line
-      ? f.evidence.file + ":" + f.evidence.line : f.evidence?.file || f.file;
+      ? f.evidence.file + ":" + f.evidence.line : f.file || f.evidence?.file;
     if (ref && group.samples.length < 3 && !group.samples.includes(ref)) group.samples.push(ref);
   }
 
@@ -1759,7 +1760,8 @@ export function exportMarkdown(spec, { fullFindings = false, profile, env, cost 
           const column = f.category === "Native code" && f.evidence.column ? ":" + f.evidence.column : "";
           evCell = `\`${findingCell(f.evidence.file)}:${f.evidence.line}${column}\`${f.evidence.detail ? ` (${String(f.evidence.detail).replace(/\|/g, "\\|").slice(0, 80)})` : ""}`;
         } else if (f.evidence.kind === "absent" && f.evidence.scope) {
-          evCell = `\`${f.evidence.file || f.file}\` (absent · searched ${f.evidence.scope.fileCount} files)`;
+          const loc = f.file || f.evidence.file;
+          evCell = (loc ? `\`${findingCell(loc)}\`` : "Project scope") + ` (absent · searched ${f.evidence.scope.fileCount} files)`;
         }
       }
       lines.push(`| ${f.id} | ${String(f.sev || "").toUpperCase()} | ${f.repo} | ${f.category} | ${f.title} | ${evCell} | ${findingCell(f.assessment?.check || f.fix)} |`);
@@ -2312,7 +2314,7 @@ export function formatScanChangesMarkdown(delta) {
     const ch = (n.changes || []).map((c) => `${c.field}: ${c.from ?? "—"} → ${c.to ?? "—"}`).join("; ");
     lines.push(`- **Δ Node:** \`${n.id}\` (${n.label}) — ${ch}`);
   }
-  for (const f of delta.newFindings || []) lines.push(`- **+ Finding [${String(f.sev || "").toUpperCase()}]:** ${f.title} (\`${f.file}\`)`);
+  for (const f of delta.newFindings || []) lines.push(`- **+ Finding [${String(f.sev || "").toUpperCase()}]:** ${f.title} (\`${f.file || "Project scope"}\`)`);
   for (const f of delta.resolvedFindings || []) lines.push(`- **− Resolved Finding [${String(f.sev || "").toUpperCase()}]:** ${f.title}`);
   return lines.join("\n");
 }

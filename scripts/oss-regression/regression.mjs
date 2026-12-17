@@ -33,7 +33,7 @@ function planFor({ target }, snapshotId) {
 }
 
 function checkEvidence({ id, target, codeowners }, snapshot) {
-  const { evidence, findings, project, environments } = snapshot;
+  const { evidence, findings, project, vendored, environments } = snapshot;
   const nodes = environments.detected.nodes;
   const ownerFiles = project.coverage.analyzed.filter(path => /(^|\/)CODEOWNERS$/.test(path));
   assert.deepEqual(ownerFiles, codeowners ? [codeowners.file] : []);
@@ -96,6 +96,23 @@ function checkEvidence({ id, target, codeowners }, snapshot) {
   } else if (id === "express") {
     assert.ok(!nodes.some(n => n.id === "queue-redis")); // connect-redis is dev-only.
   } else if (id === "geth") {
+    assert.equal(project.stack, "Go + C");
+    assert.equal(project.languageStatsAll["Node/TS"], 39);
+    assert.equal(project.languageStatsExcluded["Node/TS"], 39);
+    assert.equal(project.languageStats["Node/TS"] ?? 0, 0);
+    assert.equal(vendored.trees.find(t => t.path.endsWith("/libsecp256k1")).owner, "crypto/secp256k1");
+    assert.equal(evidence.go.packageCount, 204);
+    assert.equal(evidence.go.imports.length, 1396);
+    assert.equal(evidence.go.imports.reduce((sum, edge) => sum + edge.sites.length, 0), 3130);
+    assert.equal(vendored.trees.reduce((sum, tree) => sum + tree.nativeFiles.length, 0), 114);
+    assert.equal(vendored.enabled, false);
+    assert.ok(!findings.some(f => rule(f).startsWith("native-calls:")));
+    assert.equal(evidence.controlScopes.length, 3);
+    for (const f of findings.filter(f => f.evidence.kind === "absent")) {
+      assert.equal(f.evidence.attribution, "service");
+      assert.equal(f.file, f.evidence.trigger.file + ":" + f.evidence.trigger.line);
+      if (f.subject?.entry) assert.equal(f.evidence.file, f.subject.entry);
+    }
     assert.ok(images.excluded.some(file => file.includes("libsecp256k1")));
     assert.ok(images.unresolved.some(b => b.workflow === ".gitea/workflows/release.yml" && b.line === 225));
     assert.equal(findings.find(f => rule(f) === "docker-ci").file, ".gitea/workflows/release.yml:225");
@@ -108,8 +125,8 @@ function checkEvidence({ id, target, codeowners }, snapshot) {
     assert.equal(rpc.rateLimit.status, "unknown");
     assert.equal(rpc.rateLimit.signal, undefined);
     assert.ok(evidence.goLimiters.some(h => h.status === "configured" && h.file === "p2p/dnsdisc/client.go"));
-    engine("LevelDB", "ethdb/leveldb/leveldb.go", 123);
-    engine("Pebble", "ethdb/pebble/pebble.go", 359);
+    engine("LevelDB", "ethdb/leveldb/leveldb.go", 123, "ethdb/leveldb");
+    engine("Pebble", "ethdb/pebble/pebble.go", 359, "ethdb/pebble");
     assert.ok(!nodes.some(n => /^db-|^queue-/.test(n.id)));
   } else if (id === "caddy") {
     listener("modules/caddyhttp/app.go", 634, "application");
@@ -125,7 +142,7 @@ function checkEvidence({ id, target, codeowners }, snapshot) {
     listener("server/embed/serve.go", 201, "application", "gRPC");
     listener("server/embed/serve.go", 208, "application");
     listener("server/embed/etcd.go", 889, "metrics");
-    engine("bbolt", "server/storage/backend/backend.go", 236, "server");
+    engine("bbolt", "server/storage/backend/backend.go", 236, "server/storage/backend");
   } else if (id === "minio") {
     listener("internal/http/server.go", 132, "application");
     assert.ok(evidence.goLimiters.some(h => h.status === "configured" &&
@@ -137,6 +154,12 @@ function checkEvidence({ id, target, codeowners }, snapshot) {
   } else if (id === "redis") {
     assert.equal(image.file, "docker/Dockerfile.noble");
     assert.ok(!nodes.some(n => n.id === "queue-redis"));
+  } else if (id === "flask") {
+    // Absolute framework imports in documentation strings are examples.
+    // The distribution declares the flask.cli:main command in pyproject.toml.
+    assert.equal(project.kind, "cli");
+    assert.equal(evidence.httpServer, false);
+    assert.deepEqual(evidence.controlScopes, []);
   } else if (id === "rg") {
     assert.equal(project.kind, "cli");
   }
@@ -208,6 +231,7 @@ for (const project of corpus) {
     const raw = join(tmp, "raw.json"), plan = join(tmp, "plan.json"), output = join(tmp, "assessed.json");
     run(cli, "scan", source, "--org", org, "--name", name, "--out", raw);
     const scan = read(raw);
+    run("scripts/verify-snapshot.mjs", raw, "--evidence-only");
     assert.equal(scan.project.coverage.total, project.files);
     assert.equal(scan.project.coverage.analyzed.length, project.analyzed);
     const counts = {};
@@ -224,8 +248,18 @@ for (const project of corpus) {
 
     const quoted = join(tmp, "quoted.json");
     run(cli, "scan", source, "--org", org, "--name", name, "--include-excerpts", "--out", quoted);
+    run("scripts/verify-snapshot.mjs", quoted);
     const verified = run(validator, quoted, "--strict", "--verify-source", "--source", source, "--revision", project.sha);
-    assert.match(verified, /Evidence:\s+(verified|no citations)/);
+    // NGINX has no source-level service trigger for these two project
+    // searches. All actual citations still require independent proof.
+    const proofStatus = project.id === "nginx"
+      ? /Evidence:\s+unverified .* 2 without independent proof/
+      : /Evidence:\s+(verified|no citations)/;
+    if (project.id === "nginx") {
+      assert.deepEqual(scan.findings.filter(f => f.evidence.attribution === "project" && f.file === null).map(rule),
+        ["iac", "observability-otel"]);
+    }
+    assert.match(verified, proofStatus);
     if (project.id === "kuma") {
       const route = dispatchTool(read(quoted), "infra_path", { from: "pkg-uptime-kuma", to: "queue-redis" });
       assert.equal(route.edges[0].evidence.file, "package.json");
@@ -242,7 +276,7 @@ for (const project of corpus) {
     assert.deepEqual(saved.assessmentPlan, input);
     const proof = run(validator, output, "--strict", "--verify-source", "--source", source,
       "--revision", project.sha, "--source", "operator=infra-lens/examples");
-    assert.match(proof, /Evidence:\s+(verified|no citations)/);
+    assert.match(proof, proofStatus);
     assert.equal(queryFindings(saved, { profile: "inventory" }).total, scan.findings.length);
     const all = queryFindings(saved, { profile: "all" });
     assert.equal(new Set(all.findings.map(f => f.id)).size, all.total);
@@ -273,7 +307,7 @@ test("all sixteen projects retain the expected deployment outcomes", () => {
   assert.equal(historical.length, 8);
   assert.equal(historical.reduce((n, p) => n + p.originalRaw, 0), 40);
   const totals = rows[0].slice(1).map((_, i) => rows.reduce((sum, row) => sum + row[i + 1], 0));
-  assert.deepEqual(totals, [1156, 1148, 31, 30, 41, 41, 11]);
+  assert.deepEqual(totals, [1156, 1099, 31, 30, 41, 41, 11]);
   const scenarios = ["Private, downtime accepted", "Public, fallback unknown", "Public, one host and no fallback"];
   const decisions = scenarios.map((_, i) => ["verify", "hardening", "blocker", "defect"]
     .map(status => outcomes.reduce((sum, result) => sum + result[i][status], 0)));

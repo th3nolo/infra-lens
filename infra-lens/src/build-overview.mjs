@@ -3,7 +3,7 @@
 // authoritative for the inspector, history, exports and blast radius.
 export function createBuildOverview(env, projectName, locale = "en") {
   const es = locale === "es";
-  if (!env.nodes?.some(n => Array.isArray(n.buildFiles)) ||
+  if (!env.nodes?.some(n => Array.isArray(n.buildFiles) || n.go) ||
       (env.nodes.length <= 16 && env.edges.length <= 40 &&
        env.edges.filter(e => e.from === e.to).length <= 8)) return null;
 
@@ -39,7 +39,7 @@ export function createBuildOverview(env, projectName, locale = "en") {
     byNode.set(node.id, entry);
     for (let p = entry; p; p = p.parent) {
       p.count++;
-      p.sources += node.sourceCount || 0;
+      p.sources += node.go ? (node.files || []).filter(f => f.endsWith(".go")).length : node.sourceCount || 0;
     }
   }
   for (const entry of new Set([...directories.values(), ...byNode.values()])) {
@@ -125,7 +125,7 @@ export function createBuildOverview(env, projectName, locale = "en") {
       const label = query && item !== focus && item.path && item.path !== "." ? item.path : item.name;
       const expandable = item.children.length > 0;
       const plural = (n, label) => n + " " + label + (n === 1 ? "" : "s");
-      const sub = !expandable && item.node?.sourceCount == null ? item.node?.sub :
+      const sub = !expandable && (item.node?.go || item.node?.sourceCount == null) ? item.node?.sub :
         plural(item.sources, es ? "fuente" : "source") + " · " + plural(item.count, es ? "nodo" : "node");
       const badge = expandable ? (es ? "Explorar " : "Explore ") + item.children.length + " ›"
         : plural(item.links.length, es ? "referencia" : "reference");

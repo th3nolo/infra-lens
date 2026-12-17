@@ -353,6 +353,7 @@ export const TOOL_DEFINITIONS = [
         orgName: { type: "string", description: "Organization name (optional)" },
         kind: { type: "string", enum: VALID_REPO_KINDS, description: "Optional override for repository kind classification" },
         includeExcerpts: { type: "boolean", default: false, description: "Embed source lines and adjacent context. Enable only for snapshots allowed to contain source code." },
+        includeVendored: { type: "boolean", default: false, description: "Check vendored native files separately and return the results in vendored.findings." },
       },
     },
   },
@@ -427,16 +428,34 @@ export const TOOL_DEFINITIONS = [
   },
 ];
 
+// Review new tools here before exposing them to offline readers. Use the
+// same boundary for discovery, dispatch and materialized snapshot wrappers.
+const snapshotTools = new Set([
+  "infra_nodes", "infra_findings", "infra_why_finding", "infra_capacity", "infra_cost",
+  "infra_scale", "infra_clouds", "infra_iam", "infra_compliance", "infra_search",
+  "infra_diff", "get_service_internals", "get_flow_walkthrough", "infra_tickets",
+  "infra_self_hosted", "infra_layout", "infra_blast_radius", "infra_path", "infra_export_mermaid",
+  // Historical aliases for pure tools.
+  "diff_environments", "infra_internals", "infra_flow",
+]);
+
+export function snapshotToolAllowed(name) {
+  return snapshotTools.has(name);
+}
+
+export const snapshotError = Object.freeze({ error: "requires a repository", code: "snapshot-read-only" });
+
 /**
  * Returns spec-aware MCP tool definitions.
  * When `spec.costModel` uses declarative formula mode (`dimensions[]`), dynamically
  * injects each dimension into `infra_cost.inputSchema.properties` so strict MCP clients
  * discover custom dimensions (e.g. millionsReq, nodes, storageGb) automatically.
  */
-export function getToolDefinitions(spec) {
+export function getToolDefinitions(spec, { readOnly = spec?.readOnly === true } = {}) {
+  const catalog = readOnly ? TOOL_DEFINITIONS.filter(t => snapshotToolAllowed(t.name)) : TOOL_DEFINITIONS;
   const dims = spec?.costModel?.dimensions;
-  if (!Array.isArray(dims) || dims.length === 0) return TOOL_DEFINITIONS;
-  return TOOL_DEFINITIONS.map((tool) => {
+  if (!Array.isArray(dims) || dims.length === 0) return catalog;
+  return catalog.map((tool) => {
     if (tool.name !== "infra_cost") return tool;
     const extraProps = {};
     for (const d of dims) {
@@ -462,7 +481,8 @@ export function getToolDefinitions(spec) {
 /**
  * Single Source of Truth MCP/CLI tool dispatcher shared by stdio MCP server and programmatic callers.
  */
-export function dispatchTool(spec, name, args = {}) {
+export function dispatchTool(spec, name, args = {}, { readOnly = spec?.readOnly === true } = {}) {
+  if (readOnly && !snapshotToolAllowed(name)) return snapshotError;
   switch (name) {
     case "infra_nodes":
       return core.queryNodes(spec, args);
@@ -525,7 +545,9 @@ export function dispatchTool(spec, name, args = {}) {
     case "infra_self_hosted":
       return core.querySelfHosted(spec);
     case "infra_scan_repo":
-      return scanRepository(args.repoPath, args.projectName, args.orgName, { kind: args.kind, includeExcerpts: args.includeExcerpts === true });
+      return scanRepository(args.repoPath, args.projectName, args.orgName, {
+        kind: args.kind, includeExcerpts: args.includeExcerpts === true, includeVendored: args.includeVendored === true,
+      });
     case "infra_layout": {
       const laidOut = autoLayoutSpec(spec, {
         env: args.env,
