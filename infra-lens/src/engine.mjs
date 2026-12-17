@@ -4,8 +4,9 @@ import * as core from "./core.mjs";
 import { autoLayoutSpec, autoLayoutView } from "./layout.mjs";
 import { scanRepository, VALID_REPO_KINDS } from "./scanner.mjs";
 import { whyFinding } from "./why-finding.mjs";
+import { findPath, DEFAULT_PATH_HOPS, MAX_PATH_HOPS } from "./path.mjs";
 import { assessmentView } from "./assessment.mjs";
-export { whyFinding };
+export { whyFinding, findPath };
 export { detectGitCommitSha } from "./scan-provenance.mjs";
 
 export * from "./core.mjs";
@@ -381,6 +382,23 @@ export const TOOL_DEFINITIONS = [
     },
   },
   {
+    name: "infra_path",
+    description: "Find a shortest directed path in a single snapshot view. Each edge cites saved evidence or explains the inference. Includes bounded alternatives and distinguishes a disconnection from an incomplete search.",
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["from", "to"],
+      properties: {
+        from: { type: "string", minLength: 1, description: "Starting node ID" },
+        to: { type: "string", minLength: 1, description: "Destination node ID" },
+        env: { type: "string", minLength: 1, description: "Environment key, defaults to the snapshot's default environment" },
+        view: { type: "string", minLength: 1, description: "Environment or child view key, takes precedence over env" },
+        maxHops: { type: "integer", minimum: 0, maximum: MAX_PATH_HOPS, default: DEFAULT_PATH_HOPS },
+      },
+    },
+  },
+  {
     name: "infra_export_mermaid",
     description: "Export any L2 environment, L3/L4 service internals view, or all views as valid Mermaid flowchart syntax so models and agents can read the topology directly without parsing HTML.",
     inputSchema: {
@@ -542,6 +560,8 @@ export function dispatchTool(spec, name, args = {}) {
       }
       return core.computeBlastRadius(spec, viewKey, nodeId);
     }
+    case "infra_path":
+      return findPath(spec, args);
     case "infra_export_mermaid":
       return core.exportMermaid(spec, {
         env: args.env,

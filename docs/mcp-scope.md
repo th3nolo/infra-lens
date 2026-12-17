@@ -4,14 +4,14 @@ Decision for [#29](https://github.com/th3nolo/infra-lens/issues/29) · December 
 
 Infra Lens computes answers from a portable architecture spec. The client handles the conversation. An answer should identify its source, label any inference and say when the snapshot lacks the requested information.
 
-The first release in this sequence improved scan evidence and large reports. Finding explanations and impact citations now use the saved snapshot. **In** means a subsequent implementation has a defined use case. **Later** means the use case still needs evidence or data. **Out** describes a product boundary.
+The first release in this sequence improved scan evidence and large reports. Finding explanations, impact citations and path queries now use the saved snapshot. **In** means a subsequent implementation has a defined use case. **Later** means the use case still needs evidence or data. **Out** describes a product boundary.
 
 | Capability | Decision | What the user can rely on |
 | --- | --- | --- |
 | [Explain a finding](https://github.com/th3nolo/infra-lens/issues/30) | Implemented | [CLI and MCP](../infra-lens/README.md#explain-a-finding) explain the recorded rule, scope, location and revision. Capturing literal source requires an explicit scan option. |
 | [Plain-language router](https://github.com/th3nolo/infra-lens/issues/31) | Later | First measure the questions that existing MCP clients miss when they can call the graph tools directly. A second parser would introduce another vocabulary and ambiguity. |
 | [Citations for impact analysis](https://github.com/th3nolo/infra-lens/issues/32) | Implemented | [Each hop](../infra-lens/README.md#trace-impact-with-evidence) quotes a saved declaration or explains the inference. Nodes without observed dependents are marked separately. Reachability in a model cannot establish a production outage. |
-| [Path between components](https://github.com/th3nolo/infra-lens/issues/33) | In | Return a bounded, reproducible path in one view. Distinguish a missing path, a different view and an incomplete search. |
+| [Path between components](https://github.com/th3nolo/infra-lens/issues/33) | Implemented | [Trace a directed route](../infra-lens/README.md#find-a-directed-path) in one view. Each hop carries evidence or an explicit inference. Results distinguish disconnection, different views and incomplete searches. |
 | [Read-only snapshot mode](https://github.com/th3nolo/infra-lens/issues/34) | In | An offline reviewer should be able to query a supplied spec without granting repository access or exposing local history. |
 | Compare snapshots | Later | Stabilize identities and revision metadata before exposing comparisons beyond the existing environment and scan history tools. |
 | Look up ownership | Later | Impact results include recorded contacts. A separate directory lookup still needs a reliable data source. A directory name alone cannot identify an on-call team. |

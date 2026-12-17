@@ -32,7 +32,8 @@ function planFor({ target }, snapshotId) {
   };
 }
 
-function checkEvidence({ id, target, codeowners }, { evidence, findings, project, environments }) {
+function checkEvidence({ id, target, codeowners }, snapshot) {
+  const { evidence, findings, project, environments } = snapshot;
   const nodes = environments.detected.nodes;
   const ownerFiles = project.coverage.analyzed.filter(path => /(^|\/)CODEOWNERS$/.test(path));
   assert.deepEqual(ownerFiles, codeowners ? [codeowners.file] : []);
@@ -44,6 +45,9 @@ function checkEvidence({ id, target, codeowners }, { evidence, findings, project
   const images = evidence.imageCoverage;
   const image = images.artifacts.find(a => a.file === target.artifact);
   if (id === "fastapi") {
+    const route = dispatchTool(snapshot, "infra_path", { from: "client", to: "db-pg" });
+    assert.equal(route.hopCount, 3);
+    assert.ok(route.edges.every(e => e.inferred && e.reason && !e.evidence));
     assert.equal(controls.otel.status, "conditional");
     assert.equal(image.pullRequest, "configured");
     assert.equal(image.success, "unobserved");
@@ -52,6 +56,11 @@ function checkEvidence({ id, target, codeowners }, { evidence, findings, project
   } else if (id === "kuma") {
     assert.ok(nodes.some(n => n.id === "queue-redis"));
     assert.ok(!nodes.some(n => n.id === "queue-rmq")); // @testcontainers/rabbitmq is dev-only.
+    const route = dispatchTool(snapshot, "infra_path", { from: "pkg-uptime-kuma", to: "queue-redis" });
+    assert.equal(route.hopCount, 1);
+    assert.equal(route.edges[0].reference.file, "package.json");
+    assert.equal(route.edges[0].inferred, true);
+    assert.equal(route.edges[0].evidence, undefined);
     assert.equal(controls.rateLimit.signal.file, "server/rate-limiter.js");
     assert.equal(controls.rateLimit.status, "unknown");
     const job = image.builds.find(b => b.workflow.endsWith("/build-docker-pr-test.yml"));

@@ -111,6 +111,24 @@ Start with `origin`, `directImpacted` and `transitiveImpacted`. Each result list
 
 Use JSON for the full result, NDJSON for one row per reached node or TSV for a flattened summary with locations and no quoted lines. Run `node --test infra-lens/test/impact-evidence.test.mjs` from the repository root to check the contract.
 
+## Find a directed path
+
+To ask how one component could reach another, call `infra_path` with `{"from":"browser","to":"db","env":"staging"}` or run the equivalent command.
+
+```sh
+node bin/infra-lens.mjs path --spec examples/acme-saas.json --env staging --from browser --to db
+```
+
+In this example, `nodes` lists `browser → proxy → api → db`. The three `edges` are inferences because the authored diagram has no saved declarations. A path describes the model. Only runtime data can confirm actual traffic.
+
+- **Scope.** Supply exact node IDs. `view` selects one environment or child view and takes precedence over `env`. Without either option, the query uses the default environment. Paths follow outgoing edges only. An existing node reaches itself in zero hops.
+- **Evidence.** Each edge includes its zero-based `index` in the view, endpoints, label and the [same evidence or inference](#trace-impact-with-evidence) as an impact hop. A saved location without an excerpt stays in `reference`. The query never opens source files.
+- **Ties.** Breadth-first search follows edges in snapshot order. The first shortest route wins. Up to four more shortest routes appear in `alternatives`. Parallel edges have distinct indices. Check `alternativesTruncated` before treating the list as exhaustive.
+- **No result.** Check `reason` when `found` is false. `disconnected` means the reachable graph was exhausted. `lastReachable` and `frontier` describe the final breadth-first layer (up to the last 32 IDs, with the full count in `frontierSize`). `different-views` means the IDs share no view. `outside-view` means they coexist elsewhere. Check `fromViews` and `toViews` for available scopes. Missing IDs and views return `unknown-node` and `unknown-view`.
+- **Limits.** `maxHops` (CLI `--max-hops`) defaults to 12 and accepts integers from 0 to 64. Searches visit up to 10,000 nodes and index views with up to 100,000 edges. `hop-limit`, `node-limit`, `edge-limit` and `incomplete-view` leave reachability unresolved.
+
+Run `node --test infra-lens/test/path.test.mjs` from the repository root to check the MCP, CLI and materialized tools.
+
 ## Assess a deployment
 
 Run `node bin/infra-lens.mjs assess --spec raw.json --plan examples/production-plan.json --out assessed.json`. The [example plan](examples/production-plan.json) is hypothetical. Replace its profiles with your own entry point, image, exposure and recovery objectives. Read `findings --spec assessed.json --profile public --json`, then compare the same scan using `--profile internal` or `--profile all`. Studio uses the same decisions offline. See the [full guide](../docs/production-assessments.md) for plan fields and source validation.
@@ -155,7 +173,7 @@ node bin/infra-lens.mjs compliance --spec examples/acme-saas.json --area dsar
 
 ## Run with `openai/mcpfs` (Linux/macOS FUSE) or Cross-Platform `materialize`
 
-`infra-lens mcp` implements MCP `tools/list` (**20 tools**), `tools/call`, `resources/list`, `resources/read` (**12 base resources + 2 per environment (`topology-*.json` & `diagram-*.mmd`) + 1 per L3 view**), and `prompts/list` / `prompts/get` over stdio JSON-RPC 2.0:
+`infra-lens mcp` implements MCP `tools/list` (**21 tools**), `tools/call`, `resources/list`, `resources/read` (**12 base resources + 2 per environment (`topology-*.json` & `diagram-*.mmd`) + 1 per L3 view**), and `prompts/list` / `prompts/get` over stdio JSON-RPC 2.0:
 
 ```bash
 # Mount live MCP resources/ + executable tools/ via openai/mcpfs (FUSE)
@@ -192,6 +210,6 @@ Select-String -Path .mcpfs/resources/* -Pattern "KMS|GDPR|WAF"
 
 ### Execution & Concurrency Model
 
-The server handles one request at a time per process. It checks the spec’s file identity, size and timestamps and reloads the JSON when any of them change. If the current file is unreadable, `infra_why_finding` and `infra_blast_radius` return a tool error to avoid citing a stale snapshot.
+The server handles one request at a time per process. It checks the spec’s file identity, size and timestamps and reloads the JSON when any of them change. If the current file is unreadable, `infra_why_finding`, `infra_blast_radius` and `infra_path` return a tool error to avoid citing a stale snapshot.
 
-The **20 MCP tools** are `infra_nodes`, `infra_findings`, `infra_why_finding`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff`, `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `get_service_internals`, `get_flow_walkthrough`, `infra_layout`, `infra_blast_radius`, `infra_export_mermaid`, `infra_changes`.
+The **21 MCP tools** are `infra_nodes`, `infra_findings`, `infra_why_finding`, `infra_capacity`, `infra_cost`, `infra_scale`, `infra_clouds`, `infra_iam`, `infra_compliance`, `infra_search`, `infra_diff`, `infra_tickets`, `infra_self_hosted`, `infra_scan_repo`, `get_service_internals`, `get_flow_walkthrough`, `infra_layout`, `infra_blast_radius`, `infra_path`, `infra_export_mermaid`, `infra_changes`.

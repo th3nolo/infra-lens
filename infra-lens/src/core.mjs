@@ -1358,21 +1358,26 @@ function citationRank(edge) {
   return typeof ref.excerpt === "string" && ref.excerpt.trim() ? 2 : 1;
 }
 
-function describeHop({ via, hop, direction, edge }) {
-  const { from, to, label = "" } = edge;
-  const row = { via, hop, direction, edgeLabel: label, edge: { from, to, label } };
+export function edgeProvenance(edge) {
   const ref = edgeReference(edge);
   if (ref && typeof ref.excerpt === "string" && ref.excerpt.trim()) {
-    return { ...row, evidence: { ...ref, kind: ref.kind || "declaration" } };
+    return { evidence: { ...ref, kind: ref.kind || "declaration" } };
   }
   if (ref) {
-    row.reference = { file: ref.file, line: ref.line, kind: ref.kind || "declaration" };
-    row.reason = ref.excerptUnavailable || "Impact inferred from a recorded reference with no excerpt in this snapshot.";
-  } else {
-    row.reason = typeof edge.reason === "string" && edge.reason.trim()
-      ? edge.reason : "This snapshot links the nodes without recording a source declaration.";
+    return {
+      reference: { file: ref.file, line: ref.line, kind: ref.kind || "declaration" },
+      reason: ref.excerptUnavailable || "Impact inferred from a recorded reference with no excerpt in this snapshot.",
+      inferred: true,
+    };
   }
-  return { ...row, inferred: true };
+  const reason = typeof edge.reason === "string" && edge.reason.trim()
+    ? edge.reason : "This snapshot links the nodes without recording a source declaration.";
+  return { reason, inferred: true };
+}
+
+function describeHop({ via, hop, direction, edge }) {
+  const { from, to, label = "" } = edge;
+  return { via, hop, direction, edgeLabel: label, edge: { from, to, label }, ...edgeProvenance(edge) };
 }
 
 // Follow callers and downstream targets separately. Each predecessor points

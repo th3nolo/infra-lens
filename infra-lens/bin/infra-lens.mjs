@@ -14,6 +14,7 @@ import {
   exportMermaid,
   exportSingleEnvironment,
   formatScanChangesMarkdown,
+  findPath,
   generateTickets,
   getFlowWalkthrough,
   getNodeInternals,
@@ -230,6 +231,7 @@ function printHelp() {
     "  internals           [--env <envKey>] [--node|--nodeId <id>] [--view|--viewId <viewId>] Inspect C4 L3/L4 service internals (omit node/view to list drillables)",
     "  flow [flowKey]      [--flow <flowKey>] Inspect numbered flow walkthrough steps across L2/L3 views (omit flow to list available flows)",
     "  blast-radius [id]   [--env <envKey>] [--view <viewId>] --node|--nodeId <id> [--json|--ndjson|--tsv] Simulate single-node failure propagation",
+    "  path                --from <id> --to <id> [--env <envKey> | --view <viewId>] [--max-hops <n>] Trace a shortest directed path with evidence",
     "  layout              [--out <spec.json>] [--env <envKey>] [--view <viewId>] [--force] Deterministic auto-layout & Liang-Barsky orthogonal edge router",
     "  findings            [--sev critical|high|medium|low] [--repo <name>] [--category <kw>] [--node <id>]",
     "  why <findingId>     --spec <spec.json> Explain one recorded finding without opening the repository",
@@ -379,6 +381,16 @@ try {
       } else {
         process.stdout.write(JSON.stringify(laidOut, null, 2) + "\n");
       }
+      break;
+    }
+
+    case "path": {
+      const { from, to, env, view } = merged;
+      const limit = flags["max-hops"] ?? flags.maxHops;
+      const maxHops = limit === undefined ? jsonIn.maxHops
+        : typeof limit === "string" && /^\d+$/.test(limit) ? Number(limit) : NaN;
+      const result = findPath(loadSpec(resolveSpecPath(merged)), { from, to, env, view, maxHops });
+      process.stdout.write(JSON.stringify(result, null, merged.ndjson ? 0 : 2) + "\n");
       break;
     }
 
@@ -774,6 +786,7 @@ try {
         infra_scan_repo: "scan",
         infra_layout: "layout",
         infra_blast_radius: "blast-radius",
+        infra_path: "path",
         infra_export_mermaid: "export-mermaid",
         infra_changes: "changes",
       };
