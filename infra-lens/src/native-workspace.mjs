@@ -63,6 +63,60 @@ function llvmGrant(root, path) {
     .test(readMarker(root, path, 1024));
 }
 
+// An LLVM core child can use the full project grant or the short,
+// project-specific SPDX notice. An SPDX tag by itself is not ownership.
+function llvmNestedGrant(root, path) {
+  if (llvmGrant(root, path)) return true;
+  const notice = readMarker(root, path, 1024);
+  return /^LLVM [\w .+-]+\r?\n-+\r?\n\r?\nPart of the LLVM Project, under the Apache License v2\.0 with LLVM Exceptions\.\r?\nSee https:\/\/llvm\.org\/LICENSE\.txt for license information\.\r?\nSPDX-License-Identifier: Apache-2\.0 WITH LLVM-exception\r?$/m.test(notice);
+}
+
+function llvmNestedOwnership(root, llvmBuild) {
+  const reachable = new Map([["llvm", true]]);
+  const declarations = new Map();
+  function children(parent) {
+    if (!declarations.has(parent)) {
+      const build = parent === "llvm" ? llvmBuild : cmakeMarkers(root, parent + "/CMakeLists.txt");
+      // These are declarations, including conditional ones. We do not
+      // expand variables, evaluate branches, or follow computed paths.
+      const literal = new Set();
+      let depth = 0;
+      for (const line of build.split(/\r?\n/)) {
+        if (depth === 0) {
+          const added = /^[ \t]*add_subdirectory\([ \t]*([a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*)[ \t]*\)[ \t]*$/.exec(line);
+          if (added) literal.add(added[1]);
+        }
+        // No declaration nested in another command's argument list.
+        for (const char of line.replace(/"(?:[^"\\]|\\.)*"/g, "")) {
+          if (char === "(") depth++;
+          else if (char === ")") depth--;
+        }
+        if (depth < 0) break;
+      }
+      declarations.set(parent, depth === 0 ? literal : new Set());
+    }
+    return declarations.get(parent);
+  }
+  function declared(path) {
+    if (!reachable.has(path)) {
+      let cut = path.lastIndexOf("/");
+      let supported = false;
+      while (cut >= "llvm".length && !supported) {
+        const parent = path.slice(0, cut);
+        const relative = path.slice(cut + 1);
+        supported = declared(parent) && children(parent).has(relative);
+        cut = path.lastIndexOf("/", cut - 1);
+      }
+      reachable.set(path, supported);
+    }
+    return reachable.get(path);
+  }
+  // The scanner calls this only for a CMake + license candidate reached
+  // through real directories, before any existing upstream-owned boundary.
+  return (path, license) => /^llvm(?:\/[a-zA-Z0-9_-]+){1,12}$/.test(path) &&
+    llvmNestedGrant(root, join(path, license)) && declared(path);
+}
+
 // Support the explicit LLVM sibling-project convention without using the
 // repository's URL, directory name, or a hardcoded component list. Other
 // CMake workspaces retain existing attribution. A shared license alone does
@@ -80,5 +134,8 @@ export function detectNativeWorkspace(root, entries) {
   const extra = literalProjects(build, "LLVM_EXTRA_PROJECTS");
   if (!declared || !extra) return null;
   const siblings = new Set(["llvm", ...declared, ...extra, ...llvmRuntimes(root, entries, build)]);
-  return (path, childLicense) => siblings.has(path) && llvmGrant(root, join(path, childLicense));
+  const ownedChild = llvmNestedOwnership(root, build);
+  return (path, childLicense) => siblings.has(path)
+    ? llvmGrant(root, join(path, childLicense))
+    : ownedChild(path, childLicense);
 }
