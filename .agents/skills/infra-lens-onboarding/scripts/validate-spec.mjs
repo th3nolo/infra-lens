@@ -255,12 +255,24 @@ function validateGraphView(scopeLabel, viewKey, viewObj, { isChildView = false }
         (e.definitions && (!Array.isArray(e.definitions) || !e.definitions.length || !e.definitions.every(hasLine))))) {
       err(`${scopeLabel}: invalid build edge evidence for ${e.from}->${e.to}.`);
     }
+    if (isScan && (e.kind === "odoo-depends" || e.evidence?.kind === "odoo-depends")) {
+      const ev = e.evidence;
+      const fromDir = nodeMap.get(e.from)?.location, toDir = nodeMap.get(e.to)?.location;
+      // Use package locations, not node manifest fields: an addon may share a node with package.json.
+      if (e.kind !== "odoo-depends" || ev?.kind !== "odoo-depends" ||
+          !fromDir || !toDir || ev.file !== fromDir + "/__manifest__.py" ||
+          e.source !== toDir + "/__manifest__.py" || !analyzed.has(e.source) ||
+          e.target !== toDir.split("/").at(-1) || e.file !== `${ev.file}:${ev.line}` ||
+          !(ev.line <= spec.scanMeta?.inventory?.[ev.file]?.lines)) {
+        err(`${scopeLabel}: invalid Odoo addon evidence for ${e.from}->${e.to}.`);
+      }
+    }
     // Older reports may have only e.file or no provenance. If a scan
     // supplies a claim, it must be unambiguous and match coverage.
     if (isScan && e.evidence !== undefined) {
       const ev = e.evidence;
       if (!ev || !analyzed.has(ev.file) || !Number.isSafeInteger(ev.line) || ev.line < 1 ||
-          !["manifest", "build", "go-import"].includes(ev.kind) ||
+          !["manifest", "build", "go-import", "odoo-depends"].includes(ev.kind) ||
           (ev.kind === "go-import" && (e.kind !== ev.kind || e.file !== `${ev.file}:${ev.line}` ||
             !Array.isArray(e.sites) || !e.sites.some(s => s?.file === ev.file && s.line === ev.line))) ||
           (ev.kind === "build" && e.file !== `${ev.file}:${ev.line}`) ||
