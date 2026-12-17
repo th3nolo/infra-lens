@@ -110,7 +110,7 @@ test("CLI and reviewable MCP use the same inventory; snapshot mode blocks it", t
   const expected = read(root, "--revision", revision);
   const [trustedTools, trustedResult] = rpc("--allow-repository");
   const selected = trustedTools.tools.find(tool => tool.name === "infra_scan_repo");
-  assert.deepEqual(selected.inputSchema.properties.mode.enum, ["scan", "discover"]);
+  assert.deepEqual(selected.inputSchema.properties.mode.enum, ["scan", "discover", "firefox-build"]);
   assert.deepEqual(JSON.parse(trustedResult.content[0].text), expected);
   const [snapshotTools, blocked] = rpc();
   assert.ok(!snapshotTools.tools.some(tool => tool.name === "infra_scan_repo"));

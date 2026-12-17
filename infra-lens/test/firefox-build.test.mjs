@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -91,4 +91,85 @@ test("source code is parsed, never executed", { skip }, t => {
   assert.equal(out.status, 0, out.stderr);
   assert.equal(JSON.parse(out.stdout).declarations[0].target, "child/moz.build");
   assert.ok(!existsSync(join(cwd, "ran")));
+});
+
+const cli = fileURLToPath(new URL("../bin/infra-lens.mjs", import.meta.url));
+const validate = fileURLToPath(new URL("../../.agents/skills/infra-lens-onboarding/scripts/validate-spec.mjs", import.meta.url));
+const command = (...args) => execFileSync(process.execPath, [cli, ...args], { encoding: "utf8" });
+function mcp(snapshot, live, name, args) {
+  const input = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) + "\n";
+  const output = execFileSync(process.execPath, [cli, "mcp", "--spec", snapshot,
+    live ? "--allow-repository" : "--read-only"], { encoding: "utf8", input });
+  return JSON.parse(output);
+}
+const markdown = (name, ...args) => command("export-md", "--spec", name, ...args);
+
+test("focused Firefox mode maps pinned declaration chains through CLI, MCP and Studio", { skip }, t => {
+  const { cwd, rev } = fixture(t, "# root\n", {
+    "dom/media/moz.build": `DIRS += ["webrtc"]
+if CONFIG["MOZ_WEBRTC"]:
+    LOCAL_INCLUDES += ["/third_party/libwebrtc"]`,
+    "dom/media/webrtc/moz.build": `include("third_party_build/webrtc.mozbuild")
+open("ran", "w").write("bad")`,
+    "dom/media/webrtc/third_party_build/webrtc.mozbuild": "# Firefox project file\n",
+    "third_party/libwebrtc/moz.build": '### This moz.build was AUTOMATICALLY GENERATED from a GN config, ###\nDIRS += ["api/adaptation/resource_adaptation_api_gn"]',
+    "third_party/libwebrtc/api/adaptation/resource_adaptation_api_gn/moz.build":
+      '### This moz.build was AUTOMATICALLY GENERATED from a GN config, ###\nUNIFIED_SOURCES += ["/third_party/libwebrtc/api/adaptation/resource.cc"]',
+    "third_party/libwebrtc/api/adaptation/resource.cc": "// vendored\n",
+    [vendor]: "# base of latest vendoring\naf168e84bf\n",
+  });
+  writeFileSync(join(cwd, "dom/media/moz.build"), "# dirty checkout\n");
+  const json = join(cwd, "firefox.json");
+  command("scan", cwd, "--mode", "firefox-build", "--revision", rev, "--out", json);
+  const spec = JSON.parse(readFileSync(json, "utf8"));
+  const { nodes, edges } = spec.environments.build;
+  assert.equal(edges.length, 4);
+  const id = file => nodes.find(node => node.files[0] === file).id;
+  const media = id("dom/media/moz.build"), defines = id("dom/media/webrtc/third_party_build/webrtc.mozbuild");
+  const library = id("third_party/libwebrtc/moz.build"), resource = id("third_party/libwebrtc/api/adaptation/resource.cc");
+  const path = (from, to) => JSON.parse(command("path", "--spec", json, "--from", from, "--to", to));
+  const cpp = path(library, resource);
+  assert.equal(cpp.hopCount, 2);
+  assert.equal(cpp.edges[1].buildResolution, "declared-moz-build");
+  assert.equal(cpp.edges[1].pinnedBuild.targetBlob, git(cwd, "rev-parse", rev + ":third_party/libwebrtc/api/adaptation/resource.cc"));
+  assert.equal(path(media, defines).hopCount, 2);
+  assert.equal(path(defines, media).found, false);
+  assert.equal(path(media, library).found, false, "guarded header search is not a traversable dependency");
+  assert.equal(spec.evidence.firefoxBuild.declarations.find(row => row.kind === "header-search").context, "unknown");
+  assert.equal(spec.evidence.firefoxBuild.mozWebrtcVendoring.base, "af168e84bf");
+  assert.equal(nodes.find(n => n.id === library).role, "Generated GN build");
+  assert.equal(nodes.find(n => n.id === resource).role, "Vendored source");
+  assert.equal(nodes.find(n => n.id === media).role, "Firefox build declaration");
+  const live = mcp(json, true, "infra_scan_repo", { repoPath: cwd, mode: "firefox-build", revision: rev });
+  assert.deepEqual(JSON.parse(live.result.content[0].text), spec);
+  const replay = mcp(json, false, "infra_path", { from: library, to: resource });
+  assert.deepEqual(JSON.parse(replay.result.content[0].text), cpp);
+  const denied = mcp(json, false, "infra_scan_repo", { repoPath: cwd, mode: "firefox-build", revision: rev });
+  assert.ok(denied.result?.isError || denied.error);
+  const studio = join(cwd, "studio.html");
+  command("build-ui", "--spec", json, "--out", studio, "--no-compress");
+  const html = readFileSync(studio, "utf8");
+  assert.match(html, /Pinned Firefox build declarations/);
+  assert.match(html, /context unknown at dom\/media\/moz.build:3/);
+  assert.match(markdown(json), /af168e84bf/);
+  execFileSync(process.execPath, [validate, json, "--strict"]);
+  assert.ok(!existsSync(join(cwd, "ran")));
+});
+
+test("graph mode keeps an unavailable target and a nested conditional outside path traversal", { skip }, t => {
+  const { cwd, rev } = fixture(t, "if CONFIG['FEATURE']:\n    include('live.mozbuild')\ninclude('gone.mozbuild')\n", {
+    "live.mozbuild": "# present\n",
+  });
+  const build = (...opts) => JSON.parse(command("scan", cwd, "--mode", "firefox-build",
+    "--revision", rev, "--build-file", "moz.build", ...opts));
+  const missing = build("--build-target", "gone.mozbuild");
+  const nested = build("--build-target", "live.mozbuild");
+  assert.equal(missing.evidence.firefoxBuild.declarations[0].status, "target_unavailable");
+  assert.equal(nested.evidence.firefoxBuild.declarations[0].context, "unknown");
+  assert.equal(missing.environments.build.edges.length, 0);
+  assert.equal(nested.environments.build.edges.length, 0);
+  assert.throws(() => build("--build-target", "../outside.mozbuild"), /Pass a safe/);
+  assert.throws(() => command("scan", cwd, "--mode", "firefox-build"), /full commit ID/);
+  assert.equal(JSON.parse(command("scan", cwd)).evidence.firefoxBuild, undefined,
+    "an ordinary scan is not changed or silently upgraded");
 });
