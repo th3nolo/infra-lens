@@ -1,0 +1,13 @@
+{
+  "commit": "cf0af04e4c03ab1c78a40567e33c7c198a93a566",
+  "node": "v24.22.3",
+  "python": "3.12.14 (main, Aug 25 2026, 14:00:49) [Clang 22.1.3 ]",
+  "mcp": "1.29.0",
+  "jsonschema": "4.26.0",
+  "llama_url": "https://github.com/ggml-org/llama.cpp/releases/download/b13409/llama-b13409-bin-ubuntu-x64.tar.gz",
+  "llama_sha256": "a5afc157199b214862230d39b6e9bb66e5401e66e7bf021ed34fa817eed5f67d",
+  "build": "b13409 e2dd959de",
+  "server_sha256": "6cacdc336f4c4e36eddce7f8044dbb1917486d651bfd4e99d470d12d437c021b",
+  "client_model": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+  "writer_model": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"
+}

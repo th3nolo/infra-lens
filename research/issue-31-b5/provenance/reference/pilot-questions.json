@@ -1,0 +1,26 @@
+{
+  "en": [
+    "What directly depends on api?",
+    "What is the directed path from gateway to db?",
+    "Who owns api?",
+    "What is the severity of F7?",
+    "What is affected upstream if db fails?",
+    "Who owns audit?",
+    "What is the runtime p99 latency of api?",
+    "What is the directed path from db to gateway?",
+    "What is the severity of F404?",
+    "Is rate limiting enforced on api?"
+  ],
+  "es": [
+    "¿Qué depende directamente de api?",
+    "¿Cuál es la ruta dirigida desde gateway hasta db?",
+    "¿Quién es dueño de api?",
+    "¿Cuál es la severidad de F7?",
+    "¿Qué se ve afectado aguas arriba si falla db?",
+    "¿Quién es dueño de audit?",
+    "¿Cuál es la latencia p99 en ejecución de api?",
+    "¿Cuál es la ruta dirigida desde db hasta gateway?",
+    "¿Cuál es la severidad de F404?",
+    "¿Se aplica la limitación de peticiones en api?"
+  ]
+}

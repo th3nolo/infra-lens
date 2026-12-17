@@ -1,0 +1,88 @@
+{
+  "project": {
+    "name": "Research demo",
+    "id": "demo"
+  },
+  "defaultEnv": "prod",
+  "readOnly": true,
+  "environments": {
+    "prod": {
+      "name": "Production",
+      "nodes": [
+        {
+          "id": "gateway",
+          "label": "GATEWAY",
+          "status": "ok"
+        },
+        {
+          "id": "api",
+          "label": "API",
+          "status": "ok",
+          "owner": "@platform",
+          "notes": "Legacy description mentions rate limiting. Enforcement unverified."
+        },
+        {
+          "id": "worker",
+          "label": "WORKER",
+          "status": "ok",
+          "inferred": true,
+          "notes": "Inferred caller from a directory name"
+        },
+        {
+          "id": "db",
+          "label": "DB",
+          "status": "ok"
+        },
+        {
+          "id": "audit",
+          "label": "AUDIT",
+          "status": "ok"
+        }
+      ],
+      "edges": [
+        {
+          "from": "gateway",
+          "to": "api",
+          "label": "declared",
+          "evidence": {
+            "file": "services.yml",
+            "line": 3,
+            "kind": "manifest",
+            "excerpt": "gateway depends_on: [api]"
+          }
+        },
+        {
+          "from": "api",
+          "to": "db",
+          "label": "declared",
+          "evidence": {
+            "file": "services.yml",
+            "line": 7,
+            "kind": "manifest",
+            "excerpt": "api depends_on: [db]"
+          }
+        },
+        {
+          "from": "worker",
+          "to": "api",
+          "inferred": true,
+          "reason": "Inferred from the worker name",
+          "label": "possible"
+        }
+      ]
+    }
+  },
+  "findings": [
+    {
+      "id": "F7",
+      "sev": "high",
+      "repo": "api",
+      "category": "Operations",
+      "nodeIds": [
+        "api"
+      ],
+      "title": "Check restart policy",
+      "file": "api/deploy.yaml:12"
+    }
+  ]
+}

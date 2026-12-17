@@ -1,0 +1,402 @@
+[
+  {
+    "id": "a3982ad91cc77fd6b069f5a9f1ec0a52",
+    "question": "¿A qué nivel de severidad fue asignado el hallazgo F226?"
+  },
+  {
+    "id": "3d24ebd3f1411daf1556bac00f18ade1",
+    "question": "¿Quién es dueño de leaf38?"
+  },
+  {
+    "id": "f35cfc2f8486be2477bac5b51f324f2e",
+    "question": "¿Podrías proporcionar la severidad registrada del hallazgo con el ID F571?"
+  },
+  {
+    "id": "6d5f28a673e077d6f5b4e11532f615bf",
+    "question": "Para esta revisión, traza el recorrido más corto de elm64 a sage80 con ambos extremos."
+  },
+  {
+    "id": "e56e58499286e172dddd75d85473c822",
+    "question": "¿Puedes proporcionar la ruta desde dune38 hasta quartz46?"
+  },
+  {
+    "id": "176951a5673b653b645142a323f79c56",
+    "question": "¿Quién figura como responsable del componente silk82?"
+  },
+  {
+    "id": "3353b88fdc28a3c87f8b5d0e71d5a09d",
+    "question": "What is the owner of the component gold69?"
+  },
+  {
+    "id": "10f65529ad42861d208e660db691166a",
+    "question": "¿Cuál es la ruta desde breeze39 hasta comet58?"
+  },
+  {
+    "id": "5506331ad87ea01cba20c52eb030999f",
+    "question": "¿Cuál es la latencia p99 en ejecución de sand27?"
+  },
+  {
+    "id": "5201bcdd56b685cbb80108512ae6edd8",
+    "question": "Is request rate limiting enforced in practice on snow23?"
+  },
+  {
+    "id": "777250b34f71dc87ed37bfc6953fa8b3",
+    "question": "Who owns ember35?"
+  },
+  {
+    "id": "b59f011ace0d723d12ad7ab5a2014ded",
+    "question": "What is the directed path from forest14 to leaf35?"
+  },
+  {
+    "id": "f2da4602c0e069fda0c17e148273382a",
+    "question": "Retrieve the nodes that call basil48 directly, including inferred callers."
+  },
+  {
+    "id": "e1c6632934084d0ce72baca8af1df942",
+    "question": "Can you provide the path from dune38 to quartz46?"
+  },
+  {
+    "id": "e3c2511d7f318429e40ee7ab343c7765",
+    "question": "Can you find out who owns iris37?"
+  },
+  {
+    "id": "bfabfdfce8db5e313be197e6d3260bbb",
+    "question": "What is affected upstream if stone26 fails?"
+  },
+  {
+    "id": "0729773ed8a3ae608ee468d57bd19e25",
+    "question": "Who has the ownership of the component plum82?"
+  },
+  {
+    "id": "9a690f7f866078d056d652e1261c3309",
+    "question": "¿Qué severidad se ha registrado para el hallazgo con el ID F912?"
+  },
+  {
+    "id": "e64e05dcd7be839ededb374ec135fff8",
+    "question": "¿Se limita en la práctica la frecuencia de solicitudes en snow23?"
+  },
+  {
+    "id": "c09ae3b877a13d54e53a3dd2f6f6d5bf",
+    "question": "¿Qué nivel de severidad consta para el hallazgo F258?"
+  },
+  {
+    "id": "e341075ef8c6ed48d4451cf89a58a65c",
+    "question": "¿A quién pertenece el componente opal44?"
+  },
+  {
+    "id": "8c47bde4fde5362674aa5f3c4ba625a9",
+    "question": "Muestra todos los componentes que dependen directamente de crane77, incluidas las dependencias observadas y las inferidas."
+  },
+  {
+    "id": "618757e8cb895859593509931e528451",
+    "question": "Which team owns solar88?"
+  },
+  {
+    "id": "1d4642dd04d8aa16da42831d58b41768",
+    "question": "¿Puedes saber quién es dueño de iris37?"
+  },
+  {
+    "id": "517a53e1d9849d520294022c3126bc42",
+    "question": "¿Se aplica la limitación de peticiones en jade88?"
+  },
+  {
+    "id": "6b70ff49d14550b9399bdb36aea38ed5",
+    "question": "¿Podrías darme la ruta desde otter41 hasta stone53 en esa dirección?"
+  },
+  {
+    "id": "4637ba380aa262eec0746eb40697cc24",
+    "question": "Identifica todos los nodos que dependen directamente de lotus82."
+  },
+  {
+    "id": "c526fb6dbc19654d04ed08983adfeb4c",
+    "question": "¿Cuál es la latencia p99 medida en ejecución de snow70?"
+  },
+  {
+    "id": "475b2399c2db8e1b32b949d0f6ecee09",
+    "question": "Could you give me the path from otter41 to stone53 in that direction?"
+  },
+  {
+    "id": "26fddf732c50c1451395e1a911c521c2",
+    "question": "What severity level was finding F226 assigned?"
+  },
+  {
+    "id": "7cbf61bece4a2126d1a5d215ba00530c",
+    "question": "¿Cuál es la severidad de F454?"
+  },
+  {
+    "id": "9e3742dcc3e0e3d05e9e778c25145ff2",
+    "question": "What is the shortest path from sage95 to river34, including both endpoints?"
+  },
+  {
+    "id": "36651699dcf471f1de0f924165bc939b",
+    "question": "What severity is listed for finding F258?"
+  },
+  {
+    "id": "4a7ea7c46de295bbcc8bc7b449e845c8",
+    "question": "How severe is the finding identified as F591?"
+  },
+  {
+    "id": "94878c28fa3e034b0cd7b8198aab8274",
+    "question": "For the review, how severe is finding F484 according to the record?"
+  },
+  {
+    "id": "697169b0178a27c7a150f22cfed71060",
+    "question": "What is the recorded severity of the finding with ID F912?"
+  },
+  {
+    "id": "d2257906abe4759523fe7ab44317f03a",
+    "question": "¿Quién es el propietario del componente gold69?"
+  },
+  {
+    "id": "5422d6388f7d5fc60d12d70966b911ae",
+    "question": "Para la revisión, ¿qué gravedad consta para el hallazgo F484?"
+  },
+  {
+    "id": "c43a32ffd7a72a6239b42bca1c6d5520",
+    "question": "Estoy empezando. ¿Qué nodos forman la ruta más corta de comet58 a breeze39, de principio a fin?"
+  },
+  {
+    "id": "51995503d16bb02677ce45094f3de6e5",
+    "question": "What is the severity of F454?"
+  },
+  {
+    "id": "a8b70d94650749fdc8f7f5f8aa0c40ed",
+    "question": "Is rate limiting enforced on jade88?"
+  },
+  {
+    "id": "efdcffa182efcaae994a6bb179ab52e1",
+    "question": "Si fallara delta71, ¿qué componentes aguas arriba podrían verse afectados de forma directa o indirecta?"
+  },
+  {
+    "id": "d085e6802870a4bab81fce3def1b30e4",
+    "question": "¿Qué latencia p99 se mide al ejecutar solar60?"
+  },
+  {
+    "id": "f801f55ef2d6e17158afdecfd922a74d",
+    "question": "If oak26 fails, what components upstream might be affected, both directly and indirectly?"
+  },
+  {
+    "id": "5600ad157b0153fb93c079f6d1b4948b",
+    "question": "Could you provide the recorded severity of the finding with ID F571?"
+  },
+  {
+    "id": "4974079f85adf49b60eea73bf9d39e48",
+    "question": "Does mint84 actively limit the request rate?"
+  },
+  {
+    "id": "351d8b410ae90f53b5a86e635e2fe03d",
+    "question": "List all components that depend directly on crane77, including both observed and inferred dependencies."
+  },
+  {
+    "id": "4383adc6785b2ef79b9dc1e3a9bbb688",
+    "question": "¿Cuál es la severidad de F975?"
+  },
+  {
+    "id": "5704bf9b0b75862f18f598fd88adc95d",
+    "question": "Si falla oak26, ¿qué componentes que dependen de él de forma directa o indirecta podrían verse afectados?"
+  },
+  {
+    "id": "96f01b37b036003bcb963e7b2418e395",
+    "question": "Si falla tide55, enumera todos los componentes aguas arriba que podrían verse afectados directa o indirectamente."
+  },
+  {
+    "id": "f2983adace1d0bd5329d57a200b7ff83",
+    "question": "Identify all nodes that rely directly on lotus82."
+  },
+  {
+    "id": "26400d4af771ce86a437b33d9c3c1605",
+    "question": "¿Cuál es la ruta dirigida desde forest14 hasta leaf35?"
+  },
+  {
+    "id": "f6be1d58bd9e4ce4c6d1e53e6635efcd",
+    "question": "¿Cuál es la ruta más corta desde sage95 hasta river34, incluyendo ambos puntos?"
+  },
+  {
+    "id": "b897a9b4cca45a128edc222af6841409",
+    "question": "Antes de hacer cambios, ¿qué nivel de gravedad figura para F610?"
+  },
+  {
+    "id": "a34360c10d2c2cc278b0b80dea3e93bf",
+    "question": "What is the team that owns willow19?"
+  },
+  {
+    "id": "e581f9e9d73939904a88a427369ab7ee",
+    "question": "Who is the owner of leaf38?"
+  },
+  {
+    "id": "b72a5323ac66c326843beb647d5e9652",
+    "question": "Obtén la latencia p99 de wave93 en ejecución."
+  },
+  {
+    "id": "b1dc36f914699e14e33f9788b8a8f760",
+    "question": "What is the path from pine79 to delta26 in that direction?"
+  },
+  {
+    "id": "7635f06510c4068f4e73d2e36462e7e2",
+    "question": "Who owns the component opal44?"
+  },
+  {
+    "id": "81576abe3f0e432e3686583ccdd03f93",
+    "question": "What is the path from breeze39 to comet58?"
+  },
+  {
+    "id": "32a2517d7ebe7c3621195157fc632f68",
+    "question": "¿Puedes decirme la severidad asignada a F408?"
+  },
+  {
+    "id": "742437d92b4c8d08faa31fd14e75f622",
+    "question": "Is rate limiting actually enforced for gold74?"
+  },
+  {
+    "id": "c0d34abe5e54810fee8170dac4ab7a34",
+    "question": "¿A qué equipo pertenece solar88?"
+  },
+  {
+    "id": "27c31bc89f1e9c87b9cdc1f41b29ae3e",
+    "question": "¿Qué depende directamente de lotus45?"
+  },
+  {
+    "id": "8ced63682f1508c898401212c9d814c9",
+    "question": "¿Cuál es el equipo responsable de willow19?"
+  },
+  {
+    "id": "f482d379d4631abd8fda3f270183ff7f",
+    "question": "Is rate limiting enforced for moon98?"
+  },
+  {
+    "id": "535e5219d630d107cc6cf5fd3e47717d",
+    "question": "¿De verdad se limita la tasa de peticiones en gold74?"
+  },
+  {
+    "id": "523ad769fd1269f9099b6055a301ef64",
+    "question": "What is the directed path from stone26 to fern23?"
+  },
+  {
+    "id": "0d5928e760c79c6055c666b943077afa",
+    "question": "What is the p99 latency of sage95's runtime?"
+  },
+  {
+    "id": "26ffe12371b5c286835163ba4608fdc8",
+    "question": "¿Quién es dueño de pine84?"
+  },
+  {
+    "id": "3f1fb1445f5a01448b1fb9a57c2537d6",
+    "question": "If lotus84 fails, which upstream components could be impacted directly or indirectly?"
+  },
+  {
+    "id": "4406f9fb86a024009016d1a13aa42927",
+    "question": "I am new here. Which nodes form the shortest path from comet58 to breeze39, start to finish?"
+  },
+  {
+    "id": "893c079e524e4da7b02fe81098f5a0b1",
+    "question": "Antes del cambio, enumera en orden la ruta dirigida más corta desde snow70 hasta flint80, incluidos ambos."
+  },
+  {
+    "id": "df790f8339f9df44ff282b89b9bce947",
+    "question": "Can you tell me the severity rating for F408?"
+  },
+  {
+    "id": "8bcec94bc892e33837949f15f6a02a8e",
+    "question": "Who owns pine84?"
+  },
+  {
+    "id": "0afd4e87a8657a0d8648eb77ddbf0737",
+    "question": "What is the measured runtime p99 latency of snow70?"
+  },
+  {
+    "id": "52bf8a4613e89abe291833c1c1a31bad",
+    "question": "If delta71 failed, which components upstream could be affected, both directly and indirectly?"
+  },
+  {
+    "id": "a367352d780347d018d7e180b40598ac",
+    "question": "What is the runtime p99 latency of sand27?"
+  },
+  {
+    "id": "95fb848020fd5f6ac1d86754cf57dd48",
+    "question": "¿Cuál es la ruta desde pine79 hasta delta26 en esa dirección?"
+  },
+  {
+    "id": "a64d744a4c65c13afc9f75889496a941",
+    "question": "¿Cuál es la ruta dirigida desde stone26 hasta fern23?"
+  },
+  {
+    "id": "ab39f960cb659953a4e55d29c1ba8c6e",
+    "question": "¿Quién tiene la propiedad del componente plum82?"
+  },
+  {
+    "id": "2a3c7b1680b5841b7aef84e815ead5cf",
+    "question": "¿Qué gravedad tiene el hallazgo identificado como F591?"
+  },
+  {
+    "id": "7c2f55782d687ed9905702737c920e4b",
+    "question": "What directly depends on lotus45?"
+  },
+  {
+    "id": "9a9f3a97e190dd2703de72fdfd493d69",
+    "question": "¿Qué se ve afectado aguas arriba si falla stone26?"
+  },
+  {
+    "id": "81456d2653295a25586c5cbaa450d7dc",
+    "question": "Who is on record as the owner of the component silk82?"
+  },
+  {
+    "id": "6b841a5e764a8dc6547eef34d20f51f5",
+    "question": "Before we make changes, what severity is recorded for F610?"
+  },
+  {
+    "id": "ba9ae7f81087aa0cbc89ff323af89859",
+    "question": "Si lotus84 deja de funcionar, ¿qué componentes aguas arriba podrían sufrir un impacto directo o indirecto?"
+  },
+  {
+    "id": "ddaeb12bbd4a4fed51be8662a10651e2",
+    "question": "For this review, trace the shortest route from elm64 to sage80. Include both endpoints."
+  },
+  {
+    "id": "56350185272473ffb1f30c677ff2dfb9",
+    "question": "¿mint84 limita de hecho la tasa de solicitudes?"
+  },
+  {
+    "id": "530a5d0a6a4a18319f26630fb4026acb",
+    "question": "¿Se aplica un límite de solicitudes por unidad de tiempo en moon98?"
+  },
+  {
+    "id": "df7f5fbce4f1e67466d566717d61c83b",
+    "question": "Before the change, list the shortest directed route from snow70 to flint80 in order, including both."
+  },
+  {
+    "id": "5499c0212967e05a3ebc9c25dc32fa85",
+    "question": "Indica qué nodos llaman directamente a basil48, incluidos los que se hayan inferido."
+  },
+  {
+    "id": "b5f65a067efd3d198f26b09aae3d1ba3",
+    "question": "What is the p99 latency for solar60's runtime?"
+  },
+  {
+    "id": "76f00a860e7cc2d821da84a79919f3ef",
+    "question": "If tide55 fails, list all upstream components that could be affected directly or indirectly."
+  },
+  {
+    "id": "e8f5871c7f9f028fa1ebac919848fbbf",
+    "question": "Busca todos los componentes con una dependencia directa de sage72, aunque sea inferida."
+  },
+  {
+    "id": "6a78b7b53eaf941588669c368477ba28",
+    "question": "¿Quién es dueño de ember35?"
+  },
+  {
+    "id": "a802c8a39750080b81bb370052f53a6c",
+    "question": "Get the p99 latency for wave93's runtime."
+  },
+  {
+    "id": "85968ed0e06f0351222599ae0c6ac0d2",
+    "question": "Find all components with a direct dependency on sage72, even if inferred."
+  },
+  {
+    "id": "308eacecf562fc306bd67faf21126ed9",
+    "question": "What is the severity of F975?"
+  },
+  {
+    "id": "1459c8ea9e27e2cd656164512e6d5fa1",
+    "question": "¿Cuál es la latencia p99 de sage95 durante la ejecución?"
+  }
+]

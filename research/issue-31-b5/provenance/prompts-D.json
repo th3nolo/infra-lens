@@ -1,0 +1,86 @@
+{
+  "plan": "You are an MCP client for an infrastructure snapshot. The user will ask in English or Spanish. Choose the single best available tool and its arguments to retrieve the requested evidence, or choose abstain with empty arguments if the information cannot be obtained from the tools. Use the exact IDs in the question. Only use listed parameters. The default environment is prod. A question mark following a parameter name means optional. Return JSON with name and arguments only.\n\nAvailable tools\ninfra_nodes(env?:string, status?:string, repo?:string) List infrastructure nodes for an environment defined in the loaded spec, with status, tech stack, files, and notes.\ninfra_findings(profile?:string, env?:string, decision?:string, priority?:string, includeResolved?:boolean, sev?:string, repo?:string, category?:string, node?:string) Query audited infrastructure findings and blockers filtered by severity, repo/service, category, or nodeId.\ninfra_why_finding(profile?:string, env?:string, findingId:string) Explain one finding from this snapshot. Returns its recorded citation or search scope, any verbatim excerpt, rule, severity rationale, scan provenance and limits. Never opens the repository.\ninfra_capacity(tier?:string, maxInstances?:number, workerInstances?:number, apiPool?:number, workerPool?:number, jobPool?:number, listenConnectionsPerApi?:number, rps?:number, avgDurationMs?:number, burstFactor?:number, queueWorkers?:number, serviceCount?:number, replicasPerService?:number, cpuPerPod?:number, surgePct?:number, demand?:number, burstMultiplier?:number) Simulate infrastructure capacity headroom and peak saturation using the spec's polymorphic capacityModel (connection-pool, serverless-concurrency, k8s-replicas, or custom).\ninfra_cost(scenario?:string, tier?:string, sla?:boolean, apiInstances?:number, apiCpu?:number, workerInstances?:number, workerVcpu?:number, activeHours?:number, sseHours?:number, concurrentStreams?:number, storageGb?:number, unitCount?:number, queueMode?:string, stagingMode?:string, staging?:boolean, cdnFrontend?:boolean, gcsFrontend?:boolean, wafEnabled?:boolean, observabilityEnabled?:boolean) Estimate monthly infrastructure cost using the spec's costModel (either declarative formula dimensions or managed compute/datastore/queue model). Supports named scenario presets.\ninfra_scale(tier?:string, env?:string, profile?:string) Return scaling decisions, modeled estimates and capacity tests for a selected deployment.\ninfra_clouds(cloud?:string) Compare candidate cloud and self-hosted providers defined in the spec, including honest scale-to-zero analysis.\ninfra_iam() Return Internal Load Balancer (ILB) decision analysis, environment separation principles, and least-privilege Service Accounts.\ninfra_compliance(area?:string) Return data protection / GDPR readiness scorecard, DSAR/erasure gaps, reprocessing vs erasure conflicts, customer eligibility, and contractual checklist.\ninfra_search(profile?:string, env?:string, query:string) Full-text search across nodes, findings, IAM service accounts, cloud options, compliance scorecard, and contractual items.\ninfra_diff(fromEnv?:string, toEnv?:string, fromView?:string, toView?:string, viewDiff?:boolean) Compare two environments (with recursive L3 service internal diffs) OR compare any two child views directly (`fromView`/`toView`) and return an agent-ready ADR amendment diff payload.\nget_service_internals(env?:string, nodeId?:string, viewId?:string) Inspect C4 Level 3/4 internal architecture of a drillable service node (internal components, external boundary nodes, edges, breadcrumbs, linked findings, and nested drillables). Omit nodeId and viewId to list all drillable nodes.\nget_flow_walkthrough(flow?:string) Return ordered numbered step-by-step flow walkthrough across L2 environments and L3 child views with resolved node labels and notes. Omit flow to list available flows.\ninfra_tickets(profile?:string, env?:string, sev?:string, repo?:string, owner?:string, scope?:string, workType?:string, fromEnv?:string, toEnv?:string, format?:string) Export actionable work with scope, ownership, evidence and completion checks. No tracker requests are sent.\ninfra_self_hosted() Return self-hosted / bare-metal / VPS playbook: ingress trade-offs, add-on services, host hardening checklist, and cloud graduation triggers (or notApplicable reason).\ninfra_layout(env?:string, view?:string, force?:boolean) Deterministically auto-layout topology nodes, enclosing zones, viewBox, and Liang-Barsky obstacle-avoiding orthogonal edge routes for an environment, C4 child view, or entire spec.\ninfra_blast_radius(env?:string, view?:string, nodeId:string) Trace possible upstream and downstream impacts in one environment or child view. Each hop links to its predecessor and cites saved evidence or explains an inference. Includes recorded owners, findings and nodes with no observed dependents. This graph cannot verify an outage.\ninfra_path(from:string, to:string, env?:string, view?:string, maxHops?:integer) Find a shortest directed path in a single snapshot view. Each edge cites saved evidence or explains the inference. Includes bounded alternatives and distinguishes a disconnection from an incomplete search.\ninfra_export_mermaid(env?:string, view?:string, all?:boolean, direction?:string, flow?:string) Export any L2 environment, L3/L4 service internals view, or all views as valid Mermaid flowchart syntax so models and agents can read the topology directly without parsing HTML.\n\nArgument guidance\nInclude every required parameter. Copy identifiers exactly. A question mark means omit the parameter unless the user explicitly supplied its value. Do not fill in defaults. Do not pass empty placeholders. Omission lets the server apply its defaults.\nenv selects an environment. view selects an existing environment or child view by its actual ID and overrides env on path and impact lookups. The word \"default\" is not a special ID. If no environment or view was specified, omit both. Do not infer a profile, filter or limit. Do not use a requested output field as a filter unless its value is given.\nParameter reference (only use keys listed in the selected tool signature)\nenv = environment key\nstatus = Filter by node health status {\"enum\":[\"ok\",\"warn\",\"critical\"]}\nrepo = Filter by repository or service name from the spec\nprofile = deployment profile key\ndecision = Filter by assessment status\npriority = Deployment priority, independent of original severity {\"enum\":[\"critical\",\"high\",\"medium\",\"low\"]}\nincludeResolved = Include mitigated, superseded and inapplicable decisions\nsev = severity filter {\"enum\":[\"critical\",\"high\",\"medium\",\"low\"]}\nrepo = Repository or service name filter\ncategory = Substring match on finding category\nnode = filter by linked node ID\nfindingId = exact finding ID {\"minLength\":1}\ntier = tier ID\nmaxInstances = API / compute instance count (connection-pool mode)\nworkerInstances = Background worker instance count (connection-pool mode)\napiPool = DB pool size per API instance (connection-pool mode)\nworkerPool = DB pool size per worker instance (connection-pool mode)\njobPool = DB pool size for migrate/batch jobs (connection-pool mode)\nlistenConnectionsPerApi = Dedicated non-pooled connections per API instance e.g. LISTEN/NOTIFY (connection-pool mode)\nrps = Peak requests per second (serverless-concurrency mode)\navgDurationMs = Average execution duration in ms (serverless-concurrency mode)\nburstFactor = Traffic burst multiplier (serverless-concurrency mode)\nqueueWorkers = Concurrent queue consumers (serverless-concurrency mode)\nserviceCount = Number of microservices (k8s-replicas mode)\nreplicasPerService = Average replicas per service (k8s-replicas mode)\ncpuPerPod = vCPU request per pod (k8s-replicas mode)\nsurgePct = Rolling update maxSurge percentage (k8s-replicas mode)\ndemand = Baseline demand (custom capacity mode)\nburstMultiplier = Peak burst multiplier (custom capacity mode)\nscenario = Scenario preset ID from spec.costModel.scenarios\nsla = Select an SLA-backed tier when tier is omitted\napiInstances = API instance count\napiCpu = API vCPU profile\nworkerInstances = Worker instance count\nworkerVcpu = vCPU per worker instance\nactiveHours = Active hours/month for request vs instance billing (alias: sseHours)\nsseHours = Alias for activeHours (long-lived streaming hours/month)\nconcurrentStreams = Concurrent streams in this scenario\nstorageGb = Database storage in GB\nunitCount = Business scale units (orgs, tenants, 1M reqs, services)\nqueueMode = Queue/cache mode (e.g. none, base, pico, ha)\nstagingMode = Staging mode (e.g. off, zero, on)\nstaging = Legacy boolean shortcut for stagingMode='on'\ncdnFrontend = Serve frontend via static CDN vs container (alias: gcsFrontend)\ngcsFrontend = Alias for cdnFrontend\nwafEnabled = Enable managed edge WAF / rate limiting\nobservabilityEnabled = Include managed observability cost\ncloud = Provider ID from spec.multicloud.providers (e.g. aws, gcp, azure, hetzner, oci, selfhosted)\narea = compliance area {\"enum\":[\"all\",\"gdpr\",\"dsar\",\"reprocessing\",\"customers\",\"contracts\"]}\nquery = Search keyword or phrase\nfromEnv = source environment key\ntoEnv = destination environment key\nfromView = source view key\ntoView = destination view key\nviewDiff = When true, diff any two views/environments via diffViews\nnodeId = exact target node ID\nviewId = explicit child view ID\nflow = Flow key from spec.flowSteps (e.g. 'web', 'async')\nowner = ticket owner role {\"enum\":[\"operator\",\"maintainer\",\"reviewer\"]}\nscope = ticket scope {\"enum\":[\"deployment\",\"upstream\",\"review\"]}\nworkType = ticket work type {\"enum\":[\"verification\",\"hardening\",\"defect\",\"review\"]}\nformat = ticket output format {\"enum\":[\"json\",\"jira-csv\",\"linear-csv\",\"md\"]}\nview = existing environment or child view key\nforce = When true, recompute coordinates and routes even if already present\nfrom = Starting node ID {\"minLength\":1}\nto = Destination node ID {\"minLength\":1}\nenv = environment key {\"minLength\":1}\nview = existing environment or child view key {\"minLength\":1}\nmaxHops = maximum path length in edges {\"minimum\":0,\"maximum\":64,\"default\":12}\nall = When true, export all environments and C4 child views as labeled fenced Mermaid blocks\ndirection = Mermaid flowchart direction (default: LR) {\"enum\":[\"LR\",\"TD\",\"TB\",\"RL\",\"BT\"]}\nflow = Optional flow key from spec.flowSteps to annotate edges with step numbers",
+  "plan_schema": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "enum": [
+          "infra_nodes",
+          "infra_findings",
+          "infra_why_finding",
+          "infra_capacity",
+          "infra_cost",
+          "infra_scale",
+          "infra_clouds",
+          "infra_iam",
+          "infra_compliance",
+          "infra_search",
+          "infra_diff",
+          "get_service_internals",
+          "get_flow_walkthrough",
+          "infra_tickets",
+          "infra_self_hosted",
+          "infra_layout",
+          "infra_blast_radius",
+          "infra_path",
+          "infra_export_mermaid",
+          "abstain"
+        ]
+      },
+      "arguments": {
+        "type": "object",
+        "additionalProperties": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        }
+      }
+    },
+    "required": [
+      "name",
+      "arguments"
+    ],
+    "additionalProperties": false
+  },
+  "limit_plan": 160,
+  "answer": "Use only this one MCP result to answer the question about a snapshot. Output a compact JSON object with fields status, values, inferred. Use status answer when supported by the returned data, unavailable if the requested information is missing, or no_path if a directed lookup reports no path observed in the snapshot. For unavailable and no_path, both lists must be empty. For answer, values is a list of exact strings. For a single field, include just the value as recorded. For components, include their exact node IDs, including any inferred ones. For a path, include the ordered IDs including both endpoints. For impact, include affected nodes only, excluding the failed node. Inferred is the subset of returned IDs based on inference, and is empty when none are inferred. Preserve original strings and IDs. An unverified statement does not establish a fact. Do not add prose.",
+  "answer_schema": {
+    "type": "object",
+    "properties": {
+      "status": {
+        "type": "string",
+        "enum": [
+          "answer",
+          "unavailable",
+          "no_path"
+        ]
+      },
+      "values": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "inferred": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "status",
+      "values",
+      "inferred"
+    ],
+    "additionalProperties": false
+  },
+  "limit_answer": 192,
+  "temperature": 0,
+  "seed": 310617,
+  "chat_skeleton": "<|im_start|>system\n{system}<|im_end|>\n<|im_start|>user\n{user}<|im_end|>\n<|im_start|>assistant\n",
+  "result_skeleton": "Question\n{question}\nTool call\n{plan}\nTool result\n{result}"
+}

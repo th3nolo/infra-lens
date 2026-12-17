@@ -1,0 +1,507 @@
+{
+  "past": {
+    "Enumera todos los servicios que shore307 invoca directamente, incluidas las llamadas inferidas.": [
+      "shore307"
+    ],
+    "For the map review, list all services that storm787 calls directly or indirectly.": [
+      "storm787"
+    ],
+    "Identify all services that contact the gale549 service without being mediated by another service.": [
+      "gale549"
+    ],
+    "En canary, determina qué servicios dependen de jet584 a cualquier profundidad.": [
+      "jet584"
+    ],
+    "Determine el equipo responsable del servicio llamado storm787.": [
+      "storm787"
+    ],
+    "En el entorno canary, ¿a qué servicios llama sky356 en el primer salto?": [
+      "sky356"
+    ],
+    "Identify the services that could be impacted upstream, directly or indirectly, if wolf841 fails.": [
+      "wolf841"
+    ],
+    "For the handover, which upstream services could be affected by a failure of sky463, even through intermediaries?": [
+      "sky463"
+    ],
+    "Which services call pear124 directly, including any inferred callers?": [
+      "pear124"
+    ],
+    "¿Qué servicios llaman directamente a pear124, incluidos los que se hayan inferido?": [
+      "pear124"
+    ],
+    "Which services would fox786 contact without an intermediate service during the restart?": [
+      "fox786"
+    ],
+    "Encuentra el equipo responsable del servicio llamado gale549 en canary.": [
+      "gale549"
+    ],
+    "En canary, muestra los servicios a los que foil163 llama directamente. Omite los que estén más lejos.": [
+      "foil163"
+    ],
+    "During the resilience exercise in canary, which services would call veil771 without going through an intermediary?": [
+      "veil771"
+    ],
+    "Durante el reinicio, ¿con qué servicios se comunicaría fox786 sin pasar por un servicio intermedio?": [
+      "fox786"
+    ],
+    "Por favor, enumera los servicios a los que veil913 llama directamente.": [
+      "veil913"
+    ],
+    "Please provide a list of all services that owl156 itself directly calls.": [
+      "owl156"
+    ],
+    "In canary, which services sit downstream of harp400 at any distance, including the first hop?": [
+      "harp400"
+    ],
+    "Identifica todos los servicios aguas arriba que dependen directa o indirectamente de owl843.": [
+      "owl843"
+    ],
+    "Dame una lista de todos los servicios a los que el propio owl156 llama directamente.": [
+      "owl156"
+    ],
+    "Enumera todos los servicios que dependen directa o indirectamente de rook414.": [
+      "rook414"
+    ],
+    "Dame una lista de todos los servicios que llaman directamente al servicio glass691 sin pasar por intermediarios.": [
+      "glass691"
+    ],
+    "Determine the team that is responsible for the service named storm787.": [
+      "storm787"
+    ],
+    "Para la transición, ¿a qué servicios llama wood381 en un solo salto?": [
+      "wood381"
+    ],
+    "What downstream services does ridge525 call directly or indirectly, including inferred calls further along the chain?": [
+      "ridge525"
+    ],
+    "List all direct and indirect dependents of the service spark260.": [
+      "spark260"
+    ],
+    "If we retire reed773, which direct and indirect dependents might be affected? Include inferred links.": [
+      "reed773"
+    ],
+    "For the migration, can you trace every downstream service starting at rook414, including indirect calls?": [
+      "rook414"
+    ],
+    "¿A qué servicios aguas abajo llama ridge525 directa o indirectamente, incluidas las llamadas inferidas más adelante en la cadena?": [
+      "ridge525"
+    ],
+    "Muestra toda la cadena de servicios aguas abajo que usa wood381. Incluye también los enlaces inferidos.": [
+      "wood381"
+    ],
+    "En canary, ¿qué servicios aguas abajo usa moss922, tanto directa como indirectamente?": [
+      "moss922"
+    ],
+    "In canary, identify all upstream services that could be directly or indirectly impacted if rook248 failed.": [
+      "rook248"
+    ],
+    "For the cutover, which services does wood381 call in a single hop?": [
+      "wood381"
+    ],
+    "¿A qué servicios se puede llegar desde rook248, tanto de forma inmediata como por medio de intermediarios?": [
+      "rook248"
+    ],
+    "Para la migración, ¿puedes identificar todos los servicios aguas abajo a partir de rook414, incluidas las llamadas indirectas?": [
+      "rook414"
+    ],
+    "List all services shore307 invokes directly, including inferred calls.": [
+      "shore307"
+    ],
+    "Please provide a list of services that directly call the service owl843.": [
+      "owl843"
+    ],
+    "Identifica todos los servicios que contactan con gale549 sin la mediación de otro servicio.": [
+      "gale549"
+    ],
+    "In canary, show the services foil163 calls directly. Skip anything further away.": [
+      "foil163"
+    ],
+    "En canary, ¿qué servicios hay aguas abajo de harp400 a cualquier distancia, incluido el primer salto?": [
+      "harp400"
+    ],
+    "Identify the team that is responsible for the service known as foil163.": [
+      "foil163"
+    ],
+    "Please provide the team responsible for the service named arc322.": [
+      "arc322"
+    ],
+    "Por favor, dame una lista de los servicios que llaman directamente al servicio owl843.": [
+      "owl843"
+    ],
+    "En el simulacro de resiliencia en canary, ¿qué servicios llamarían a veil771 sin pasar por un intermediario?": [
+      "veil771"
+    ],
+    "En canary, ¿hasta dónde podría propagarse una caída de fox786 aguas arriba? Nombra cada servicio de toda la cadena.": [
+      "fox786"
+    ],
+    "List the services called by sky356 at any depth. Include the ones you can only infer.": [
+      "sky356"
+    ],
+    "Para revisar el mapa, enumera todos los servicios a los que storm787 llama directa o indirectamente.": [
+      "storm787"
+    ],
+    "In canary, provide a list of services that call arc322 without going through any intermediary services.": [
+      "arc322"
+    ],
+    "Encuentra todos los servicios que dependen de moss922, directamente o a través de una cadena de otros servicios.": [
+      "moss922"
+    ],
+    "Identifica los servicios a los que llama veil771 sin intermediarios.": [
+      "veil771"
+    ],
+    "In the canary environment, which services does sky356 call on the first hop?": [
+      "sky356"
+    ],
+    "Enumera todos los servicios que dependen del servicio spark260 de forma directa o indirecta.": [
+      "spark260"
+    ],
+    "Which services can be reached from rook248, both immediately and through intermediaries?": [
+      "rook248"
+    ],
+    "Enumera todos los servicios que llaman a veil913 directamente, sin intermediarios.": [
+      "veil913"
+    ],
+    "En canary, proporciona una lista de los servicios que llaman a arc322 sin pasar por ningún servicio intermediario.": [
+      "arc322"
+    ],
+    "Identify the services that veil771 calls without any intermediaries.": [
+      "veil771"
+    ],
+    "In canary, determine which services depend on jet584 at any depth.": [
+      "jet584"
+    ],
+    "Please provide a list of services that directly call the service owl156 and do not use any intermediary services.": [
+      "owl156"
+    ],
+    "Find the team that is responsible for the service known as gale549 in canary.": [
+      "gale549"
+    ],
+    "Identifica los servicios que podrían verse afectados aguas arriba, directa o indirectamente, si falla wolf841.": [
+      "wolf841"
+    ],
+    "Enumera los servicios llamados por sky356 a cualquier profundidad. Incluye los que solo se puedan inferir.": [
+      "sky356"
+    ],
+    "For canary, which downstream services does moss922 use, directly and indirectly?": [
+      "moss922"
+    ],
+    "List all services that call veil913 directly, bypassing any intermediaries.": [
+      "veil913"
+    ],
+    "Si glass691 dejara de funcionar, ¿qué servicios que lo usan podrían verse afectados, incluso a varios saltos de distancia?": [
+      "glass691"
+    ],
+    "Para el relevo de turno, ¿qué servicios aguas arriba podrían verse afectados por un fallo de sky463, incluso a través de intermediarios?": [
+      "sky463"
+    ],
+    "If glass691 went down, which services that use it could be affected, even several hops away?": [
+      "glass691"
+    ],
+    "Identifica el equipo responsable del servicio llamado foil163.": [
+      "foil163"
+    ],
+    "Identifica todos los servicios aguas arriba que podrían verse afectados, aunque sea de forma indirecta, por una caída de shore307.": [
+      "shore307"
+    ],
+    "List all services that depend on rook414 directly or indirectly.": [
+      "rook414"
+    ],
+    "Si retiramos reed773, ¿qué servicios que dependen de él directa o indirectamente podrían verse afectados? Incluye los vínculos inferidos.": [
+      "reed773"
+    ],
+    "Identify all upstream services that a failure of shore307 might affect, even indirectly.": [
+      "shore307"
+    ],
+    "Por favor, proporciona el equipo responsable del servicio llamado arc322.": [
+      "arc322"
+    ],
+    "Show the entire chain of downstream services used by wood381. Include inferred links too.": [
+      "wood381"
+    ],
+    "Enumera los servicios que llaman directamente a owl156 sin pasar por otro servicio.": [
+      "owl156"
+    ],
+    "Identify all upstream services that depend directly or indirectly on owl843.": [
+      "owl843"
+    ],
+    "Please provide a list of services that veil913 directly calls.": [
+      "veil913"
+    ],
+    "Please provide a list of all services that directly call the glass691 service without going through any intermediaries.": [
+      "glass691"
+    ],
+    "In canary, how far upstream could a fox786 outage spread? Name every service along the entire chain.": [
+      "fox786"
+    ],
+    "Find every service that relies on moss922, directly or through a chain of other services.": [
+      "moss922"
+    ],
+    "En canary, identifica todos los servicios aguas arriba que podrían verse afectados directa o indirectamente si fallara rook248.": [
+      "rook248"
+    ]
+  },
+  "ids": [
+    "arc322",
+    "arc661",
+    "bay147",
+    "bay736",
+    "bay758",
+    "box247",
+    "box295",
+    "box305",
+    "box556",
+    "box596",
+    "box803",
+    "cave465",
+    "cave606",
+    "cave920",
+    "clay169",
+    "clay217",
+    "clay332",
+    "clay533",
+    "clay791",
+    "clay997",
+    "coil139",
+    "coil611",
+    "coil682",
+    "coil762",
+    "coil778",
+    "coil856",
+    "cork155",
+    "cork330",
+    "cork724",
+    "cork849",
+    "cork886",
+    "cork929",
+    "cork991",
+    "fern424",
+    "fern471",
+    "fern493",
+    "fern880",
+    "fig780",
+    "flax186",
+    "flax353",
+    "flax429",
+    "flax492",
+    "foil163",
+    "foil313",
+    "foil358",
+    "foil418",
+    "foil839",
+    "foil878",
+    "fox273",
+    "fox786",
+    "fox807",
+    "fox952",
+    "gale321",
+    "gale549",
+    "gale650",
+    "gale932",
+    "gem265",
+    "glass497",
+    "glass691",
+    "glow188",
+    "glow453",
+    "glow811",
+    "gold347",
+    "gold466",
+    "gold605",
+    "gold930",
+    "gold990",
+    "harp102",
+    "harp208",
+    "harp400",
+    "hill441",
+    "hill456",
+    "hill605",
+    "hill749",
+    "isle468",
+    "jay127",
+    "jay134",
+    "jay432",
+    "jay517",
+    "jay958",
+    "jet150",
+    "jet584",
+    "jet595",
+    "kite379",
+    "kite390",
+    "lake125",
+    "lake207",
+    "lake224",
+    "lake382",
+    "lake714",
+    "lake839",
+    "lens344",
+    "lens539",
+    "lens763",
+    "light493",
+    "light495",
+    "light895",
+    "light942",
+    "light948",
+    "light995",
+    "loom410",
+    "loom595",
+    "loop649",
+    "loop751",
+    "lynx289",
+    "map195",
+    "map302",
+    "map815",
+    "mesh424",
+    "mesh488",
+    "mist102",
+    "mist219",
+    "moon126",
+    "moon219",
+    "moon785",
+    "moon820",
+    "moss785",
+    "moss922",
+    "muse144",
+    "muse379",
+    "muse417",
+    "muse442",
+    "muse630",
+    "muse716",
+    "muse897",
+    "muse922",
+    "muse952",
+    "nest151",
+    "nest334",
+    "nest439",
+    "nest843",
+    "oak143",
+    "oak357",
+    "oak360",
+    "orbit109",
+    "orbit513",
+    "orbit538",
+    "owl156",
+    "owl241",
+    "owl518",
+    "owl805",
+    "owl843",
+    "peak163",
+    "peak516",
+    "peak600",
+    "peak885",
+    "pear124",
+    "pear612",
+    "pear911",
+    "pear944",
+    "pear958",
+    "pond596",
+    "port342",
+    "port515",
+    "port567",
+    "port775",
+    "quill407",
+    "quill593",
+    "quill993",
+    "rail115",
+    "rail662",
+    "rail684",
+    "reed629",
+    "reed756",
+    "reed773",
+    "reed862",
+    "ridge175",
+    "ridge310",
+    "ridge471",
+    "ridge525",
+    "ridge567",
+    "ridge950",
+    "rise245",
+    "rise461",
+    "rise987",
+    "rook248",
+    "rook251",
+    "rook283",
+    "rook414",
+    "rook456",
+    "rook516",
+    "rook550",
+    "rook864",
+    "rook915",
+    "shell309",
+    "shell348",
+    "shell392",
+    "shore288",
+    "shore307",
+    "shore561",
+    "shore750",
+    "shore978",
+    "sky356",
+    "sky415",
+    "sky576",
+    "slope221",
+    "slope409",
+    "slope844",
+    "slope877",
+    "slope950",
+    "snow317",
+    "snow410",
+    "snow942",
+    "snow979",
+    "spark300",
+    "spark448",
+    "spark524",
+    "spark587",
+    "spark844",
+    "star349",
+    "star560",
+    "stem209",
+    "stem341",
+    "stem397",
+    "stem697",
+    "stem778",
+    "stem811",
+    "storm182",
+    "storm238",
+    "storm378",
+    "storm787",
+    "storm888",
+    "storm941",
+    "swan105",
+    "swan468",
+    "swan501",
+    "swan877",
+    "teak969",
+    "teak990",
+    "tide421",
+    "tide894",
+    "twig193",
+    "twig645",
+    "veil152",
+    "veil771",
+    "veil913",
+    "vine212",
+    "vine312",
+    "vine591",
+    "wave449",
+    "wave583",
+    "wave626",
+    "wave697",
+    "web358",
+    "well561",
+    "well608",
+    "well806",
+    "wing317",
+    "wing526",
+    "wing696",
+    "wing915",
+    "wolf548",
+    "wolf581",
+    "wolf769",
+    "wolf849",
+    "wood381",
+    "yarn665",
+    "yarn774",
+    "yarn850",
+    "yarn931",
+    "zone663"
+  ]
+}

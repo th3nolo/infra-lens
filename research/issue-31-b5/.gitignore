@@ -1,0 +1,12 @@
+__pycache__/
+tmp/
+tools/*
+!tools/offline.cjs
+artifacts/
+private/
+local/
+inputs/
+results/
+provenance/*.lock.json
+provenance/writer/
+provenance/decisions.json

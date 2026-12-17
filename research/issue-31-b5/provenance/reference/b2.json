@@ -1,0 +1,442 @@
+{
+  "ids": [
+    "acorn42",
+    "aero61",
+    "alpine17",
+    "alpine21",
+    "arch21",
+    "arch39",
+    "ash55",
+    "ash64",
+    "ash66",
+    "atlas45",
+    "atlas76",
+    "bamboo19",
+    "bamboo47",
+    "bamboo66",
+    "bamboo74",
+    "bamboo87",
+    "bay77",
+    "beam14",
+    "bell44",
+    "bell75",
+    "bloom33",
+    "bloom66",
+    "bow23",
+    "brook22",
+    "brook42",
+    "brook49",
+    "brook81",
+    "brush22",
+    "brush70",
+    "cedar14",
+    "cedar37",
+    "cedar89",
+    "clay14",
+    "clay33",
+    "clay54",
+    "cliff68",
+    "cloud11",
+    "cloud48",
+    "cloud54",
+    "cloud81",
+    "coast35",
+    "coast56",
+    "coast84",
+    "coast98",
+    "cobalt18",
+    "cobalt79",
+    "cobalt84",
+    "copper55",
+    "copper88",
+    "cotton16",
+    "cotton41",
+    "cotton66",
+    "dawn12",
+    "dawn34",
+    "dawn56",
+    "dusk37",
+    "dusk63",
+    "fig28",
+    "fig45",
+    "glen25",
+    "glen71",
+    "glen96",
+    "glen98",
+    "glow19",
+    "glow39",
+    "glow40",
+    "glow89",
+    "grove37",
+    "grove66",
+    "grove87",
+    "harbor40",
+    "harbor90",
+    "harbor98",
+    "hazel59",
+    "hazel93",
+    "hill65",
+    "ivy58",
+    "ivy97",
+    "jet27",
+    "kestrel25",
+    "kestrel34",
+    "kestrel47",
+    "kiwi11",
+    "kiwi14",
+    "kiwi35",
+    "kiwi98",
+    "lagoon29",
+    "lagoon45",
+    "lagoon55",
+    "lagoon87",
+    "light36",
+    "light53",
+    "light66",
+    "lily32",
+    "lily39",
+    "lily66",
+    "lily85",
+    "marble50",
+    "marble91",
+    "meadow33",
+    "meadow45",
+    "meadow64",
+    "meadow66",
+    "mesa20",
+    "mesa49",
+    "mesa57",
+    "mesa63",
+    "mesa83",
+    "mist52",
+    "muse86",
+    "nova13",
+    "nova87",
+    "oasis47",
+    "oasis62",
+    "oasis99",
+    "ocean33",
+    "ocean56",
+    "ocean57",
+    "ocean82",
+    "ocean99",
+    "olive10",
+    "orchid27",
+    "orchid92",
+    "orchid94",
+    "peach19",
+    "peach42",
+    "peach48",
+    "peach90",
+    "pebble26",
+    "pebble72",
+    "pepper27",
+    "pepper47",
+    "polo49",
+    "polo50",
+    "pond17",
+    "pond37",
+    "pond58",
+    "pond61",
+    "poppy19",
+    "poppy28",
+    "poppy47",
+    "raven11",
+    "raven25",
+    "ridge37",
+    "rock29",
+    "rock45",
+    "ruby22",
+    "ruby78",
+    "shell50",
+    "shell99",
+    "sky45",
+    "sky59",
+    "spark21",
+    "spark68",
+    "spark69",
+    "spark91",
+    "spruce53",
+    "spruce68",
+    "spruce84",
+    "sun23",
+    "sun35",
+    "sun49",
+    "swift14",
+    "swift53",
+    "swift75",
+    "teal11",
+    "teal44",
+    "teal48",
+    "thorn18",
+    "thorn29",
+    "thorn42",
+    "thorn74",
+    "torch21",
+    "tree32",
+    "tree34",
+    "tree69",
+    "violet79",
+    "violet85",
+    "woods55",
+    "wren48"
+  ],
+  "past": {
+    "What is the p99 latency for meadow45?": [
+      "meadow45"
+    ],
+    "Dime qué servicios dependen de rock45, directamente o a través de otros, y podrían verse afectados si falla.": [
+      "rock45"
+    ],
+    "If tree32 failed, which upstream components could be affected, both directly and indirectly?": [
+      "tree32"
+    ],
+    "For the audit, list all immediate dependents of spruce53, including any inferred ones.": [
+      "spruce53"
+    ],
+    "¿Qué nivel de severidad se asignó al hallazgo F2690?": [
+      "F2690"
+    ],
+    "In canary, how far upstream could a failure of bamboo87 spread? Identify all affected components, even indirect ones.": [
+      "bamboo87"
+    ],
+    "¿Puedes decirme el nivel de severidad asignado al hallazgo F6582?": [
+      "F6582"
+    ],
+    "¿Se está limitando de verdad la tasa de solicitudes a cloud48?": [
+      "cloud48"
+    ],
+    "Is there a way to get from kestrel25 to bloom33 following the arrows?": [
+      "kestrel25",
+      "bloom33"
+    ],
+    "Busca una ruta de lagoon45 a bamboo19 siguiendo el sentido de los enlaces.": [
+      "lagoon45",
+      "bamboo19"
+    ],
+    "What is the severity of the finding with ID F9703?": [
+      "F9703"
+    ],
+    "Which path from lily66 to dawn56 follows the arrows in the fewest hops?": [
+      "lily66",
+      "dawn56"
+    ],
+    "¿Cuál es la latencia p99 medida para spark68?": [
+      "spark68"
+    ],
+    "Could you tell me the severity level assigned to finding F6582?": [
+      "F6582"
+    ],
+    "¿Qué ruta va de lily66 a dawn56 siguiendo las flechas con el menor número de saltos?": [
+      "lily66",
+      "dawn56"
+    ],
+    "¿Con qué nivel de gravedad se evaluó el hallazgo F2706?": [
+      "F2706"
+    ],
+    "Who is the recorded owner of ash64?": [
+      "ash64"
+    ],
+    "Para esta auditoría, ¿a quién pertenece el componente dusk63 según los registros?": [
+      "dusk63"
+    ],
+    "Encuentra el camino más corto que va de woods55 a cotton16 en el entorno canary.": [
+      "woods55",
+      "cotton16"
+    ],
+    "What severity level was assigned to finding F2690?": [
+      "F2690"
+    ],
+    "Identify all components that rely on kestrel47 without an intermediary, even if the link is inferred.": [
+      "kestrel47"
+    ],
+    "¿Hay forma de llegar desde kestrel25 hasta bloom33 siguiendo las flechas?": [
+      "kestrel25",
+      "bloom33"
+    ],
+    "Según la auditoría, ¿qué gravedad tiene el hallazgo con ID F9850?": [
+      "F9850"
+    ],
+    "Encuentra el camino dirigido más corto desde arch39 hasta bow23.": [
+      "arch39",
+      "bow23"
+    ],
+    "¿Puedes consultar quién es responsable del componente sky59 para el lanzamiento?": [
+      "sky59"
+    ],
+    "Calculate the shortest route from glow19 to lily32 respecting link direction.": [
+      "glow19",
+      "lily32"
+    ],
+    "What components depend directly on ivy58? Include inferred links too.": [
+      "ivy58"
+    ],
+    "Can you look up the owner of component sky59 for the release?": [
+      "sky59"
+    ],
+    "Does harbor98 actually enforce limits on the request rate?": [
+      "harbor98"
+    ],
+    "Determine whether a directed route exists from tree69 to bell44 in canary.": [
+      "tree69",
+      "bell44"
+    ],
+    "Determina si existe una ruta dirigida de tree69 a bell44 en canary.": [
+      "tree69",
+      "bell44"
+    ],
+    "Identifica todos los componentes que dependen de kestrel47 sin intermediarios, aunque el vínculo sea una inferencia.": [
+      "kestrel47"
+    ],
+    "¿Cuál es el nivel de gravedad del hallazgo con ID F9703?": [
+      "F9703"
+    ],
+    "Which team owns torch21 in canary?": [
+      "torch21"
+    ],
+    "¿Me indicas la gravedad del hallazgo identificado como F7941?": [
+      "F7941"
+    ],
+    "¿Quién figura como responsable de ash64?": [
+      "ash64"
+    ],
+    "Traza un camino dirigido que vaya de spark21 a brook42.": [
+      "spark21",
+      "brook42"
+    ],
+    "Is rate limiting active for ocean57?": [
+      "ocean57"
+    ],
+    "Para la auditoría, enumera los servicios que dependen de spruce53 de forma directa, incluidas las dependencias inferidas.": [
+      "spruce53"
+    ],
+    "What is the measured p99 latency for spark68?": [
+      "spark68"
+    ],
+    "¿A quién señala el sistema como responsable del componente nova87?": [
+      "nova87"
+    ],
+    "¿Qué valor se ha medido para el percentil 99 de latencia de bamboo74?": [
+      "bamboo74"
+    ],
+    "What team has ownership of pepper27?": [
+      "pepper27"
+    ],
+    "How severe is the finding with ID F9850 according to the audit?": [
+      "F9850"
+    ],
+    "Is the rate of requests to orchid27 being limited in practice?": [
+      "orchid27"
+    ],
+    "Could you provide the severity of the finding with ID F7941?": [
+      "F7941"
+    ],
+    "¿Podrías proporcionar el nivel de gravedad del hallazgo con ID F7865?": [
+      "F7865"
+    ],
+    "¿Aplica harbor98 en la práctica límites a la frecuencia de las solicitudes?": [
+      "harbor98"
+    ],
+    "Find a route from lagoon45 to bamboo19 along directed links.": [
+      "lagoon45",
+      "bamboo19"
+    ],
+    "En canary, ¿qué componentes usan cobalt18 directamente? Incluye las llamadas inferidas.": [
+      "cobalt18"
+    ],
+    "Who does the system list as the owner of component nova87?": [
+      "nova87"
+    ],
+    "What severity level was finding F2706 assessed at?": [
+      "F2706"
+    ],
+    "¿Qué latencia p99 tiene meadow45?": [
+      "meadow45"
+    ],
+    "Who is on record as owning component brush70?": [
+      "brush70"
+    ],
+    "¿Podrías darme la medición de latencia p99 de ocean82?": [
+      "ocean82"
+    ],
+    "Si fallara tree32, ¿qué componentes aguas arriba podrían verse afectados directa o indirectamente?": [
+      "tree32"
+    ],
+    "Could you provide the severity level of the finding with ID F7865?": [
+      "F7865"
+    ],
+    "What is the measured 99th percentile of latency for bamboo74?": [
+      "bamboo74"
+    ],
+    "En canary, ¿hasta dónde podría propagarse un fallo de bamboo87 aguas arriba? Identifica todos los componentes que podrían verse afectados, incluso indirectamente.": [
+      "bamboo87"
+    ],
+    "Name all services that rely on rock45, directly or through other services, and might be affected by its failure.": [
+      "rock45"
+    ],
+    "¿Qué equipo está a cargo de pepper27?": [
+      "pepper27"
+    ],
+    "Find the shortest directed path from arch39 to bow23.": [
+      "arch39",
+      "bow23"
+    ],
+    "Trace a directed path going from spark21 to brook42.": [
+      "spark21",
+      "brook42"
+    ],
+    "List every direct or indirect dependent that might be impacted by the failure of ruby78.": [
+      "ruby78"
+    ],
+    "¿Está activa la limitación de la tasa de peticiones en ocean57?": [
+      "ocean57"
+    ],
+    "For this audit, who has ownership of component dusk63 according to the records?": [
+      "dusk63"
+    ],
+    "¿Qué equipo es responsable de torch21 en canary?": [
+      "torch21"
+    ],
+    "In canary, which components use cobalt18 directly? Include inferred callers.": [
+      "cobalt18"
+    ],
+    "¿Quién aparece como responsable del componente brush70?": [
+      "brush70"
+    ],
+    "¿Puedes proporcionar el nivel de severidad del hallazgo F9450?": [
+      "F9450"
+    ],
+    "Find the shortest path leading from woods55 to cotton16 in the canary environment.": [
+      "woods55",
+      "cotton16"
+    ],
+    "Calcula la ruta más corta desde glow19 hasta lily32 respetando el sentido de los enlaces.": [
+      "glow19",
+      "lily32"
+    ],
+    "Enumera todos los componentes que dependen directa o indirectamente de ruby78 y podrían verse afectados si falla.": [
+      "ruby78"
+    ],
+    "Can you provide the severity level of finding F9450?": [
+      "F9450"
+    ],
+    "Could you provide the p99 latency measurement for ocean82?": [
+      "ocean82"
+    ],
+    "¿Qué componentes dependen directamente de ivy58? Incluye también los vínculos inferidos.": [
+      "ivy58"
+    ],
+    "¿Se limita en la práctica la cantidad de peticiones por unidad de tiempo en orchid27?": [
+      "orchid27"
+    ],
+    "Are requests to cloud48 actually being rate limited?": [
+      "cloud48"
+    ],
+    "For the audit, who is listed as the owner of harbor90?": [
+      "harbor90"
+    ],
+    "Para la auditoría, ¿quién consta como titular de harbor90?": [
+      "harbor90"
+    ]
+  }
+}

@@ -1,0 +1,496 @@
+{
+  "ids": [
+    "acacia-harbor",
+    "acacia_olive",
+    "acorn239",
+    "agate644",
+    "agate_agate",
+    "albatross-pine",
+    "albatross902",
+    "amber_lotus",
+    "anchor-basil",
+    "angel",
+    "anvil",
+    "ash780",
+    "ash_acorn",
+    "atlas-harbor",
+    "bamboo",
+    "basil455",
+    "bison-grape",
+    "blossom",
+    "bronze",
+    "bronze-stone",
+    "brook",
+    "cabin650",
+    "cedar-magnolia",
+    "cherry-silver",
+    "cherry_falcon",
+    "chestnut",
+    "chestnut_opal",
+    "cider",
+    "cider_arrow",
+    "cider_mint",
+    "cinnamon-stone",
+    "cobalt873",
+    "cobalt946",
+    "cobalt_jade",
+    "comet-anchor",
+    "copper",
+    "copper-jade",
+    "copper-pear",
+    "coral-flint",
+    "creek-robin",
+    "cricket266",
+    "cypress666",
+    "cypress_owl",
+    "daisy-angel",
+    "daisy-deer",
+    "daisy-pelican",
+    "daisy872",
+    "daisy_mirror",
+    "dawn",
+    "deer504",
+    "dolphin891",
+    "dolphin_lotus",
+    "dune_beacon",
+    "dune_copper",
+    "ember",
+    "ember228",
+    "ember_grape",
+    "falcon-garnet",
+    "falcon80",
+    "feather",
+    "feather_lilac",
+    "flint",
+    "flower",
+    "fog_ebony",
+    "fox",
+    "gale-almond",
+    "garnet32",
+    "ginger-sage",
+    "glacier167",
+    "glacier937",
+    "goose581",
+    "goose_stone",
+    "granite165",
+    "granite452",
+    "granite_ginger",
+    "grape-gale",
+    "heather352",
+    "heron_whale",
+    "holly",
+    "horse",
+    "iris",
+    "island-lilac",
+    "island-stone",
+    "ivory",
+    "ivory_raven",
+    "jade_eagle",
+    "jasmine737",
+    "jasmine_horse",
+    "kingfisher-tiger",
+    "kingfisher947",
+    "lagoon",
+    "lemon",
+    "lily_briar",
+    "lime-bison",
+    "lime_cabin",
+    "lotus550",
+    "lynx-almond",
+    "lynx_drift",
+    "magnolia-cinnamon",
+    "maple452",
+    "marble",
+    "meadow_pine",
+    "melon21",
+    "melon_horse",
+    "mirror-oasis",
+    "mirror_atlas",
+    "mirror_lime",
+    "mist609",
+    "moon_drift",
+    "moss_copper",
+    "nectar",
+    "nectar_topaz",
+    "night",
+    "oak-granite",
+    "olive",
+    "olive_tulip",
+    "onyx",
+    "otter859",
+    "owl905",
+    "palm830",
+    "panda_cherry",
+    "panda_violet",
+    "peach",
+    "peach-bison",
+    "peach892",
+    "pebble",
+    "pebble_peach",
+    "pelican",
+    "pelican128",
+    "pepper",
+    "plum-drift",
+    "poppy161",
+    "quartz-granite",
+    "quartz-orchid",
+    "raven",
+    "reef",
+    "reef735",
+    "robin",
+    "rose-maple",
+    "ruby",
+    "sage-owl",
+    "salmon",
+    "sandal-zephyr",
+    "silver-falcon",
+    "sparrow949",
+    "spruce",
+    "spruce334",
+    "stone-moss",
+    "sun",
+    "sun823",
+    "swan",
+    "swan_bronze",
+    "swan_plum",
+    "thyme",
+    "thyme-ginger",
+    "tiger-pear",
+    "tiger295",
+    "tiger_kingfisher",
+    "topaz664",
+    "walnut_albatross",
+    "whale",
+    "whale_acorn"
+  ],
+  "past": {
+    "Para el despliegue, ¿puedes indicar todos los servicios que tiger_kingfisher utiliza directamente, incluidos los inferidos?": [
+      "tiger_kingfisher"
+    ],
+    "Does acorn239 call agate644 directly? Show the shortest path with both endpoints.": [
+      "acorn239",
+      "agate644"
+    ],
+    "What is the shortest directed route from dune_copper to whale_acorn, intermediate services included?": [
+      "dune_copper",
+      "whale_acorn"
+    ],
+    "What is the shortest path from reef735 to granite452?": [
+      "reef735",
+      "granite452"
+    ],
+    "I am checking for a direct connection. Give the shortest directed path from swan_plum to cider_arrow, including both endpoints.": [
+      "swan_plum",
+      "cider_arrow"
+    ],
+    "Para esta integración, ¿con qué servicios se comunica reef de forma directa, aunque la llamada sea inferida?": [
+      "reef"
+    ],
+    "List all downstream services called by reef directly and indirectly.": [
+      "reef"
+    ],
+    "Enumera el camino dirigido más corto de spruce a chestnut.": [
+      "spruce",
+      "chestnut"
+    ],
+    "¿Cuál es el recorrido dirigido más corto de dune_copper a whale_acorn, incluidos los servicios intermedios?": [
+      "dune_copper",
+      "whale_acorn"
+    ],
+    "In canary, what are the immediate outgoing dependencies of swan_plum during deployment?": [
+      "swan_plum"
+    ],
+    "¿Qué identificadores de servicio recorreríamos, en orden, en una ruta con el mínimo de saltos de thyme a salmon?": [
+      "thyme",
+      "salmon"
+    ],
+    "¿Cuál es la ruta dirigida más corta de oak-granite a gale-almond?": [
+      "oak-granite",
+      "gale-almond"
+    ],
+    "For this integration, which services does reef contact directly, even if a call is inferred?": [
+      "reef"
+    ],
+    "¿Puedes nombrar los servicios a los que el propio amber_lotus llama directamente, incluidos los inferidos?": [
+      "amber_lotus"
+    ],
+    "En el contexto del despliegue, ¿cuáles son las dependencias salientes inmediatas de island-lilac?": [
+      "island-lilac"
+    ],
+    "For the upgrade, who calls reef735 without an intermediary? Include possible callers inferred from the snapshot.": [
+      "reef735"
+    ],
+    "En el entorno canary, muestra los servicios a los que sparrow949 llama en un salto. Incluye los enlaces inferidos.": [
+      "sparrow949"
+    ],
+    "For the on-call handover, which services depend directly on bison-grape? Count inferred dependencies too.": [
+      "bison-grape"
+    ],
+    "¿Qué servicios tienen una dependencia directa de blossom, aunque solo sea inferida?": [
+      "blossom"
+    ],
+    "Para la actualización, ¿qué servicios llaman directamente a acorn239, incluidos los que se hayan inferido?": [
+      "acorn239"
+    ],
+    "In canary, identify every service that depends on plum-drift without going through another service, including inferred links.": [
+      "plum-drift"
+    ],
+    "Enumera los servicios a los que llama melon21 sin intermediarios, incluidas las llamadas inferidas.": [
+      "melon21"
+    ],
+    "Antes del despliegue, ¿qué servicios reciben llamadas directamente de marble?": [
+      "marble"
+    ],
+    "In the canary environment, show the services that sparrow949 calls in one hop. Include inferred links.": [
+      "sparrow949"
+    ],
+    "Find the shortest path from palm830 to albatross902 and include each service along the way.": [
+      "palm830",
+      "albatross902"
+    ],
+    "Para revisar el diseño, ¿qué secuencia de servicios lleva de panda_cherry a cypress_owl en el menor número de saltos?": [
+      "panda_cherry",
+      "cypress_owl"
+    ],
+    "Which services call anvil_harbor in one hop?": [
+      "anvil_harbor"
+    ],
+    "Para la actualización, ¿quién llama a reef735 sin intermediarios? Incluye los posibles servicios que se infieren de la captura.": [
+      "reef735"
+    ],
+    "En canary, determina la ruta dirigida más corta que lleva de lynx-almond a cedar-magnolia.": [
+      "lynx-almond",
+      "cedar-magnolia"
+    ],
+    "In canary, which services might be affected upstream if acorn239 failed? Include direct and indirect dependents.": [
+      "acorn239"
+    ],
+    "In the canary environment, what is the shortest route leading from robin to whale?": [
+      "robin",
+      "whale"
+    ],
+    "Which services are direct callers of olive_tulip, including those inferred?": [
+      "olive_tulip"
+    ],
+    "In canary, I need to check for a direct call. Can you provide the shortest path from melon21 to granite165?": [
+      "melon21",
+      "granite165"
+    ],
+    "Para comprobar si hay un enlace directo, ¿cuál es el recorrido más corto desde amber_lotus hasta ash_acorn?": [
+      "amber_lotus",
+      "ash_acorn"
+    ],
+    "¿Cuál es el camino más corto desde reef735 hasta granite452?": [
+      "reef735",
+      "granite452"
+    ],
+    "What are the immediate outgoing dependencies of the island-lilac in the context of deployment?": [
+      "island-lilac"
+    ],
+    "What is the shortest directed path from oak-granite to gale-almond?": [
+      "oak-granite",
+      "gale-almond"
+    ],
+    "Before deployment, what services are on the receiving end of calls straight from marble?": [
+      "marble"
+    ],
+    "For the risk review, which downstream services does blossom call, including indirect and inferred calls?": [
+      "blossom"
+    ],
+    "¿Puedes trazar el camino dirigido más corto entre peach-bison y comet-anchor en ese sentido?": [
+      "peach-bison",
+      "comet-anchor"
+    ],
+    "En canary, ¿cuáles son las dependencias salientes inmediatas de swan_plum durante el despliegue?": [
+      "swan_plum"
+    ],
+    "En el entorno canary, ¿cuál es el camino más corto que va de robin a whale?": [
+      "robin",
+      "whale"
+    ],
+    "Enumera los servicios que llaman a spruce directamente, incluidos los que se deducen de los datos.": [
+      "spruce"
+    ],
+    "In canary, which services call lotus550 directly? Include inferred calls.": [
+      "lotus550"
+    ],
+    "For triage, what are the immediate callers of eagle301, including any inferred ones?": [
+      "eagle301"
+    ],
+    "Para el cambio de guardia, ¿qué servicios dependen directamente de bison-grape? Cuenta también las dependencias inferidas.": [
+      "bison-grape"
+    ],
+    "Al preparar el despliegue, ¿cuáles son las dependencias salientes inmediatas de feather_lilac?": [
+      "feather_lilac"
+    ],
+    "¿Qué servicios llaman a anvil_harbor en un solo salto?": [
+      "anvil_harbor"
+    ],
+    "Enumera todos los servicios aguas abajo a los que reef llama directa e indirectamente.": [
+      "reef"
+    ],
+    "List the services that call spruce directly, including inferred callers.": [
+      "spruce"
+    ],
+    "In canary, what services does moon_drift call directly without any intermediaries?": [
+      "moon_drift"
+    ],
+    "Muéstrame el recorrido con menos saltos dirigidos de sage-owl a albatross-pine.": [
+      "sage-owl",
+      "albatross-pine"
+    ],
+    "¿Cuáles son los servicios que invocan a olive_tulip de forma directa, incluidos los que se han inferido?": [
+      "olive_tulip"
+    ],
+    "Identifica la ruta más corta desde acacia_olive hasta pebble_peach y enumera los servicios en orden.": [
+      "acacia_olive",
+      "pebble_peach"
+    ],
+    "What is the sequence of service IDs from magnolia-cinnamon to atlas-harbor with the fewest directed hops for the design change?": [
+      "magnolia-cinnamon",
+      "atlas-harbor"
+    ],
+    "¿A qué servicios llama granite_thyme sin intermediarios, incluidas las llamadas inferidas?": [
+      "granite_thyme"
+    ],
+    "¿Qué depende de ginger-sage a un solo salto de distancia, incluidos los servicios inferidos?": [
+      "ginger-sage"
+    ],
+    "Identify the shortest path from acacia_olive to pebble_peach, listing the services in order.": [
+      "acacia_olive",
+      "pebble_peach"
+    ],
+    "Which services have a direct dependency on blossom, even if it is only inferred?": [
+      "blossom"
+    ],
+    "What are the immediate outgoing dependencies of feather_lilac as we prepare to deploy?": [
+      "feather_lilac"
+    ],
+    "¿Qué servicios aguas arriba de reef735 dependen directa o indirectamente de él?": [
+      "reef735"
+    ],
+    "En canary, ¿qué servicios llaman directamente a lotus550? Incluye las llamadas inferidas.": [
+      "lotus550"
+    ],
+    "Para revisar el riesgo, ¿a qué servicios aguas abajo llama blossom, incluidas las llamadas indirectas e inferidas?": [
+      "blossom"
+    ],
+    "En canary, ¿cuál es la ruta más corta desde marble hasta copper siguiendo las flechas?": [
+      "marble",
+      "copper"
+    ],
+    "What services does granite_thyme call without any intermediaries, including inferred calls?": [
+      "granite_thyme"
+    ],
+    "En canary, ¿a qué servicios llama moon_drift directamente sin intermediarios?": [
+      "moon_drift"
+    ],
+    "Traza la cadena de llamadas más corta desde ivory hasta lemon, incluidos el primer servicio y el último.": [
+      "ivory",
+      "lemon"
+    ],
+    "Can you name the services amber_lotus itself calls directly, including the inferred ones?": [
+      "amber_lotus"
+    ],
+    "En canary, identifica los servicios que dependen de plum-drift sin pasar por otro servicio, incluidos los vínculos inferidos.": [
+      "plum-drift"
+    ],
+    "Can you trace the shortest directed path from peach-bison to comet-anchor?": [
+      "peach-bison",
+      "comet-anchor"
+    ],
+    "List the services that melon21 calls without an intermediary, including inferred calls.": [
+      "melon21"
+    ],
+    "¿Llama acorn239 directamente a agate644? Muestra la ruta más corta con ambos extremos.": [
+      "acorn239",
+      "agate644"
+    ],
+    "In canary, determine the shortest directed route that leads from lynx-almond to cedar-magnolia.": [
+      "lynx-almond",
+      "cedar-magnolia"
+    ],
+    "Estoy comprobando si hay una conexión directa. Dame el camino dirigido más corto de swan_plum a cider_arrow, con ambos extremos.": [
+      "swan_plum",
+      "cider_arrow"
+    ],
+    "En canary, ¿qué servicios aguas arriba podrían verse afectados si fallara acorn239? Incluye los que dependan de él directa o indirectamente.": [
+      "acorn239"
+    ],
+    "For the design review, which sequence of services gets from panda_cherry to cypress_owl in the fewest hops?": [
+      "panda_cherry",
+      "cypress_owl"
+    ],
+    "¿A qué servicios llama cider directamente, incluidos los que se hayan inferido?": [
+      "cider"
+    ],
+    "In canary, what is the shortest path from marble to copper following the arrows?": [
+      "marble",
+      "copper"
+    ],
+    "To check for a direct link, what is the shortest route from amber_lotus to ash_acorn?": [
+      "amber_lotus",
+      "ash_acorn"
+    ],
+    "Para el cambio de diseño, ¿qué secuencia de identificadores de servicio va de magnolia-cinnamon a atlas-harbor con el menor número de saltos dirigidos?": [
+      "magnolia-cinnamon",
+      "atlas-harbor"
+    ],
+    "En canary, necesito comprobar si hay una llamada directa. ¿Puedes darme el camino más corto de melon21 a granite165?": [
+      "melon21",
+      "granite165"
+    ],
+    "Si hay un camino dirigido de cypress666 a owl905, ¿cuál es el más corto?": [
+      "cypress666",
+      "owl905"
+    ],
+    "Encuentra el camino más corto de palm830 a albatross902 e incluye todos los servicios del trayecto.": [
+      "palm830",
+      "albatross902"
+    ],
+    "What depends on ginger-sage just one hop away, including any inferred services?": [
+      "ginger-sage"
+    ],
+    "What service IDs would we visit in order on a minimum-hop route from thyme to salmon?": [
+      "thyme",
+      "salmon"
+    ],
+    "Show me the path with the fewest directed hops from sage-owl to albatross-pine.": [
+      "sage-owl",
+      "albatross-pine"
+    ],
+    "What services upstream of reef735 depend on it directly or indirectly?": [
+      "reef735"
+    ],
+    "Who uses oak-granite directly? Include services where the relationship is inferred.": [
+      "oak-granite"
+    ],
+    "What services does cider directly call, including any inferred ones?": [
+      "cider"
+    ],
+    "For the deployment, can you provide all services tiger_kingfisher uses directly, including inferred ones?": [
+      "tiger_kingfisher"
+    ],
+    "Trace the shortest chain of calls from ivory to lemon, including the first and last services.": [
+      "ivory",
+      "lemon"
+    ],
+    "If there is a directed path from cypress666 to owl905, what is the shortest one?": [
+      "cypress666",
+      "owl905"
+    ],
+    "What services call acorn239 directly, including inferred callers?": [
+      "acorn239"
+    ],
+    "List the shortest directed path from spruce to chestnut.": [
+      "spruce",
+      "chestnut"
+    ],
+    "¿Quién usa oak-granite directamente? Incluye los servicios cuya relación sea inferida.": [
+      "oak-granite"
+    ],
+    "Para el diagnóstico, ¿qué servicios llaman de forma directa a eagle301, incluidos los inferidos?": [
+      "eagle301"
+    ]
+  }
+}
