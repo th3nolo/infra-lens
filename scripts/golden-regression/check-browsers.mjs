@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,10 +33,25 @@ function chromium() {
   const spec = join(dir, "chromium.json");
   run(...trace, "--v8-revision", v8.revision, "--out", spec);
   assert.deepEqual(json(spec).project.repos.map(repo => repo.head), [chrome.revision, v8.revision]);
+  const inventory = join(dir, "inventory.json");
+  const auto = join(dir, "chromium-auto.json");
+  writeFileSync(inventory, JSON.stringify({ version: 1, repositories: repos.map(r => ({
+    repo: r.repo, checkout: join(input, r.folder), revision: r.revision,
+  })) }));
+  run("chromium-trace", join(input, chrome.folder), "--revision", chrome.revision,
+    "--inventory", inventory, "--symbol", "v8::Isolate::Allocate", "--out", auto);
+  const automatic = json(auto);
+  assert.equal(automatic.evidence.chromium.resolution, "committed-deps-and-authorized-inventory");
+  assert.deepEqual(automatic.project.repos, json(spec).project.repos);
+  assert.deepEqual(automatic.environments, json(spec).environments);
+  assert.deepEqual(automatic.views, json(spec).views);
+
   const gn = path(spec, "gn", "gin", "definition");
   assert.equal(gn.hopCount, 4);
   assert.equal(gn.edges[0].evidence.mount.evidence.blob, chrome.blobs.DEPS);
   assert.equal(gn.edges[1].evidence.guardStatus, "not-evaluated");
+  assert.deepEqual(path(auto, "gn", "gin", "definition"), gn);
+  archivedPath(auto, "gn", "gin", "definition", gn);
   const p = path(spec, "source-call", "caller", "definition");
   assert.ok(p.found && p.hopCount === 1);
   const e = p.edges[0].evidence;
@@ -44,7 +59,8 @@ function chromium() {
   assert.equal(e.blob, chrome.blobs["gin/isolate_holder.cc"]);
   assert.equal(e.definition.line, 9990);
   assert.equal(e.definition.blob, v8.blobs["src/api/api.cc"]);
-  archivedPath(spec, "source-call", "caller", "definition", p);
+  assert.deepEqual(path(auto, "source-call", "caller", "definition"), p);
+  archivedPath(auto, "source-call", "caller", "definition", p);
   assert.equal(path(spec, "source-call", "definition", "caller").found, false);
   assert.equal(path(spec, "source-call", "gin", "definition").reason, "outside-view");
   const wrongSpec = join(dir, "wrong-pin.json");
@@ -54,8 +70,8 @@ function chromium() {
   assert.equal(rejected.status, "unknown");
   assert.match(rejected.reason, /v8-revision-does-not-match-deps/);
   assert.equal(existsSync(wrongSpec), false);
-  execFileSync(process.execPath, [validator, spec, "--strict"], opts);
-  console.log("Chromium/V8: declared GN trail and separate directed C++ witness; wrong pin rejected");
+  for (const snapshot of [spec, auto]) execFileSync(process.execPath, [validator, snapshot, "--strict"], opts);
+  console.log("Chromium/V8: pin discovered from DEPS; directed CLI/read-only MCP witness; wrong pin rejected");
 }
 
 function firefox() {

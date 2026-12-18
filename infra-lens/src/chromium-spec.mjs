@@ -34,20 +34,28 @@ function graph(name, entries, links) {
   };
 }
 
-export function chromiumSpec(chromium, v8, revision, v8Revision) {
-  if (![chromium, v8].every(p => typeof p === "string" && p.trim())
-      || ![revision, v8Revision].every(r => typeof r === "string" && COMMIT.test(r))) {
-    throw Error("Expected Chromium and V8 local Git roots and two full lowercase commit IDs.");
+export function chromiumSpec(chromium, v8, revision, v8Revision, { inventory, symbol } = {}) {
+  const local = p => typeof p === "string" && p.trim();
+  const pinned = r => typeof r === "string" && COMMIT.test(r);
+  if (!local(chromium) || !pinned(revision)) throw Error("Expected a Chromium Git root and full lowercase commit.");
+  const automatic = inventory !== undefined;
+  if (automatic ? !local(inventory) || !local(symbol) || v8 !== undefined || v8Revision !== undefined
+    : !local(v8) || !pinned(v8Revision) || symbol !== undefined) {
+    throw Error("Use either --inventory <file.json> --symbol <name> or --v8 <repo> --v8-revision <commit>.");
   }
-  const result = spawnSync("python3", ["-I", READER, resolve(chromium), "--v8", resolve(v8),
-    "--revision", revision, "--v8-revision", v8Revision], { encoding: "utf8", timeout: 90_000, maxBuffer: 128_000 });
-  const identity = { chromiumCommit: revision, v8Commit: v8Revision };
-  const unknown = reason => ({ ...identity, status: "unknown", reason, scope: SCOPE });
+  const input = automatic ? ["--inventory", resolve(inventory), "--symbol=" + symbol]
+    : ["--v8", resolve(v8), "--v8-revision", v8Revision];
+  const result = spawnSync("python3", ["-I", READER, resolve(chromium), "--revision", revision, ...input],
+    { encoding: "utf8", timeout: 90_000, maxBuffer: 128_000 });
+  let identity = { chromiumCommit: revision, v8Commit: v8Revision ?? null };
+  const unknown = (reason, pin) => ({ ...identity, status: "unknown", reason, scope: SCOPE, ...(pin ? { pin } : {}) });
   if (result.error?.code === "ENOENT") return unknown("python3-unavailable");
   if (result.error?.code === "ETIMEDOUT") return unknown("chromium-reader-timeout");
   if (result.status !== 0 || result.error) return unknown("chromium-reader-failed");
   const receipt = JSON.parse(result.stdout);
-  if (receipt.status !== "declared") return unknown(receipt.reason);
+  if (automatic) identity = { ...identity, v8Commit: receipt.v8Commit };
+  if (receipt.status !== "declared") return unknown(receipt.reason, automatic ? receipt.pin : undefined);
+  v8Revision = identity.v8Commit;
 
   const build = graph("GN declarations", [
     ["gin", "//gin:gin", "Chromium", "gin/BUILD.gn"],
@@ -77,7 +85,8 @@ export function chromiumSpec(chromium, v8, revision, v8Revision) {
     views: { "source-call": { ...source, title: source.name, parentEnv: "gn" } },
     flowLabels: { all: "All", build: "Static evidence" },
     findings: [],
-    evidence: { chromium: { ...identity, status: receipt.status, scope: SCOPE, pin: receipt.pin } },
+    evidence: { chromium: { ...identity, status: receipt.status, scope: SCOPE, pin: receipt.pin,
+      ...(automatic ? { resolution: receipt.resolution, symbol } : {}) } },
     markdownSections: [{ id: "scope", title: "Scope", md: SCOPE },
       { id: "source-receipts", title: "Immutable source citations", md: references.map(ref => "- " + citation(ref)).join("\n") }],
   };

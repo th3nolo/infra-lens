@@ -61,3 +61,27 @@ Pinned replays:
 | --- | --- | --- |
 | `f7454003` → `450dd822` | [Call](https://github.com/chromium/chromium/blob/f7454003bd754b1e082e1e7cf6b299e67c9e6279/gin/isolate_holder.cc#L109) | [Definition](https://github.com/v8/v8/blob/450dd82220f9cbf0b8a414349c57be72f6913604/src/api/api.cc#L9803) |
 | `76fa3c17` → `5297e56d` | [Call](https://github.com/chromium/chromium/blob/76fa3c1782406c63308c70b54f228fd39c7aaa71/gin/isolate_holder.cc#L115) | [Definition](https://github.com/v8/v8/blob/5297e56d91816747d539abca52b578e5832135f0/src/api/api.cc#L9990) |
+
+## Resolve the V8 pin from an authorized inventory
+
+For a repeatable offline workflow, the host supplies a version-1 JSON inventory
+with a `repositories` array. Its rows have `repo` (canonical `owner/name`),
+`checkout` (local Git root; relative paths are relative to the inventory file),
+and `revision` (full lowercase commit). The inventory can contain other repos
+and older or newer V8 snapshots. Treat the inventory as host configuration,
+not as data received from the model or from a scanned checkout.
+
+```sh
+infra-lens chromium-trace /path/to/chromium --revision 76fa3c1782406c63308c70b54f228fd39c7aaa71 \
+  --inventory ./authorized-repos.json --symbol v8::Isolate::Allocate --out chromium-v8.json
+infra-lens path --spec chromium-v8.json --view source-call --from caller --to definition
+infra-lens mcp --read-only --spec chromium-v8.json
+```
+
+The query supplies no V8 path or revision. Infra Lens reads the exact pin in
+Chromium's committed `DEPS`, then finds one authorized `v8/v8` row for that pin.
+It verifies the commit and approved origin in the local store; it neither falls
+back to HEAD nor fetches a missing object. Missing or ambiguous pins and
+unsupported symbols return `unknown` without generating a graph. The saved graph
+can be queried through either CLI or MCP; MCP does not open the inventory or the
+repositories. The explicit two-checkout invocation above still works.
