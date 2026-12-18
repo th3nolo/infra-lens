@@ -1,5 +1,11 @@
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+
+const setupReader = fileURLToPath(new URL("../bin/setup-declarations.py", import.meta.url));
 // This is declaration evidence, not package resolution or runtime analysis.
 export const manifestPath = /(?:^|\/)(?:package\.json|composer\.json|pyproject\.toml|Cargo\.toml|Pipfile|go\.mod|requirements[^/]*\.txt|requirements\/[^/]+\.txt)$/i;
+export const isSetupDeclaration = path => path === "setup.py";
 export const pinPath = /(?:^|\/)\.nvmrc$|^LLAMA_CPP_VERSION$/;
 const pkg = /^[\w@./+-]+$/;
 const rowLines = text => text.split(/\r?\n/u);
@@ -148,7 +154,18 @@ export function readDependencyDeclarations(path, text) {
     const sites = [...new Set([line, valueLine])].map(at => site(path, at, rows[at - 1]));
     declarations.push({kind, ...rest, sites});
   };
-  if (/\.json$/u.test(path)) jsonDeclarations(path, text, emit);
+  if (isSetupDeclaration(path)) {
+    if (Buffer.byteLength(text) > 64 * 1024) return declarations;
+    const result = spawnSync("python3", ["-I", "-B", setupReader], {
+      input: text, cwd: tmpdir(), encoding: "utf8", timeout: 2000,
+      maxBuffer: 256 * 1024, windowsHide: true, env: {PATH: process.env.PATH},
+    });
+    if (result.status !== 0) return declarations;
+    for (const {requirement, line, scope} of JSON.parse(result.stdout)) {
+      const parsed = pep(requirement);
+      if (parsed && rows[line - 1]?.includes(requirement)) emit({...parsed, line, scope});
+    }
+  } else if (/\.json$/u.test(path)) jsonDeclarations(path, text, emit);
   else if (/(?:\.toml|Pipfile)$/u.test(path)) tomlDeclarations(path, rows, emit);
   else if (path.endsWith("go.mod")) goDeclarations(rows, emit);
   else if (pinPath.test(path)) {

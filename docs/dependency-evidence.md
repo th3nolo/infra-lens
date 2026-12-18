@@ -14,6 +14,16 @@ The dependencies block contains nodes, edges, nameMatches, and gitlink availabil
 
 Supported manifest declarations include JSON package dependency sections (and Composer require/require-dev), Go require, Cargo dependency tables, Pipfile packages, Python project/optional/build requirements and literal requirement lines. The evidence layer is a static reader for those forms, not a general TOML or Git config interpreter; unsupported/ambiguous forms stay unproven. A literal version is reported without evaluating it. Runtime pins include .nvmrc and package.json engines.node, plus the known Ollama LLAMA_CPP_VERSION root pin. A present declaration is not evidence that a dependency was installed, built, used or shipped.
 
+With Python 3 available, root `setup.py` can provide bounded static evidence: literal
+`install_requires` / `extras_require` and the recognized lookup-list pattern
+used by Transformers. The isolated helper parses the source AST from stdin
+without importing or executing the file. It does not resolve dynamic values,
+arbitrary aliases or control flow. Inputs larger than 64 KiB, unsupported
+shapes, or unavailable Python yield no `setup.py` declarations. The pin
+`260ff4cbf5dffd77e001d4fd5f09fea2bd662dd7` in Transformers declares
+`torch>=2.6` at `setup.py:143` under the optional Torch extra; it does not
+mean every installation includes PyTorch.
+
 Submodule URLs and optional branches are read from the local .gitmodules file, not executed. Gitlink revisions are read from an already available local Git tree only after analyzed bytes can be associated with a commit. A dirty scan or source archive can describe the files actually read, but has no pinned gitlink claims. A repo path containing an empty submodule checkout still has a declaration. Relative/custom URLs remain unresolved unless explicitly mapped; unmatched gitlinks never acquire guessed URLs.
 
 The layer includes declaration quotes and does not export absolute checkout paths. Conventional credential-bearing URLs and lines with explicit credential fields are excluded from quotes. This is not a general secrets scrubber: review the output before sharing a private repo's snapshot.
