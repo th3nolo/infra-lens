@@ -1,0 +1,46 @@
+{
+  "group": "kibana",
+  "scope": "Focused full-worktree scan at inferred date pins, not original HEAD or full acceptance.",
+  "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+  "repositories": [
+    {
+      "repo": "nodejs/node",
+      "revision": "735aee69e1ed06f5a705dbb11de8ec565025d724"
+    },
+    {
+      "repo": "elastic/kibana",
+      "revision": "7e4663df5387423b0eb4372dfcedbe2ce223b2c2"
+    }
+  ],
+  "observedOriginalLabels": [
+    {
+      "from": "elastic/kibana",
+      "to": "nodejs/node",
+      "originalType": "runtime_dependency",
+      "sourceWitness": {
+        "file": "package.json",
+        "blob": "d23a6441d5128008332245ec44d3c380d0ad1e66",
+        "lines": [
+          76
+        ],
+        "literalObserved": true
+      },
+      "observed": [
+        {
+          "to": "nodejs/node",
+          "kind": "version_pin",
+          "joined": false,
+          "identityVerified": false,
+          "version": "24.24.0",
+          "evidence": {
+            "file": "package.json",
+            "line": 76,
+            "blob": "d23a6441d5128008332245ec44d3c380d0ad1e66"
+          },
+          "match": "exact-name"
+        }
+      ]
+    }
+  ],
+  "negativeProbes": []
+}
