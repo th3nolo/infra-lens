@@ -1,0 +1,21 @@
+{
+  "scope": "Cutoff gitlink objects identify fork commits, not official upstream checkout equivalence.",
+  "gitlinks": [
+    {
+      "repo": "ClickHouse/ClickHouse",
+      "revision": "18d15bd8325bb06f0f8a99f89252f5945f4d67e4",
+      "path": "contrib/llvm-project",
+      "submoduleObject": "3a1e9de8e616f921b9e22e9c94cd5318334469bf",
+      "source": "https://github.com/ClickHouse/llvm-project",
+      "kind": "submodule"
+    },
+    {
+      "repo": "rust-lang/rust",
+      "revision": "1aa90628963ce6cf7de65651468fcad05ef2a32c",
+      "path": "src/llvm-project",
+      "submoduleObject": "92e03afdfa564c44fe05fac9cc43180df9a9859d",
+      "source": "https://github.com/rust-lang/llvm-project.git",
+      "kind": "submodule"
+    }
+  ]
+}

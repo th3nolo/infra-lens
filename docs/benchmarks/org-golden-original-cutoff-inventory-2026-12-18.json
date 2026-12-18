@@ -78,6 +78,16 @@
     {
       "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
       "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "mozilla-firefox/firefox",
+      "revision": "3ae0b2e09a488c00097d9f15122de049d2be58ee",
+      "edgeCount": 2435,
+      "observedManifestCount": 351,
+      "coverage": null,
+      "focus": []
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
       "repo": "openjdk/jdk",
       "revision": "89ca97abb603b0b6065ab385f3786bf16b5aedac",
       "edgeCount": 0,
