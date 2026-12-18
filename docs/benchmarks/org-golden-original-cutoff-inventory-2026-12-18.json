@@ -14,6 +14,47 @@
     {
       "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
       "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "ClickHouse/ClickHouse",
+      "revision": "18d15bd8325bb06f0f8a99f89252f5945f4d67e4",
+      "edgeCount": 468,
+      "observedManifestCount": 19,
+      "coverage": null,
+      "focus": [
+        {
+          "kind": "submodule",
+          "declared": "https://github.com/ClickHouse/llvm-project",
+          "path": "contrib/llvm-project",
+          "url": "https://github.com/ClickHouse/llvm-project",
+          "branch": null,
+          "revision": "3a1e9de8e616f921b9e22e9c94cd5318334469bf",
+          "sites": [
+            {
+              "file": ".gitmodules",
+              "line": 150,
+              "text": "\tpath = contrib/llvm-project"
+            },
+            {
+              "file": ".gitmodules",
+              "line": 151,
+              "text": "\turl = https://github.com/ClickHouse/llvm-project"
+            }
+          ],
+          "dependencyClass": "source",
+          "to": "dependency-70d74cd6b950c5b3cc52",
+          "identity": {
+            "source": "gitmodules",
+            "confidence": "high",
+            "match": "exact",
+            "mapKey": "ClickHouse/llvm-project",
+            "upstream": "llvm/llvm-project"
+          },
+          "hasWorkingTree": false
+        }
+      ]
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
       "repo": "arangodb/arangodb",
       "revision": "b72d213cda07364e468d2e88fbbdd6d0616eaecc",
       "edgeCount": 119,
@@ -92,6 +133,16 @@
       "revision": "3ae0b2e09a488c00097d9f15122de049d2be58ee",
       "edgeCount": 2435,
       "observedManifestCount": 351,
+      "coverage": null,
+      "focus": []
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "odoo/odoo",
+      "revision": "74637dece40798ea9d7ae7d29e02ce823d19f5af",
+      "edgeCount": 111,
+      "observedManifestCount": 3,
       "coverage": null,
       "focus": []
     },
@@ -188,6 +239,16 @@
       "revision": "963da7da19b22cbfb32610f2538bfce3dc89957d",
       "edgeCount": 492,
       "observedManifestCount": 10,
+      "coverage": null,
+      "focus": []
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "torvalds/linux",
+      "revision": "93204efc930bd7e1d6c4ac323e77b7d1bd856023",
+      "edgeCount": 8,
+      "observedManifestCount": 3,
       "coverage": null,
       "focus": []
     }
