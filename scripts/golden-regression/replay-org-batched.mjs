@@ -34,10 +34,14 @@ const scanner = git(process.cwd(), ['rev-parse', 'HEAD:infra-lens']);
 const contract = sha256(bytes);
 const sourceFiles = new Set(['package.json', 'go.mod', 'Cargo.toml', 'pyproject.toml', '.gitmodules', 'DEPS', 'LLAMA_CPP_VERSION', '.nvmrc']);
 const descendants = entry => corpus.relations.filter(r => r.from === entry.repo).map(r => r.file);
-function acquire(dir, entry, patterns) {
+function acquire(dir, entry, patterns, localSource) {
   mkdirSync(dir, { recursive: true });
   git(dir, ['init', '-q']);
-  for (const [k,v] of [['url', 'https://github.com/' + entry.repo + '.git'], ['promisor', 'true'], ['partialclonefilter', 'blob:none']]) {
+  // In disposable benchmark clones, materialize Git blob bytes, not
+  // checkout transformations (e.g. Godot's CRLF Visual Studio templates).
+  mkdirSync(resolve(dir, '.git/info'), { recursive: true });
+  writeFileSync(resolve(dir, '.git/info/attributes'), '* -text !eol -filter !working-tree-encoding -ident\n');
+  for (const [k,v] of [['url', localSource ?? 'https://github.com/' + entry.repo + '.git'], ['promisor', 'true'], ['partialclonefilter', 'blob:none']]) {
     git(dir, ['config', 'remote.origin.' + k, v]);
   }
   git(dir, ['fetch', '-q', '--depth=1', '--filter=blob:none', '--no-tags', '--no-recurse-submodules', 'origin', entry.revision]);
@@ -45,6 +49,7 @@ function acquire(dir, entry, patterns) {
   git(dir, ['checkout', '-q', '--detach', 'FETCH_HEAD']);
   assert.equal(git(dir, ['rev-parse', 'HEAD']), entry.revision);
   assert.equal(git(dir, ['status', '--porcelain', '--untracked-files=all']), '');
+  if (localSource) git(dir, ['remote', 'set-url', 'origin', 'https://github.com/' + entry.repo + '.git']);
 }
 const slug = r => r.repo.replace('/', '__');
 const receipt = r => resolve(output, slug(r) + '.json');
@@ -60,7 +65,17 @@ function record(r) {
   assert.ok(capacity.bavail * capacity.bsize >= 2 * 1024 ** 3, 'less than 2 GiB available for a full checkout');
   const full = mkdtempSync(resolve(root, 'active-full-'));
   try {
-    acquire(full, r);
+    const reuse = process.env.INFRA_GOLDEN_RECOVER_REPO === r.repo && process.env.INFRA_GOLDEN_RECOVER_ROOT;
+    if (reuse) {
+      // A recovery path must be a disposable checkout created by this runner.
+      const candidate = realpathSync(reuse);
+      assert.ok(candidate.startsWith(root + '/active-full-') &&
+        git(candidate, ['rev-parse', 'HEAD']) === r.revision &&
+        git(candidate, ['status', '--porcelain', '--untracked-files=all']) === '');
+      git(candidate, ['config', 'uploadpack.allowFilter', 'true']);
+      git(candidate, ['config', 'uploadpack.allowAnySHA1InWant', 'true']);
+      acquire(full, r, undefined, candidate);
+    } else acquire(full, r);
     const s = scanRepository(full, r.repo.toLowerCase(), 'Golden corpus', { includeDependencies: true, dependencyMap: corpus.dependencyMap });
     assert.equal(s.scanMeta?.commitSha, r.revision, 'full worktree did not produce pinned scan metadata');
     assert.ok(s.dependencies?.edges && s.dependencies?.nodes, 'no dependency result');
@@ -76,7 +91,9 @@ function record(r) {
     const patterns = [...paths].filter(p => typeof p === 'string' && p && !p.endsWith('/') && !/[\r\n\0]/.test(p)).map(escapePattern);
     const slim = compact(r);
     if (existsSync(slim)) rmSync(slim, { recursive: true, force: true });
-    acquire(slim, r, patterns.join('\n') + '\n');
+    git(full, ['config', 'uploadpack.allowFilter', 'true']);
+    git(full, ['config', 'uploadpack.allowAnySHA1InWant', 'true']);
+    acquire(slim, r, patterns.join('\n') + '\n', full);
     const value = { scanner, contract, repo: r.repo, revision: r.revision, scanMeta: s.scanMeta, dependencies: s.dependencies };
     writeFileSync(saved + '.tmp', JSON.stringify(value));
     renameSync(saved + '.tmp', saved);

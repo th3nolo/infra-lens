@@ -58,3 +58,10 @@ node scripts/golden-regression/replay-org-batched.mjs SCRATCH --replay-only
 The result is `SCRATCH/report.json`. Allow room for the largest individual
 checkout as well as the retained receipt objects. The runner does not install
 dependencies, recurse into submodules or execute code from inputs.
+
+The scratch clones use Git blob bytes without checkout line-ending/filter
+conversion. This matters for Godot: the normal checkout rewrites some Visual
+Studio files to CRLF, so the scanner correctly declines their pinned
+provenance. This preparation does not weaken byte verification or change
+global Git settings. Compact evidence objects are transferred from the local
+full clone before it is removed, not downloaded a second time.
