@@ -45,3 +45,25 @@ or ambiguous publishers remain unresolved. Static root npm `package.json` names 
 participate, within their own ecosystem. Python names use normalized
 case and separators. This does not infer registry ownership, released
 versions, nested publishers, Cargo package aliases, or dynamic setup.py metadata.
+
+`org.unmatchedSummary` reports all raw ledger rows by reason and evidence
+reason, with explicit totals and zero counts. Rows with pinned publisher
+candidates stay marked as unresolved when ambiguous; a bounded sample
+references the corresponding raw row indexes. Names with no supported
+destination remain unknown. Separately, known out-of-inventory edges and
+known-but-unscanned inventory endpoints report their edge and site counts.
+These do not add to the unmatched-row total. The default command writes a
+human summary to stderr, leaving JSON on stdout. `--json` and `--ndjson`
+suppress the summary on stderr; NDJSON contains one spec record per scan.
+
+### Dependency classes
+
+The Studio topology and Mermaid export show in-set `library` and `source`
+declarations by default. Add `scan-org --include-non-architecture` to include
+platform pins, build tools, optional dependencies and declarations of unknown
+class. This does not add external endpoints or change the raw edge ledger.
+
+Each declaration site records its class and, when present, its manifest
+section. A joined edge with more than one class is marked `mixed` and lists
+all classes. The topology cites an included site, so a build declaration
+cannot be the sole evidence for an edge shown as a library.

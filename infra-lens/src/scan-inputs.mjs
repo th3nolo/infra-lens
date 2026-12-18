@@ -1,4 +1,4 @@
-import { manifestPath as dependencyManifestPath, pinPath as dependencyPinPath, isSetupDeclaration } from "./dependency-inputs.mjs";
+import { manifestPath as dependencyManifestPath, pinPath as dependencyPinPath, vendorModulesPath, isSetupDeclaration } from "./dependency-inputs.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { extname, join, posix } from "node:path";
@@ -228,12 +228,17 @@ export function scanInputs(root, analyze, { included = () => false, includes = [
   const buildPaths = new Set(), embedded = new Set();
   const scriptExclusions = [];
   for (const { path, ambiguous, tracked, fallback, fragment, vendor, nativeFile, direct, goBuild, testAsset } of walk(root, skipped, includes, buildPaths, vendorTrees)) {
+    if (includeDependencies && path.endsWith("/.gitmodules")) {
+      skipped.push({path, reason: "nested-gitmodules-not-owner"});
+      continue;
+    }
     const buildInput = direct && (tracked || included(path, true, tracked === false) || (tracked == null && fallback));
     const language = sourceLanguage(path);
+    const isVendorModules = includeDependencies && path === vendorModulesPath;
     const vendorMarker = includeDependencies && vendor &&
       /(?:^|\/)(?:contrib|third[_-]?party|deps|vendor)\//i.test(vendor.path) &&
       posix.dirname(path) === vendor.path && /^(?:README|LICENSE)(?:\.[\w.-]+)?$/i.test(posix.basename(path));
-    if (vendor && !vendorMarker && language !== "Node/TS" && !buildInput && !(includeVendored && nativeFile)) {
+    if (vendor && !vendorMarker && !isVendorModules && language !== "Node/TS" && !buildInput && !(includeVendored && nativeFile)) {
       skipped.push({ path, reason: direct && tracked === false ? "ignored" : "vendored" });
       continue;
     }
@@ -242,12 +247,12 @@ export function scanInputs(root, analyze, { included = () => false, includes = [
     if (fragment) types.add("build");
     const candidateMarker = includeDependencies && /(?:^|\/)(?:contrib|third[_-]?party|deps|vendor)\/[^/]+$/i.test(posix.dirname(path)) &&
       /^(?:README|LICENSE)(?:\.[\w.-]+)?$/i.test(posix.basename(path));
-    if (includeDependencies && (vendorMarker || candidateMarker || path === ".gitmodules" ||
+    if (includeDependencies && (isVendorModules || vendorMarker || candidateMarker || path === ".gitmodules" ||
         dependencyManifestPath.test(path) || dependencyPinPath.test(path) || isSetupDeclaration(path))) types.add("dependency");
     const native = types.has("build") || /\.(c|h|cc|cpp|cxx|hpp|hxx|hh|inl|s|asm|m)$/i.test(path);
     const helper = UTILITY.test(path);
     const explicit = fragment || (goBuild && tracked !== false) || ((ambiguous || helper) && included(path, native, tracked === false));
-    if (ambiguous && !vendorMarker && !(tracked || explicit || (tracked == null && fallback && native))) {
+    if (ambiguous && !vendorMarker && !isVendorModules && !(tracked || explicit || (tracked == null && fallback && native))) {
       skipped.push({ path, reason: "ignored" });
       continue;
     }

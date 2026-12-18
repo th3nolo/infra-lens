@@ -2324,9 +2324,11 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       const es = LOCALE === "es";
       const cite = site => esc(site.file + (site.line == null ? "" : ":" + site.line) + " @ " + site.revision) +
         (site.text ? " · " + esc(site.text) : "") +
+        (site.dependencyClass ? " · " + esc(site.dependencyClass) : "") +
         (site.identity?.source ? " [" + esc(site.identity.source) + "]" : "");
       const row = edge => '<li><strong>' + esc(edge.from) + " → " + esc(edge.to || edge.declared || "?") +
         '</strong> · ' + esc(edge.kind || edge.reason) +
+        (edge.dependencyClass ? " · " + esc(edge.dependencyClass) : "") +
         (edge.detail ? " · " + esc(edge.detail) : "") +
         (edge.sites?.length ? '<ul>' + edge.sites.map(site => '<li><code>' + cite(site) + '</code></li>').join("") + '</ul>' : "") +
         '</li>';
