@@ -120,11 +120,19 @@ function projection(org) {
   const ids = new Map(repos.map((repo, index) => [repo.id, "org_repo_" + index]));
   // The topology intentionally shows the joined graph, not hundreds of unresolved
   // or external names. External evidence stays visible in the Studio ledger.
-  const edges = org.edges.filter(edge => edge.inSet).map(edge => ({
-    from: ids.get(edge.from), to: ids.get(edge.to), kind: edge.kind,
-    label: edge.kind + (edge.sites[0] ? " · " + position(edge.sites[0]) : ""),
-    file: edge.sites.map(position).join(", "),
-  }));
+  const edges = org.edges.filter(edge => edge.inSet).map(edge => {
+    const first = edge.sites[0];
+    const citedLine = edge.sites.find(site => Number.isSafeInteger(site.line) && site.line > 0);
+    return {
+      from: ids.get(edge.from), to: ids.get(edge.to), kind: edge.kind,
+      label: edge.kind + (first ? " · " + position(first) : ""),
+      ...(citedLine ? { file: position(citedLine), evidence: {
+        file: citedLine.file, line: citedLine.line, excerpt: citedLine.text,
+        revision: citedLine.revision, repo: edge.from, kind: edge.kind,
+      } } : first ? { evidence: { kind: "directory", file: first.file, revision: first.revision },
+        reason: "Pinned directory witness. No source line or runtime relationship was evaluated." } : {}),
+    };
+  });
   const nodes = repos.map(repo => ({
     id: ids.get(repo.id), repo: repo.id, label: repo.id, sub: repo.commitSha.slice(0, 12),
     badge: "PINNED", role: "Scanned repository", notes: repo.id + " @ " + repo.commitSha,

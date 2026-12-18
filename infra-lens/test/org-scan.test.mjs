@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { exportMermaid } from "../src/core.mjs";
+import { findPath } from "../src/path.mjs";
 import { scanOrganization } from "../src/org-scan.mjs";
 
 const scannedAt = "2026-12-18T00:00:00.000Z";
@@ -69,6 +70,13 @@ test("organization joins case-insensitive repo IDs, not upstreams, and retains d
   assert.deepEqual(report.org.unmatched.map(row => [row.from, row.reason]), [
     ["org/missing", "scan-failed"], ["org/wrong", "scan-failed"], ["org/app", "unresolved-destination"],
   ]);
+  const route = findPath(report, { from: "org_repo_0", to: "org_repo_1", view: "organization" });
+  assert.equal(route.found, true);
+  assert.deepEqual(route.edges[0].evidence, {
+    file: "go.mod", line: 1, excerpt: site(1).text,
+    revision: commitSha, repo: "org/app", kind: "manifest",
+  });
+  assert.notEqual(route.edges[0].inferred, true);
   const mermaid = exportMermaid(report);
   assert.match(mermaid, /org_repo_0 -->\|"manifest · go.mod:1"\| org_repo_1/);
   assert.match(mermaid, /org_repo_0 -->\|"submodule · go.mod:3"\| org_repo_1/);
