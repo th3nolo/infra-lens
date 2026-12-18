@@ -11,7 +11,11 @@ node infra-lens/bin/infra-lens.mjs mcp --spec snapshot.json --experimental-ask
 node infra-lens/bin/infra-lens.mjs materialize --spec snapshot.json --out mcpfs --experimental-ask
 ```
 
-Use exact case-sensitive IDs (not display names) in one of these templates:
+Use exact case-sensitive IDs in one of these templates. In the organization
+view produced by `scan-org`, you can also use the full canonical repository
+name, such as `path from caddyserver/caddy to spf13/pflag`. Bare repository
+names and arbitrary display labels are not aliases. Plans and citations still
+use the resolved snapshot IDs.
 
 | English | Spanish |
 | --- | --- |

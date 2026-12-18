@@ -56,21 +56,21 @@ export function askSnapshot(spec, args = {}) {
     return match ? [{ kind, first: match[1], second: match[2] }] : [];
   });
   if (parsed.length !== 1) return missing("unsupported-question");
-  const [{ kind, first, second }] = parsed;
+  const [{ kind, first: firstToken, second: secondToken }] = parsed;
   const env = args.env ?? spec.defaultEnv ?? Object.keys(spec.environments || {})[0];
   if (!Object.hasOwn(spec.environments || {}, env) && !Object.hasOwn(spec.views || {}, env)) return missing("unknown-snapshot-view");
 
   if (kind === "severity") {
-    const plan = { tool: "infra_why_finding", args: { findingId: first, env } };
+    const plan = { tool: "infra_why_finding", args: { findingId: firstToken, env } };
     let row;
     try {
-      row = whyFinding(spec, first, { env });
+      row = whyFinding(spec, firstToken, { env });
     } catch (error) {
       if (/^(Finding not found|Ambiguous findingId)/.test(error.message)) return missing("finding-not-unique-or-unavailable", { plan });
       throw error;
     }
     if (typeof row.severity.level !== "string" || !row.severity.level) return missing("severity-not-recorded", { plan });
-    return answer(plan, [{ id: first, severity: row.severity.level }], [{ findingId: first, fields: ["id", "sev"] }]);
+    return answer(plan, [{ id: firstToken, severity: row.severity.level }], [{ findingId: firstToken, fields: ["id", "sev"] }]);
   }
 
   const graph = getView(spec, env);
@@ -79,6 +79,19 @@ export function askSnapshot(spec, args = {}) {
   const nodeIds = new Set(graph.nodes.map(n => n?.id));
   if (nodeIds.size !== graph.nodes.length || [...nodeIds].some(id => typeof id !== "string" || !id.trim()) ||
       graph.edges.some(edge => !nodeIds.has(edge?.from) || !nodeIds.has(edge.to))) return missing("incomplete-or-oversized-view");
+  // Resolve only names displayed by scan-org in this view. Keep positional
+  // IDs in plans and citations so the underlying snapshot tools can replay them.
+  const aliases = new Map();
+  if (env === "organization" && spec.project?.id === "organization-dependencies" && Array.isArray(spec.org?.repos)) {
+    const scanned = new Set(spec.org.repos.map(repo => repo?.id));
+    for (const node of graph.nodes) {
+      if (typeof node.repo !== "string" || !node.repo.includes("/") || !scanned.has(node.repo)) continue;
+      aliases.set(node.repo, aliases.has(node.repo) ? null : node.id);
+    }
+  }
+  const resolveNode = id => nodeIds.has(id) ? id : aliases.get(id) ?? id;
+  const first = resolveNode(firstToken);
+  const second = resolveNode(secondToken);
   if (kind === "path") {
     const plan = { tool: "infra_path", args: { from: first, to: second, view: env } };
     const row = findPath(spec, plan.args);
