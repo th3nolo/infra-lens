@@ -12,10 +12,28 @@ const repoKey = (id) => String(id).toLowerCase();
 const joined = edge => edge.joined ?? (edge.inSet === true);
 const flat = (value) => String(value ?? '').replaceAll('|', '\\|').replace(/[\r\n]/g, ' ');
 const git = (root, ...args) => execFileSync('git', ['--no-replace-objects', '-c', 'core.fsmonitor=false', '-C', root, ...args], {
-  encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout: 15_000,
+  encoding: 'utf8', maxBuffer: 96 * 1024 * 1024, timeout: 60_000,
   env: { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key))), GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
+// This is an input contract for Golden scans, not for sparse citation stores.
+export const fullWorktreeCheckVersion = 1;
+export function assertFullWorktree(root, revision) {
+  if (realpathSync(git(root, 'rev-parse', '--show-toplevel').trim()) !== root ||
+      git(root, 'rev-parse', 'HEAD').trim() !== revision) {
+    throw new Error('expected checkout root at the pinned revision');
+  }
+  const sparse = git(root, 'config', '--type=bool', '--default=false', '--get', 'core.sparseCheckout').trim();
+  // -v reports lowercase tags for assume-unchanged files. Neither those
+  // nor skip-worktree entries are reliably inspected by git status.
+  const entries = git(root, 'ls-files', '-v', '-z');
+  if (sparse === 'true' || /(?:^|\0)[Sa-z] /.test(entries)) {
+    throw new Error('Golden requires a full worktree without sparse or hidden index entries');
+  }
+  if (git(root, 'status', '--porcelain', '--untracked-files=all').trim()) {
+    throw new Error('Golden requires a clean worktree');
+  }
+}
 const safeRelative = (s) => typeof s === 'string' && s !== '' && !s.includes('\\') && !s.includes('\0') &&
   !isAbsolute(s) && s.replace(/\/$/, '').split('/').every((part) => part && part !== '.' && part !== '..' && part !== '.git');
 
@@ -271,10 +289,9 @@ export function run(corpus, directory, outputPrefix, expectedMembership) {
     const inside = relative(root, checkout);
     if (!inside || isAbsolute(inside) || inside === '..' || inside.startsWith(`..${sep}`)) throw new Error('checkout must be within clone directory');
     try {
-      if (realpathSync(git(checkout, 'rev-parse', '--show-toplevel').trim()) !== checkout ||
-          git(checkout, 'rev-parse', 'HEAD').trim() !== row.revision ||
-          git(checkout, 'status', '--porcelain', '--untracked-files=all').trim()) continue;
-    } catch {
+      assertFullWorktree(checkout, row.revision);
+    } catch (error) {
+      console.error(`skipping ${row.repo}: ${error.message}`);
       continue;
     }
     checkouts.set(repoKey(row.repo), checkout);

@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { scanRepository } from '../../infra-lens/src/scanner.mjs';
 import { scanOrganization } from '../../infra-lens/src/org-scan.mjs';
-import { checkOrg, validateCorpus } from './check-org.mjs';
+import { assertFullWorktree, checkOrg, fullWorktreeCheckVersion, validateCorpus } from './check-org.mjs';
 import { validateMembership } from './org-membership.mjs';
 
 const [work, ...args] = process.argv.slice(2);
@@ -19,8 +19,8 @@ const frozen = JSON.parse(readFileSync(new URL('./org-32-reconstructed-v1.member
 validateCorpus(corpus);
 validateMembership(corpus, frozen);
 const sha256 = x => createHash('sha256').update(x).digest('hex');
-const root = resolve(work);
-mkdirSync(root, { recursive: true });
+mkdirSync(resolve(work), { recursive: true });
+const root = realpathSync(work);
 const output = resolve(root, 'receipts');
 mkdirSync(output, { recursive: true });
 const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_LFS_SKIP_SMUDGE: '1' };
@@ -59,7 +59,8 @@ function record(r) {
   const saved = receipt(r);
   if (existsSync(saved)) {
     const recovered = JSON.parse(readFileSync(saved, 'utf8'));
-    if (recovered.scanner === scanner && recovered.contract === contract && recovered.revision === r.revision && existsSync(compact(r))) return;
+    if (recovered.fullWorktreeCheck === fullWorktreeCheckVersion && recovered.scanner === scanner &&
+        recovered.contract === contract && recovered.repo === r.repo && recovered.revision === r.revision && existsSync(compact(r))) return;
   }
   const reuse = process.env.INFRA_GOLDEN_RECOVER_REPO === r.repo && process.env.INFRA_GOLDEN_RECOVER_ROOT;
   const capacity = statfsSync(root);
@@ -67,13 +68,17 @@ function record(r) {
     'insufficient free disk for checkout or local evidence retention');
   const full = reuse ? realpathSync(reuse) : mkdtempSync(resolve(root, 'active-full-'));
   if (reuse) {
-      // A recovery path must be a disposable checkout created by this runner.
-    assert.ok(full.startsWith(root + '/active-full-') &&
-      git(full, ['rev-parse', 'HEAD']) === r.revision &&
-      git(full, ['status', '--porcelain', '--untracked-files=all']) === '');
+    // Do not remove an invalid recovery checkout on failure.
+    assert.ok(dirname(full) === root && basename(full).startsWith('active-full-'),
+      'recovery checkout must be an active-full-* directory directly inside the scratch root');
+    assertFullWorktree(full, r.revision);
   }
+  let recorded = false;
   try {
-    if (!reuse) acquire(full, r);
+    if (!reuse) {
+      acquire(full, r);
+      assertFullWorktree(full, r.revision);
+    }
     const s = scanRepository(full, r.repo.toLowerCase(), 'Golden corpus', { includeDependencies: true, dependencyMap: corpus.dependencyMap });
     assert.equal(s.scanMeta?.commitSha, r.revision, 'full worktree did not produce pinned scan metadata');
     assert.ok(s.dependencies?.edges && s.dependencies?.nodes, 'no dependency result');
@@ -92,12 +97,13 @@ function record(r) {
     git(full, ['config', 'uploadpack.allowFilter', 'true']);
     git(full, ['config', 'uploadpack.allowAnySHA1InWant', 'true']);
     acquire(slim, r, patterns.join('\n') + '\n', full);
-    const value = { scanner, contract, repo: r.repo, revision: r.revision, scanMeta: s.scanMeta, dependencies: s.dependencies };
+    const value = { fullWorktreeCheck: fullWorktreeCheckVersion, scanner, contract, repo: r.repo, revision: r.revision, scanMeta: s.scanMeta, dependencies: s.dependencies };
     writeFileSync(saved + '.tmp', JSON.stringify(value));
     renameSync(saved + '.tmp', saved);
+    recorded = true;
     console.error('recorded ' + r.repo);
   } finally {
-    if ((!reuse || existsSync(saved)) && existsSync(full)) rmSync(full, { recursive: true, force: true });
+    if ((!reuse || recorded) && existsSync(full)) rmSync(full, { recursive: true, force: true });
   }
 }
 const byRepo = new Map(corpus.repositories.map(r => [r.repo, r]));
@@ -112,6 +118,10 @@ const checkouts = new Map(), scans = new Map();
 const inventory = corpus.repositories.flatMap(r => {
   if (!existsSync(receipt(r))) return [];
   const v = JSON.parse(readFileSync(receipt(r), 'utf8'));
+  if (v.fullWorktreeCheck !== fullWorktreeCheckVersion) {
+    console.error('rescan required for legacy receipt: ' + r.repo);
+    return [];
+  }
   assert.deepEqual([v.scanner, v.contract, v.repo, v.revision], [scanner, contract, r.repo, r.revision], 'receipt does not match exact scanner/input');
   const checkout = realpathSync(compact(r));
   assert.equal(git(checkout, ['rev-parse', 'HEAD']), r.revision);
@@ -127,7 +137,7 @@ const org = inventory.length ? scanOrganization({ version: 1, organization: 'Gol
 } }).org : { repos: [], edges: [] };
 const report = checkOrg(corpus, org, checkouts);
 report.passed &&= report.relations.some(row => ['org', 'upstream'].includes(row.match));
-report.replay = { scanner, contract, mode: 'full-worktree scans in batches; global join and pinned Git evidence replay', receipts: inventory.length };
+report.replay = { scanner, contract, fullWorktreeCheck: fullWorktreeCheckVersion, mode: 'full-worktree scans in batches; global join and pinned Git evidence replay', receipts: inventory.length };
 const temporaryReport = resolve(root, 'report.' + process.pid + '.tmp');
 writeFileSync(temporaryReport, JSON.stringify(report, null, 2) + '\n');
 renameSync(temporaryReport, resolve(root, 'report.json'));

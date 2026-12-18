@@ -20,7 +20,8 @@ manifest cannot clear a negative. Repo-wide or runtime absence is not claimed.
 
 Use clean, full worktrees under `CLONES/owner/repo` at the exact revisions in
 the JSON. Do not recurse into submodules; the pinned source gitlinks are the
-evidence. To verify sources only, sparse worktrees with the cited blobs
+evidence. Both scan entry points reject sparse checkouts and index flags that
+hide tracked files from normal Git status. To verify sources only, sparse worktrees with the cited blobs
 available also work.
 
 ```sh
@@ -45,7 +46,9 @@ retains the referenced Git objects and a local receipt, then discards the
 full worktree it created. It never changes the default scan-org rules.
 The final join pass rechecks each citation, gitlink and publisher against
 pinned Git objects and builds one global graph. Do not import untrusted
-receipts; they are local intermediates, not signed attestations. An incomplete
+receipts; they are local intermediates, not signed attestations. Receipts
+recording an earlier worktree-check version (or none) require a fresh scan.
+An incomplete
 run still fails; a sparse clone alone cannot substitute for the full scan.
 
 ```sh
@@ -93,3 +96,8 @@ The December 18 replay [receipt](org-32-reconstructed-v1.receipt.json) records
 zero invalid citations, and five explicitly pending cases. The 1,181 extra
 edges are unscored. This verifies the reconstructed benchmark, not the
 original historical acceptance set.
+
+The original reconstructed run scanned the full pinned FreeBSD checkout. The
+FreeBSD-to-LLVM row remains pending because vendored-tree and build evidence do
+not establish an exact upstream LLVM revision; the earlier “scoped checkout”
+wording in the frozen corpus describes source verification, not that scan.

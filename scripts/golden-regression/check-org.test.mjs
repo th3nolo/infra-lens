@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -285,4 +285,70 @@ test('CLI refuses to clear negatives observed only through malformed or example 
   assert.equal(report.negatives[0].status, 'not evaluated');
   assert.equal(report.invalidEvidence.length, 0);
   assert.equal(report.unscanned.length, 0);
+});
+
+test('CLI rejects sparse and hidden index entries before scanning a pinned checkout', t => {
+  const { dir, checkout, corpus } = fixture(t);
+  corpus.repositories = corpus.repositories.filter(row => row.repo !== 'demo/pending');
+  corpus.relations = corpus.relations.filter(row => row.id !== 'pending');
+  const input = join(dir, 'worktree.json'), output = join(dir, 'worktree-report');
+  writeFileSync(input, JSON.stringify(corpus));
+  const script = fileURLToPath(new URL('./check-org.mjs', import.meta.url));
+  const run = () => spawnSync(process.execPath, [script, input, dir, output], { encoding: 'utf8' });
+  const full = run();
+  assert.equal(full.status, 0, full.stderr);
+  git(checkout, 'sparse-checkout', 'set', '--no-cone', '/go.mod');
+  assert.throws(() => readFileSync(join(checkout, 'vendor/other/source.txt')), { code: 'ENOENT' });
+  assert.equal(git(checkout, 'status', '--porcelain'), '');
+  const expectRejected = () => {
+    const result = run();
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /Golden requires a full worktree/);
+    assert.deepEqual(JSON.parse(readFileSync(output + '.json')).unscanned, ['demo/service']);
+  };
+  expectRejected();
+  git(checkout, 'sparse-checkout', 'disable');
+  for (const flag of ['skip-worktree', 'assume-unchanged']) {
+    git(checkout, 'update-index', '--' + flag, 'vendor/other/source.txt');
+    expectRejected();
+    git(checkout, 'update-index', '--no-' + flag, 'vendor/other/source.txt');
+  }
+  const restored = run();
+  assert.equal(restored.status, 0, restored.stderr);
+});
+
+test('batched replay rejects a sparse recovery and ignores receipts predating the full-worktree check', t => {
+  const { dir, checkout, corpus } = fixture(t);
+  corpus.scope = 'acceptance';
+  corpus.id = 'batched-fixture';
+  const scripts = join(dir, 'scripts/golden-regression');
+  const full = join(dir, 'active-full-fixture');
+  renameSync(checkout, full);
+  mkdirSync(scripts, { recursive: true });
+  symlinkSync(fileURLToPath(new URL('../../infra-lens', import.meta.url)), join(dir, 'infra-lens'), 'dir');
+  for (const name of ['check-org.mjs', 'org-membership.mjs', 'replay-org-batched.mjs']) {
+    copyFileSync(new URL(name, import.meta.url), join(scripts, name));
+  }
+  writeFileSync(join(scripts, 'org-32-reconstructed-v1.json'), JSON.stringify(corpus));
+  writeFileSync(join(scripts, 'org-32-reconstructed-v1.membership.json'),
+    JSON.stringify({ ...corpus, corpusId: corpus.id }));
+  git(dir, 'init', '-q');
+  git(dir, 'add', '--', 'infra-lens');
+  git(dir, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'scanner witness');
+  const replay = (args, env = {}) => spawnSync(process.execPath,
+    [join(scripts, 'replay-org-batched.mjs'), dir, ...args],
+    { cwd: dir, encoding: 'utf8', env: { ...process.env, ...env } });
+  git(full, 'sparse-checkout', 'set', '--no-cone', '/go.mod');
+  const sparse = replay(['demo/service'],
+    { INFRA_GOLDEN_RECOVER_REPO: 'demo/service', INFRA_GOLDEN_RECOVER_ROOT: full });
+  assert.equal(sparse.status, 1, sparse.stderr);
+  assert.match(sparse.stderr, /failed demo\/service: Golden requires a full worktree/);
+  const receipt = join(dir, 'receipts', 'demo__service.json');
+  assert.ok(!existsSync(receipt));
+  assert.ok(existsSync(full));
+  writeFileSync(receipt, '{}');
+  const legacy = replay(['--replay-only']);
+  assert.equal(legacy.status, 1, legacy.stderr);
+  assert.match(legacy.stderr, /rescan required for legacy receipt: demo\/service/);
+  assert.equal(JSON.parse(readFileSync(join(dir, 'report.json'))).replay.receipts, 0);
 });
