@@ -7,16 +7,19 @@ import { basename, dirname, resolve } from 'node:path';
 import { scanRepository } from '../../infra-lens/src/scanner.mjs';
 import { scanOrganization } from '../../infra-lens/src/org-scan.mjs';
 import { assertFullWorktree, checkOrg, fullWorktreeCheckVersion, scannableRepositories, validateAcceptanceInput } from './check-org.mjs';
+import { resolveCoveragePolicy } from './org-coverage-policy.mjs';
 
 const [work, ...args] = process.argv.slice(2);
 const onlyReplay = args.includes("--replay-only");
-const requested = args.filter(arg => arg !== "--replay-only");
-assert.ok(work, 'Usage: node replay-org-batched.mjs WORKDIR [owner/repo ...]');
+const publishedV2 = args.includes('--published-v2');
+const requested = args.filter(arg => !['--replay-only', '--published-v2'].includes(arg));
+assert.ok(work, 'Usage: node replay-org-batched.mjs WORKDIR [owner/repo ...] [--replay-only] [--published-v2]');
 const bytes = readFileSync(new URL('./golden-32-v2.json', import.meta.url));
 const corpus = JSON.parse(bytes);
 const frozen = JSON.parse(readFileSync(new URL('./golden-32-v2.membership.json', import.meta.url)));
 validateAcceptanceInput(corpus, frozen);
-const scanRows = scannableRepositories(corpus);
+const policy = resolveCoveragePolicy(corpus, { publishedV2 });
+const scanRows = scannableRepositories(corpus, policy);
 const scanByRepo = new Map(scanRows.map(r => [r.repo, r]));
 const selection = requested.length ? requested.map(k => {
   assert.ok(scanByRepo.has(k), corpus.repositories.some(r => r.repo === k)
@@ -36,6 +39,7 @@ const git = (dir, args, input) => execFileSync('git', ['--no-replace-objects', '
 assert.equal(git(process.cwd(), ['status', '--porcelain', '--untracked-files=all', '--', 'infra-lens']), '',
   'scanner source differs from the checked-in tree');
 const scanner = git(process.cwd(), ['rev-parse', 'HEAD:infra-lens']);
+// The receipt contract binds the original corpus bytes, not the report's checkout coverage.
 const contract = sha256(bytes);
 const sourceFiles = new Set(['package.json', 'go.mod', 'Cargo.toml', 'pyproject.toml', '.gitmodules', 'DEPS', 'LLAMA_CPP_VERSION', '.nvmrc']);
 const descendants = entry => [...corpus.relations, ...corpus.negatives].filter(r => r.from === entry.repo).map(r => r.file);
@@ -135,11 +139,12 @@ const org = inventory.length ? scanOrganization({ version: 1, organization: 'Gol
   assert.ok(scans.has(path), 'missing local scan receipt');
   return scans.get(path);
 } }).org : { repos: [], edges: [] };
-const report = checkOrg(corpus, org, checkouts);
+const report = checkOrg(corpus, org, checkouts, { publishedV2 });
 report.passed &&= report.relations.some(row => ['org', 'upstream'].includes(row.match));
 report.replay = { scanner, contract, fullWorktreeCheck: fullWorktreeCheckVersion, mode: 'full-worktree scans in batches; global join and pinned Git evidence replay', receipts: inventory.length };
-const temporaryReport = resolve(root, 'report.' + process.pid + '.tmp');
+const reportName = publishedV2 ? 'report.published-v2.json' : 'report.json';
+const temporaryReport = resolve(root, reportName + '.' + process.pid + '.tmp');
 writeFileSync(temporaryReport, JSON.stringify(report, null, 2) + '\n');
-renameSync(temporaryReport, resolve(root, 'report.json'));
-console.log(JSON.stringify({ passed: report.passed, summary: report.summary, coverage: report.coverage, unscanned: report.unscanned, replay: report.replay }));
+renameSync(temporaryReport, resolve(root, reportName));
+console.log(JSON.stringify({ passed: report.passed, summary: report.summary, coverage: report.coverage, coveragePolicy: report.coveragePolicy, unscanned: report.unscanned, replay: report.replay }));
 process.exitCode = report.passed ? 0 : 1;

@@ -5,6 +5,7 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 
 import { validateMembership } from './org-membership.mjs';
+import { isReferenceOnly, resolveCoveragePolicy } from './org-coverage-policy.mjs';
 
 const repoId = /^[a-z\d_.-]+\/[a-z\d_.-]+$/i;
 const sha = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
@@ -49,7 +50,8 @@ export function validateAcceptanceInput(corpus, expectedMembership) {
   return validateCorpus(corpus);
 }
 
-export const scannableRepositories = corpus => corpus.repositories.filter(row => row.referenceOnly !== true);
+export const scannableRepositories = (corpus, policy = resolveCoveragePolicy(corpus)) =>
+  corpus.repositories.filter(row => !isReferenceOnly(row, policy));
 
 export function validateCorpus(corpus) {
   if (corpus?.version !== 1 || !Array.isArray(corpus.repositories) || !Array.isArray(corpus.relations) ||
@@ -139,8 +141,9 @@ function matchLevel(row, edge, site) {
   return null;
 }
 
-export function checkOrg(corpus, org, checkouts) {
+export function checkOrg(corpus, org, checkouts, options) {
   const pins = validateCorpus(corpus);
+  const policy = resolveCoveragePolicy(corpus, options);
   if (!Array.isArray(org?.repos) || !Array.isArray(org.edges)) throw new Error('scan did not return org repos and edges');
   const scanned = new Map();
   const samples = new Map();
@@ -159,7 +162,7 @@ export function checkOrg(corpus, org, checkouts) {
     return pins.has(to) ? [repoKey(row.from), to] : [repoKey(row.from)];
   }));
   if (corpus.scope === 'acceptance') {
-    for (const row of scannableRepositories(corpus)) needed.add(repoKey(row.repo));
+    for (const row of scannableRepositories(corpus, policy)) needed.add(repoKey(row.repo));
   }
   const unscanned = [...needed].filter(id => !atPin(id));
   const verify = evidenceReader(checkouts);
@@ -187,8 +190,14 @@ export function checkOrg(corpus, org, checkouts) {
   const relations = corpus.relations.map((row) => {
     const label = { id: row.id, from: row.from, to: row.to, kind: row.kind,
       ...(corpus.scope === 'acceptance' ? { expectedMatch: row.match ?? 'exact' } : {}) };
-    if (row.pending) return { ...label, status: 'pending', reason: row.pending,
-      revision: pins.get(repoKey(row.from)) };
+    if (row.pending) {
+      const source = repoKey(row.from);
+      const fullCheckoutVerified = policy?.requireFull.some(input => repoKey(input.repo) === source) && atPin(source);
+      if (fullCheckoutVerified) return { ...label, status: 'pending',
+        reason: 'Full Chromium checkout verified at the published pin; this relation remains pending and is not scored.',
+        revision: pins.get(source), publishedPendingReason: row.pending };
+      return { ...label, status: 'pending', reason: row.pending, revision: pins.get(source) };
+    }
     const expectedTarget = repoKey(row.to);
     const expectsJoin = pins.has(expectedTarget);
     if (expectsJoin && !atPin(expectedTarget)) {
@@ -252,7 +261,7 @@ export function checkOrg(corpus, org, checkouts) {
     edge.sites?.length && edge.sites.every((site) => siteIsValid.get(site))).map(({ from, to, kind, match, sites }) => ({ from, to, kind, match, sites }));
   const repositories = corpus.repositories.map(row => ({
     repo: row.repo, revision: row.revision,
-    status: row.referenceOnly ? 'reference-only' : atPin(repoKey(row.repo)) ? 'verified' : 'not verified',
+    status: isReferenceOnly(row, policy) ? 'reference-only' : atPin(repoKey(row.repo)) ? 'verified' : 'not verified',
   }));
   const coverage = {
     repositories: repositories.length,
@@ -268,6 +277,7 @@ export function checkOrg(corpus, org, checkouts) {
     ...(typeof corpus.id === 'string' ? { corpus: { id: corpus.id, version: corpus.version,
       ...(corpus.scope ? { scope: corpus.scope } : {}) } } : {}),
     repositories,
+    ...(policy ? { coveragePolicy: policy } : {}),
     ...(corpus.scope === 'acceptance' ? { coverage } : {}),
     summary: {
       measurable: relations.filter((row) => row.status !== 'pending').length,
@@ -290,6 +300,7 @@ function markdown(report) {
   return [`# Organization dependency ${title}`, '',
     ...(report.acceptanceProblems ?? []).map(problem => `- ${flat(problem)}`),
     `**${report.passed ? 'PASS' : 'FAIL'}** · ${s.detected}/${s.measurable} measurable · ${s.pending} pending · ${s.negativeHits}/${s.negatives - (s.negativeUnevaluated ?? 0)} negative hits${s.negativeUnevaluated ? ` · ${s.negativeUnevaluated} negatives not evaluated` : ''} · ${s.invalidEvidence} invalid citations · ${s.extraEdges} extra edges`, '',
+    ...(report.coveragePolicy ? [`Coverage policy: ${report.coveragePolicy.id} (${report.coveragePolicy.sha256})`] : []),
     ...(report.coverage ? [
       `Repositories: ${report.coverage.verified}/${report.coverage.repositories} verified (${report.coverage.referenceOnly} reference-only)`,
       `Negative controls: ${report.coverage.negativesClear} clear · ${report.coverage.negativesPending} pending · ${report.coverage.negativesNotEvaluated} not evaluated · ${s.negativeHits} hits`,
@@ -305,12 +316,13 @@ function markdown(report) {
   ].join('\n');
 }
 
-export function run(corpus, directory, outputPrefix, expectedMembership) {
+export function run(corpus, directory, outputPrefix, expectedMembership, options) {
   validateAcceptanceInput(corpus, expectedMembership);
+  const policy = resolveCoveragePolicy(corpus, options);
   const root = realpathSync(directory);
   const checkouts = new Map();
   const repositories = [];
-  for (const row of scannableRepositories(corpus)) {
+  for (const row of scannableRepositories(corpus, policy)) {
     const candidate = resolve(root, row.checkout ?? row.repo);
     if (!existsSync(candidate)) continue;
     const checkout = realpathSync(candidate);
@@ -335,7 +347,7 @@ export function run(corpus, directory, outputPrefix, expectedMembership) {
         'scan-org', '--inventory', inventoryPath, '--out', scanPath], { stdio: ['ignore', 'inherit', 'inherit'] });
     }
     const org = repositories.length ? JSON.parse(readFileSync(scanPath, 'utf8')).org : { repos: [], edges: [] };
-    const report = checkOrg(corpus, org, checkouts);
+    const report = checkOrg(corpus, org, checkouts, options);
     if (corpus.scope === 'acceptance') {
       report.acceptanceProblems = report.relations.some(row => row.match === 'org' || row.match === 'upstream')
         ? [] : ['No non-exact match was verified in the frozen acceptance corpus.'];
@@ -352,12 +364,15 @@ export function run(corpus, directory, outputPrefix, expectedMembership) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
     const [dataset, cloneDirectory, outputPrefix, ...extra] = process.argv.slice(2);
+    const publishedV2 = extra.includes('--published-v2');
+    const membership = extra.filter(arg => arg !== '--published-v2');
     if (!dataset || !cloneDirectory || !outputPrefix ||
-        (extra.length && (extra.length !== 2 || extra[0] !== '--expected-membership'))) throw new Error(
-      'usage: node scripts/golden-regression/check-org.mjs <corpus.json> <clone-directory> <output-prefix> [--expected-membership <file.json>]');
+        extra.length - membership.length > 1 ||
+        (membership.length && (membership.length !== 2 || membership[0] !== '--expected-membership'))) throw new Error(
+      'usage: node scripts/golden-regression/check-org.mjs <corpus.json> <clone-directory> <output-prefix> [--expected-membership <file.json>] [--published-v2]');
     const corpus = JSON.parse(readFileSync(dataset, 'utf8'));
-    const expected = extra.length ? JSON.parse(readFileSync(extra[1], 'utf8')) : undefined;
-    process.exitCode = run(corpus, cloneDirectory, outputPrefix, expected);
+    const expected = membership.length ? JSON.parse(readFileSync(membership[1], 'utf8')) : undefined;
+    process.exitCode = run(corpus, cloneDirectory, outputPrefix, expected, { publishedV2 });
   } catch (error) {
     console.error(error.message);
     process.exitCode = 2;

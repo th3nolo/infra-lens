@@ -331,7 +331,7 @@ test('batched replay rejects a sparse recovery and ignores receipts predating th
   renameSync(checkout, full);
   mkdirSync(scripts, { recursive: true });
   symlinkSync(fileURLToPath(new URL('../../infra-lens', import.meta.url)), join(dir, 'infra-lens'), 'dir');
-  for (const name of ['check-org.mjs', 'org-membership.mjs', 'replay-org-batched.mjs']) {
+  for (const name of ['check-org.mjs', 'org-membership.mjs', 'org-coverage-policy.mjs', 'replay-org-batched.mjs']) {
     copyFileSync(new URL(name, import.meta.url), join(scripts, name));
   }
   writeFileSync(join(scripts, 'golden-32-v2.json'), JSON.stringify(corpus));
