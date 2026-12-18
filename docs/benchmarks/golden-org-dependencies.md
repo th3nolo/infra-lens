@@ -45,3 +45,10 @@ uses three pinned local checkouts. Run it with the same command and a checkout
 root containing `etcd-io/etcd`, `etcd-io/raft` and `etcd-io/bbolt`. The two positive
 declarations and one negative are not the historical 16-relation/7-negative
 acceptance corpus.
+
+When a positive names a destination also listed in `repositories`, the checker
+requires a joined (`inSet: true`) edge and both endpoints scanned at their pinned
+commits. A source declaration alone is not enough. Positives naming unlisted
+destinations can still measure a declaration without a destination checkout.
+A negative with an unavailable corpus-listed endpoint is not evaluated, not
+counted as clear.

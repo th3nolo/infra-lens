@@ -82,18 +82,33 @@ function matchLevel(row, edge, site) {
 export function checkOrg(corpus, org, checkouts) {
   const pins = validateCorpus(corpus);
   if (!Array.isArray(org?.repos) || !Array.isArray(org.edges)) throw new Error('scan did not return org repos and edges');
-  const scanned = new Map(org.repos.map((repo) => [repoKey(repo.id), repo.commitSha]));
-  const needed = new Set([...corpus.relations.filter((row) => !row.pending), ...corpus.negatives].map((row) => repoKey(row.from)));
-  const unscanned = [...needed].filter((repo) => scanned.get(repo) !== pins.get(repo));
+  const scanned = new Map();
+  const failed = new Set((org.unmatched ?? []).filter(row => row.reason === 'scan-failed').map(row => repoKey(row.from)));
+  for (const repo of org.repos) {
+    const id = repoKey(repo.id);
+    if (scanned.has(id)) failed.add(id);
+    scanned.set(id, repo.commitSha);
+  }
+  const atPin = id => pins.has(id) && checkouts.has(id) && !failed.has(id) && scanned.get(id) === pins.get(id);
+  // A corpus-listed destination is an intended join, not merely a name
+  // found in the consumer. Unlisted destinations still support external checks.
+  const needed = new Set([...corpus.relations.filter(row => !row.pending), ...corpus.negatives].flatMap(row => {
+    const to = repoKey(row.to);
+    return pins.has(to) ? [repoKey(row.from), to] : [repoKey(row.from)];
+  }));
+  const unscanned = [...needed].filter(id => !atPin(id));
   const verify = evidenceReader(checkouts);
   const invalidEvidence = [];
   const siteIsValid = new Map();
   for (const [edgeIndex, edge] of org.edges.entries()) {
     const source = repoKey(edge.from);
     const sites = edge.sites ?? [];
+    if (edge.inSet === true && (!atPin(source) || !atPin(repoKey(edge.to)))) {
+      invalidEvidence.push({ edgeIndex, from: edge.from, to: edge.to, kind: edge.kind, reason: 'in-set edge has an unverified endpoint' });
+    }
     if (!sites.length) invalidEvidence.push({ edgeIndex, from: edge.from, to: edge.to, kind: edge.kind, reason: 'no evidence sites' });
     for (const site of sites) {
-      const valid = scanned.get(source) === pins.get(source) && verify(source, pins.get(source), site);
+      const valid = atPin(source) && verify(source, pins.get(source), site);
       siteIsValid.set(site, valid);
       if (!valid) invalidEvidence.push({ edgeIndex, from: edge.from, to: edge.to, kind: edge.kind, file: site.file, line: site.line, text: site.text, reason: 'citation did not resolve at the pinned source' });
     }
@@ -102,8 +117,15 @@ export function checkOrg(corpus, org, checkouts) {
   const relations = corpus.relations.map((row) => {
     const label = { id: row.id, from: row.from, to: row.to, kind: row.kind };
     if (row.pending) return { ...label, status: 'pending', reason: row.pending };
+    const expectedTarget = repoKey(row.to);
+    const expectsJoin = pins.has(expectedTarget);
+    if (expectsJoin && !atPin(expectedTarget)) {
+      return { ...label, status: 'missed', reason: 'destination did not scan at its pinned revision' };
+    }
     for (const [index, edge] of org.edges.entries()) {
       if (repoKey(edge.from) !== repoKey(row.from) || edge.kind !== row.kind) continue;
+      if (expectsJoin && (edge.inSet !== true || repoKey(edge.to) !== expectedTarget)) continue;
+      if (edge.inSet === true && !atPin(repoKey(edge.to))) continue;
       for (const site of edge.sites ?? []) {
         const match = matchLevel(row, edge, site);
         if (!match || !siteIsValid.get(site) || site.file.replace(/\/$/, '') !== row.file.replace(/\/$/, '') ||
@@ -123,7 +145,8 @@ export function checkOrg(corpus, org, checkouts) {
       (repoKey(row.to) === repoKey(edge.to) || repoKey(row.to) === repoKey(edge.upstream) ||
       edge.sites?.some((site) => repoKey(row.to) === repoKey(site.identity?.upstream))));
     hits.forEach((edge) => negativeEdges.add(edge));
-    const status = hits.length ? 'hit' : unscanned.includes(repoKey(row.from)) ? 'not evaluated' : 'clear';
+    const unavailable = unscanned.includes(repoKey(row.from)) || unscanned.includes(repoKey(row.to));
+    const status = hits.length ? 'hit' : unavailable ? 'not evaluated' : 'clear';
     return { id: row.id, from: row.from, to: row.to, status, hits: hits.length };
   });
   const extraEdges = org.edges.filter((edge, index) => !matched.has(index) && !negativeEdges.has(edge) &&
