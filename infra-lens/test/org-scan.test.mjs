@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { exportMermaid } from "../src/core.mjs";
 import { findPath } from "../src/path.mjs";
 import { renderStudioHtml } from "../src/ui-template.mjs";
@@ -239,4 +240,62 @@ test("CLI hides non-architecture classes from projection but preserves every wit
   for (const witness of ["build-tool", "runtime-pin", "optional", "package.json"]) assert.ok(html.includes(witness));
   assert.equal((exportMermaid(baseline).match(/-->/g) ?? []).length, 1);
   assert.equal((exportMermaid(expanded).match(/-->/g) ?? []).length, 3);
+});
+
+test("ask accepts exact canonical names from the selected scan-org snapshot", t => {
+  const dir = mkdtempSync(join(tmpdir(), "infra-org-ask-"));
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  const repos = [
+    ["team/app", "app", "require (\n github.com/team/bridge v1.0.0\n github.com/team/lib v1.0.0\n)\n"],
+    ["team/bridge", "bridge", "require github.com/team/lib v1.0.0\n"],
+    ["team/lib", "lib", ""],
+    ["other/lib", "fork", ""],
+  ].map(([repo, folder, deps]) => ({ repo, checkout: folder,
+    revision: checkout(dir, folder, `module github.com/${repo}\n\ngo 1.22\n\n${deps}`) }));
+  const cli = new URL("../bin/infra-lens.mjs", import.meta.url);
+  const run = (args, input) => execFileSync(process.execPath, [fileURLToPath(cli), ...args], { input, encoding: "utf8" });
+  const questions = [
+    "Path from team/app to team/lib?",
+    "¿Ruta de team/app a team/lib?",
+    "¿Qué depende directamente de team/lib?",
+    "What does team/app directly depend on?",
+    "Path from team/lib to team/app",
+    "What directly depends on other/lib?",
+    "What directly depends on lib?",
+    "What directly depends on TEAM/lib?",
+    "What directly depends on missing/lib?",
+  ];
+  const extra = { repo: "aaa/extra", checkout: "extra",
+    revision: checkout(dir, "extra", "module github.com/aaa/extra\n\ngo 1.22\n") };
+  const resolvedFrom = [];
+  for (const repositories of [repos, [...repos].reverse().concat(extra)]) {
+    const inventory = join(dir, "inventory.json");
+    const snapshot = join(dir, "snapshot.json");
+    writeFileSync(inventory, JSON.stringify({ version: 1, repositories }));
+    const raw = run(["scan-org", "--inventory", inventory]);
+    writeFileSync(snapshot, raw);
+    const { environments: { organization } } = JSON.parse(raw);
+    const names = new Map(organization.nodes.map(n => [n.id, n.repo]));
+    const requests = questions.map((question, id) => JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call",
+      params: { name: "infra_ask", arguments: { question } } })).join("\n") + "\n";
+    const results = run(["mcp", "--spec", snapshot, "--experimental-ask"], requests).trim().split("\n")
+      .map(line => JSON.parse(JSON.parse(line).result.content[0].text));
+    const [path, es, incoming, outgoing, reverse, fork, basename, wrongCase, missing] = results;
+    assert.equal(path.outcome, "path-observed");
+    resolvedFrom.push(path.plan.args.from);
+    assert.deepEqual(path, es);
+    assert.deepEqual(path.rows[0].nodes.map(id => names.get(id)), ["team/app", "team/lib"]);
+    assert.deepEqual(path.rows[0].edges.map(e => [e.evidence.repo, e.evidence.line, e.evidence.revision]),
+      [["team/app", 7, repos[0].revision]]);
+    assert.deepEqual(incoming.rows.map(r => [names.get(r.id), r.evidence.line]).sort(), [["team/app", 7], ["team/bridge", 5]]);
+    assert.deepEqual(outgoing.rows.map(r => names.get(r.id)).sort(), ["team/bridge", "team/lib"]);
+    assert.equal(reverse.outcome, "no-path-observed");
+    assert.equal(fork.outcome, "no-direct-neighbor-observed");
+    assert.ok([basename, wrongCase, missing].every(r => r.code === "unknown-node"));
+    const byId = `path from ${path.plan.args.from} to ${path.plan.args.to}`;
+    for (const [question, expected] of [...questions.map((q, i) => [q, results[i]]), [byId, path]]) {
+      assert.deepEqual(JSON.parse(run(["ask", "--spec", snapshot, "--question", question])), expected);
+    }
+  }
+  assert.notEqual(resolvedFrom[0], resolvedFrom[1], "the added checkout must shift the positional IDs");
 });

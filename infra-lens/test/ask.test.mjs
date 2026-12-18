@@ -171,3 +171,24 @@ test("default discovery and dispatch remain off; opted-in stdio, CLI and wrapper
     assert.deepEqual(JSON.parse(r.stdout), expected);
   }
 });
+
+test("repository aliases never expand generic views or ambiguous organization names", () => {
+  const nodes = [
+    { id: "api", owner: "Platform", repo: "team/api", label: "team/api" },
+    { id: "db", owner: "Data", repo: "team/db" },
+  ];
+  const graph = { nodes, edges: [] };
+  const base = { project: { id: "organization-dependencies" }, org: { repos: [{ id: "team/api" }] },
+    environments: { organization: graph, prod: graph } };
+  const askOwner = (snapshot, id, env = "organization") => askSnapshot(snapshot, { question: "Who owns " + id, env });
+  assert.equal(askOwner(base, "team/api").rows[0].owner, "Platform");
+  assert.equal(askOwner(base, "team/db").code, "unknown-node");
+  assert.equal(askOwner(base, "team/api", "prod").code, "unknown-node");
+  assert.equal(askOwner({ ...base, project: { id: "other" } }, "team/api").code, "unknown-node");
+  const withNode = node => ({ ...base, environments: { organization: { ...graph, nodes: [...nodes, node] } } });
+  const duplicate = withNode({ id: "second", repo: "team/api", owner: "Other" });
+  assert.equal(askOwner(duplicate, "team/api").code, "unknown-node");
+  assert.equal(askOwner(duplicate, "api").rows[0].owner, "Platform");
+  const exactId = withNode({ id: "team/api", owner: "Exact" });
+  assert.equal(askOwner(exactId, "team/api").rows[0].owner, "Exact");
+});

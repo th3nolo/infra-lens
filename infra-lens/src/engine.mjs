@@ -449,7 +449,7 @@ const snapshotTools = new Set([
 
 const EXPERIMENTAL_ASK_TOOL = {
   name: "infra_ask",
-  description: "Experimental fixed-template snapshot questions. Exact IDs only; returns typed evidence and declines unsupported phrasing. No model, filesystem, or network access.",
+  description: "Experimental fixed-template snapshot questions. Exact node IDs or canonical owner/repo names in scan-org views; returns typed evidence and declines unsupported phrasing. No model, filesystem, or network access.",
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   inputSchema: { type: "object", additionalProperties: false, required: ["question"], properties: {
     question: { type: "string", minLength: 1, maxLength: 300 },
