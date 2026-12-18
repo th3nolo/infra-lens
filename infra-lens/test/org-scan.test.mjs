@@ -299,3 +299,36 @@ test("ask accepts exact canonical names from the selected scan-org snapshot", t 
   }
   assert.notEqual(resolvedFrom[0], resolvedFrom[1], "the added checkout must shift the positional IDs");
 });
+
+test("a root manifest witnesses the repo edge before nested manifests without losing any declaration", t => {
+  const dir = mkdtempSync(join(tmpdir(), "infra-org-citations-"));
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  checkout(dir, "app", "module github.com/org/app\n\ngo 1.22\n\nrequire github.com/org/dep v1.0.0\n");
+  checkout(dir, "dep", "module github.com/org/dep\n\ngo 1.22\n");
+  checkout(dir, "nested-only", "module github.com/org/nested-only\n\ngo 1.22\n");
+  mkdirSync(join(dir, "app", "benchmarks"));
+  writeFileSync(join(dir, "app", "benchmarks", "go.mod"), "module github.com/org/app/benchmarks\n\ngo 1.22\n\nrequire (\n github.com/org/dep v1.1.0\n github.com/org/nested-only v1.0.0\n)\n");
+  const git = (...args) => execFileSync("git", ["-C", join(dir, "app"), ...args], { encoding: "utf8" }).trim();
+  git("add", "benchmarks/go.mod");
+  git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "benchmarks");
+  const inventory = { version: 1, repositories: [
+    { repo: "org/app", checkout: "app", revision: git("rev-parse", "HEAD") },
+    { repo: "org/dep", checkout: "dep" },
+    { repo: "org/nested-only", checkout: "nested-only" },
+  ] };
+  for (const includeNonArchitecture of [false, true]) {
+    const report = scanOrganization(inventory, dir, { includeNonArchitecture });
+    const { nodes, edges } = report.environments.organization;
+    const edgeTo = repo => edges.find(e => e.to === nodes.find(n => n.repo === repo).id);
+    const edge = edgeTo("org/dep");
+    assert.equal(edge.evidence.file, "go.mod");
+    assert.equal(edge.evidence.line, 5);
+    assert.match(edge.label, / · go\.mod:5$/);
+    assert.equal(edgeTo("org/nested-only").evidence.file, "benchmarks/go.mod");
+    const raw = report.org.edges.find(e => e.from === "org/app" && e.to === "org/dep");
+    assert.deepEqual(raw.sites.map(s => [s.file, s.version]).sort(), [
+      ["benchmarks/go.mod", "v1.1.0"], ["go.mod", "v1.0.0"],
+    ]);
+    assert.equal(findPath(report, { from: edge.from, to: edge.to, view: "organization" }).edges[0].evidence.line, 5);
+  }
+});

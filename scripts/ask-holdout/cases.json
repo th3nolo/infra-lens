@@ -1,0 +1,268 @@
+{
+  "version": 1,
+  "baseline": "404dc6cb85e68ca74d316294387b3c0ab6f21e46",
+  "families": [
+    {
+      "id": "npm-express",
+      "repos": [
+        {
+          "repo": "expressjs/express",
+          "tag": "v5.1.0",
+          "file": "package.json",
+          "revision": "cd7d4397c398a3f3ecadeaf9ef6ac1377bd414c4",
+          "blob": "bdcd25e60fa7e6af6104df070719d473fe0ceb15"
+        },
+        {
+          "repo": "pillarjs/router",
+          "tag": "v2.2.0",
+          "file": "package.json",
+          "revision": "e6d6b609fc355e558174ccd5b1db646f739fe88c",
+          "blob": "123eca28ee23642d490965db4fbfc28f7cb98d35"
+        },
+        {
+          "repo": "pillarjs/path-to-regexp",
+          "tag": "v8.2.0",
+          "file": "package.json",
+          "revision": "776c8986b89b29a368f22c1a6c598242b67fb832",
+          "blob": "d4b35ca07802ad405e9f22b587b72dccbf4e3077"
+        }
+      ],
+      "edges": [
+        [
+          "expressjs/express",
+          "pillarjs/router",
+          56,
+          "\"router\": \"^2.2.0\","
+        ],
+        [
+          "pillarjs/router",
+          "pillarjs/path-to-regexp",
+          16,
+          "\"path-to-regexp\": \"^8.0.0\""
+        ]
+      ],
+      "cases": [
+        [
+          "path",
+          "Shortest path from expressjs/express to pillarjs/path-to-regexp?",
+          [
+            "expressjs/express",
+            "pillarjs/router",
+            "pillarjs/path-to-regexp"
+          ]
+        ],
+        [
+          "path",
+          "¿Ruta de expressjs/express a pillarjs/path-to-regexp?",
+          [
+            "expressjs/express",
+            "pillarjs/router",
+            "pillarjs/path-to-regexp"
+          ]
+        ],
+        [
+          "path",
+          "Path from expressjs/express to pillarjs/router",
+          [
+            "expressjs/express",
+            "pillarjs/router"
+          ]
+        ],
+        [
+          "incoming",
+          "¿Qué depende directamente de pillarjs/path-to-regexp?",
+          [
+            "pillarjs/path-to-regexp",
+            "pillarjs/router"
+          ]
+        ],
+        [
+          "outgoing",
+          "What does expressjs/express directly depend on?",
+          [
+            "expressjs/express",
+            "pillarjs/router"
+          ]
+        ],
+        [
+          "no-path",
+          "Path from pillarjs/path-to-regexp to expressjs/express",
+          [
+            "pillarjs/path-to-regexp",
+            "expressjs/express"
+          ]
+        ],
+        [
+          "unknown-node",
+          "What directly depends on router?"
+        ],
+        [
+          "unsupported-question",
+          "Does expressjs/express use pillarjs/path-to-regexp in production?"
+        ]
+      ]
+    },
+    {
+      "id": "go-zap",
+      "repos": [
+        {
+          "repo": "uber-go/zap",
+          "tag": "v1.27.0",
+          "file": "go.mod",
+          "revision": "fcf8ee58669e358bbd6460bef5c2ee7a53c0803a",
+          "blob": "88575f408557a766652b49681f2557facc174d2f"
+        },
+        {
+          "repo": "uber-go/multierr",
+          "tag": "v1.10.0",
+          "file": "go.mod",
+          "revision": "8767aa92062aeb75adc48a4df51c015dcc88d05e",
+          "blob": "1b4e0f55fe07e825f5ba62ad5d8d6887d538cd91"
+        }
+      ],
+      "edges": [
+        [
+          "uber-go/zap",
+          "uber-go/multierr",
+          8,
+          "go.uber.org/multierr v1.10.0"
+        ]
+      ],
+      "cases": [
+        [
+          "path",
+          "Path from uber-go/zap to uber-go/multierr",
+          [
+            "uber-go/zap",
+            "uber-go/multierr"
+          ]
+        ],
+        [
+          "path",
+          "¿Ruta de uber-go/zap a uber-go/multierr?",
+          [
+            "uber-go/zap",
+            "uber-go/multierr"
+          ]
+        ],
+        [
+          "incoming",
+          "What directly depends on uber-go/multierr?",
+          [
+            "uber-go/multierr",
+            "uber-go/zap"
+          ]
+        ],
+        [
+          "outgoing",
+          "¿De qué depende directamente uber-go/zap?",
+          [
+            "uber-go/zap",
+            "uber-go/multierr"
+          ]
+        ],
+        [
+          "no-path",
+          "¿Ruta de uber-go/multierr a uber-go/zap?",
+          [
+            "uber-go/multierr",
+            "uber-go/zap"
+          ]
+        ],
+        [
+          "owner-not-recorded",
+          "Who owns uber-go/multierr?"
+        ],
+        [
+          "unknown-node",
+          "Path from uber-go/zap to absent/repo"
+        ],
+        [
+          "unsupported-question",
+          "What falls if uber-go/multierr goes down?"
+        ]
+      ]
+    },
+    {
+      "id": "python-httpx",
+      "repos": [
+        {
+          "repo": "encode/httpx",
+          "tag": "0.28.1",
+          "file": "pyproject.toml",
+          "revision": "26d48e0634e6ee9cdc0533996db289ce4b430177",
+          "blob": "9e671911356e5a223eae91abf163781583411173"
+        },
+        {
+          "repo": "encode/httpcore",
+          "tag": "1.0.7",
+          "file": "pyproject.toml",
+          "revision": "a1735520e3826ccc861cdadf3e692abfbb19ac6a",
+          "blob": "d6573dd84e1d60cdf84c7a15dcdc7ff66aa0e3f6"
+        }
+      ],
+      "edges": [
+        [
+          "encode/httpx",
+          "encode/httpcore",
+          32,
+          "\"httpcore==1.*\","
+        ]
+      ],
+      "cases": [
+        [
+          "path",
+          "Path from encode/httpx to encode/httpcore",
+          [
+            "encode/httpx",
+            "encode/httpcore"
+          ]
+        ],
+        [
+          "path",
+          "¿Ruta de encode/httpx a encode/httpcore?",
+          [
+            "encode/httpx",
+            "encode/httpcore"
+          ]
+        ],
+        [
+          "incoming",
+          "What directly depends on encode/httpcore?",
+          [
+            "encode/httpcore",
+            "encode/httpx"
+          ]
+        ],
+        [
+          "outgoing",
+          "¿De qué depende directamente encode/httpx?",
+          [
+            "encode/httpx",
+            "encode/httpcore"
+          ]
+        ],
+        [
+          "no-path",
+          "Path from encode/httpcore to encode/httpx",
+          [
+            "encode/httpcore",
+            "encode/httpx"
+          ]
+        ],
+        [
+          "owner-not-recorded",
+          "¿Quién es dueño de encode/httpx?"
+        ],
+        [
+          "unknown-node",
+          "What directly depends on encode/unknown?"
+        ],
+        [
+          "unsupported-question",
+          "What is p99 latency of encode/httpx?"
+        ]
+      ]
+    }
+  ]
+}

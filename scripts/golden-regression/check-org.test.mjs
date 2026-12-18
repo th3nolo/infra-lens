@@ -167,3 +167,33 @@ test('publisher-backed edges need verified consumer and publisher citations', (t
     assert.match(report.invalidEvidence[0].reason, /publisher citation/);
   }
 });
+
+test('reference-only repositories are explicit, pinned and cannot affect measured rows', t => {
+  const { dir, corpus, org, checkouts } = fixture(t);
+  const pending = corpus.repositories[1];
+  pending.referenceOnly = true;
+  corpus.id = 'example-v1';
+  // An existing checkout must not leak a reference-only repository into the scan.
+  pending.checkout = 'demo/service';
+  const input = join(dir, 'refs.json');
+  const output = join(dir, 'refs-report');
+  writeFileSync(input, JSON.stringify(corpus));
+  const script = fileURLToPath(new URL('./check-org.mjs', import.meta.url));
+  assert.equal(spawnSync(process.execPath, [script, input, dir, output]).status, 0);
+  const report = JSON.parse(readFileSync(output + '.json'));
+  assert.deepEqual(report.corpus, { id: 'example-v1', version: 1 });
+  assert.deepEqual(report.repositories.map(r => r.status), ['verified', 'reference-only']);
+  assert.equal(report.relations[1].revision, pending.revision);
+  assert.equal(report.relations[1].status, 'pending');
+  corpus.negatives[0].to = pending.repo;
+  assert.throws(() => checkOrg(corpus, org, checkouts), /reference-only repository cannot be scored/);
+  corpus.negatives[0].to = 'other/absent';
+  corpus.relations[0].from = pending.repo;
+  assert.throws(() => checkOrg(corpus, org, checkouts), /reference-only repository cannot be scored/);
+});
+
+test('a corpus with only reference repositories cannot pass as an empty scan', t => {
+  const { corpus } = fixture(t);
+  corpus.repositories.forEach(row => { row.referenceOnly = true; });
+  assert.throws(() => validateCorpus(corpus), /reference-only repository cannot be scored/);
+});

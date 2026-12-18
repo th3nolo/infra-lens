@@ -44,3 +44,8 @@ coverage or safety on free-form traffic. The B5 experiment remains disabled:
 its role check discarded six of nineteen grounded successes despite removing
 eight unsupported claims. This opt-in tool does not promote that experiment or
 change the baseline.
+
+
+An [offline replay on independently pinned public repositories](../scripts/ask-holdout/README.md)
+checks the supported templates, exact source evidence and CLI/MCP parity.
+Its result does not establish coverage for arbitrary wording.
