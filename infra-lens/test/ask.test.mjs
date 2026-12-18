@@ -44,12 +44,58 @@ test("five fixed questions return narrow results and five decline with machine-r
   for (const question of no) {
     const answer = askSnapshot(spec, { question });
     assert.equal(answer.answered, false, question);
-    assert.equal(answer.reason, "not in this snapshot");
+    assert.equal(typeof answer.code, "string");
     assert.equal(answer.rows, undefined);
   }
   assert.equal(askSnapshot(spec, { question: "Who owns db?", env: "staging" }).rows[0].owner, "Staging");
   assert.equal(askSnapshot(spec, { question: "Who owns api?", env: "toString" }).answered, false);
   assert.throws(() => askSnapshot(spec, { question: "Who owns api?", repoPath: "/" }));
+});
+test("decline reasons distinguish unsupported questions, missing facts, and search limits", () => {
+  const sourceSpec = (status, to = "client") => ({
+    ...spec, defaultEnv: "source", environments: { source: view },
+    sourceQuery: { kind: "go-direct-call-snapshot", to, sourceScopes: status ? [{ id: "db", status }] : [] },
+  });
+  const longPath = {
+    ...spec, environments: { prod: {
+      nodes: Array.from({ length: 14 }, (_, i) => ({ id: "n" + i })),
+      edges: Array.from({ length: 13 }, (_, i) => ({ from: "n" + i, to: "n" + (i + 1) })),
+    } },
+  };
+  const cases = [
+    [spec, { question: "What is p99 latency of api?" }, "unsupported-question", /supported fixed template/],
+    [spec, { question: "Who owns api?", env: "toString" }, "unknown-snapshot-view", /requested view/],
+    [spec, { question: "Who owns absent?" }, "unknown-node", /node is not in this snapshot/],
+    [spec, { question: "Who owns client?" }, "owner-not-recorded", /owner was not recorded/],
+    [spec, { question: "Severity of finding F2?" }, "finding-not-unique-or-unavailable", /No unique finding/],
+    [{ ...spec, findings: [{ ...spec.findings[0], sev: null }] },
+      { question: "Severity of finding F1?" }, "severity-not-recorded", /severity was not recorded/],
+    [{ ...spec, environments: { prod: null } },
+      { question: "Who owns client?" }, "incomplete-or-oversized-view", /incomplete or exceeds/],
+    [sourceSpec(), { question: "What directly depends on client?" }, "no-eligible-neighbor-evidence", /direct-neighbor evidence/],
+    [spec, { question: "Path from db to api", env: "staging" }, "outside-view", /not both in the requested view/],
+    [{ ...spec, environments: { ...spec.environments, staging: { nodes: [{ id: "beta" }], edges: [] } } },
+      { question: "Path from api to beta" }, "different-views", /do not share a view/],
+    [longPath, { question: "Path from n0 to n13" }, "hop-limit", /hop limit/],
+    [sourceSpec(null, "api"), { question: "Path from db to client" }, "outside-queried-direction", /outside the direction/],
+    [sourceSpec(), { question: "Path from db to client" }, "unknown-no-evaluated-edge", /No eligible source edge/],
+    [sourceSpec("unknown-target-parse-incomplete"), { question: "Path from db to client" },
+      "unknown-target-parse-incomplete", /target source/],
+    [sourceSpec("unknown-source-parse-incomplete"), { question: "Path from db to client" },
+      "unknown-source-parse-incomplete", /caller source/],
+    [sourceSpec("unknown-missing-or-ambiguous-function"), { question: "Path from db to client" },
+      "unknown-missing-or-ambiguous-function", /unique target function/],
+  ];
+  const reasons = new Set();
+  for (const [fixture, args, code, expected] of cases) {
+    const result = askSnapshot(fixture, args);
+    assert.equal(result.answered, false, code);
+    assert.equal(result.code, code);
+    assert.match(result.reason, expected, code);
+    assert.equal(Object.hasOwn(result, "available"), code === "unsupported-question", code);
+    assert.equal(reasons.has(result.reason), false, code);
+    reasons.add(result.reason);
+  }
 });
 test("incoming and outgoing retain opposite witnesses and inference in a cycle", () => {
   const incoming = askSnapshot(spec, { question: "What directly depends on api?" });
@@ -102,6 +148,15 @@ test("default discovery and dispatch remain off; opted-in stdio, CLI and wrapper
   assert.ok(activeList.tools.some(t => t.name === "infra_ask"));
   assert.deepEqual(JSON.parse(call.content[0].text), expected);
   assert.deepEqual(JSON.parse(run(["ask", "--question", args.question])), expected);
+  const missingOwner = { question: "Who owns client?" };
+  const declined = dispatchTool(spec, "infra_ask", missingOwner, { experimentalAsk: true });
+  assert.equal(declined.code, "owner-not-recorded");
+  assert.match(declined.reason, /owner was not recorded/);
+  assert.deepEqual(JSON.parse(run(["ask", "--question", missingOwner.question])), declined);
+  const declineRequest = JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call",
+    params: { name: "infra_ask", arguments: missingOwner } }) + "\n";
+  const declineCall = JSON.parse(run(["mcp", "--experimental-ask"], declineRequest)).result;
+  assert.deepEqual(JSON.parse(declineCall.content[0].text), declined);
   const out = join(work, "export");
   run(["materialize", "--experimental-ask", "--out", out]);
   const index = JSON.parse(readFileSync(join(out, "index.json"), "utf8"));
