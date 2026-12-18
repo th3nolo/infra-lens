@@ -132,3 +132,48 @@ test('pinned fork is the physical endpoint even when its upstream checkout is al
   report = JSON.parse(readFileSync(out + '.json', 'utf8'));
   assert.equal(report.relations[0].status, 'missed');
 });
+
+test('frozen upstream attribution allows an out-of-inventory fork without claiming a join', t => {
+  const { corpus, membership, invoke, out } = setup(t, true);
+  corpus.repositories = corpus.repositories.filter(r => r.repo !== 'rust-lang/llvm-project');
+  membership.repositories = structuredClone(corpus.repositories);
+  assert.equal(invoke().status, 1);
+  corpus.relations[0].mode = 'upstream-attribution';
+  assert.equal(invoke().status, 2);
+  membership.relations = structuredClone(corpus.relations);
+  assert.equal(invoke().status, 0, readFileSync(out + '.md', 'utf8'));
+  const row = JSON.parse(readFileSync(out + '.json', 'utf8')).relations[0];
+  assert.deepEqual([row.match, row.matchedRepo, row.joined], ['upstream', 'rust-lang/llvm-project', false]);
+});
+
+test('scoped negative cannot clear if its exact manifest was not read', t => {
+  const { corpus, membership, invoke, out } = setup(t);
+  corpus.negatives[0].file = 'package.json';
+  assert.equal(invoke().status, 2);
+  membership.negatives = structuredClone(corpus.negatives);
+  assert.equal(invoke().status, 0);
+  corpus.negatives[0].file = 'nested/package.json';
+  membership.negatives = structuredClone(corpus.negatives);
+  assert.equal(invoke().status, 1);
+  const row = JSON.parse(readFileSync(out + '.json', 'utf8')).negatives[0];
+  assert.equal(row.status, 'not evaluated');
+});
+
+test('a mutable identity map cannot change frozen attribution', t => {
+  const { corpus, membership, invoke } = setup(t);
+  corpus.dependencyMap = { schemaVersion: 1, entries: {
+    'rust-lang/llvm-project': { repo: 'rust-lang/llvm-project', upstream: 'llvm/llvm-project' },
+  } };
+  assert.match(invoke().stderr, /frozen dependency identity map differs/);
+  membership.dependencyMap = structuredClone(corpus.dependencyMap);
+  assert.equal(invoke().status, 0);
+});
+
+test('acceptance fails when an otherwise unreferenced inventory checkout is absent', t => {
+  const { corpus, membership, invoke, out } = setup(t);
+  corpus.repositories.push({ repo: 'demo/unobserved', revision: corpus.repositories[0].revision });
+  membership.repositories = structuredClone(corpus.repositories);
+  assert.equal(invoke().status, 1);
+  const report = JSON.parse(readFileSync(out + '.json', 'utf8'));
+  assert.deepEqual(report.unscanned, ['demo/unobserved']);
+});

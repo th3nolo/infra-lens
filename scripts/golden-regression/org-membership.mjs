@@ -14,11 +14,18 @@ export function validateMembership(corpus, expected) {
     throw new Error('frozen membership must identify this acceptance corpus');
   }
 
+  const identityEntries = map => map === undefined ? null :
+    [map.schemaVersion, Object.entries(map.entries ?? {}).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+      .map(([name, value]) => [name, value.repo, value.upstream ?? null])];
+  if (JSON.stringify(identityEntries(corpus.dependencyMap)) !== JSON.stringify(identityEntries(expected.dependencyMap))) {
+    throw new Error('frozen dependency identity map differs');
+  }
+
   const fields = {
     repositories: row => [row.revision, row.referenceOnly === true],
-    relations: row => [key(row.from), key(row.to), row.kind ?? null, row.match ?? 'exact', Boolean(row.pending),
+    relations: row => [key(row.from), key(row.to), row.kind ?? null, row.match ?? 'exact', Boolean(row.pending), row.mode ?? null,
       row.file ?? null, row.line ?? null, row.text ?? null, row.version ?? null],
-    negatives: row => [key(row.from), key(row.to), row.kind ?? null, row.match ?? 'exact', Boolean(row.pending)],
+    negatives: row => [key(row.from), key(row.to), row.kind ?? null, row.match ?? 'exact', Boolean(row.pending), row.file ?? null],
   };
   const failures = [];
   for (const [section, identity] of Object.entries(fields)) {

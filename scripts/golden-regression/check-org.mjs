@@ -44,6 +44,7 @@ export function validateCorpus(corpus) {
     ids.add(row.id);
   }
   for (const row of corpus.relations) {
+    if (row.mode !== undefined && (row.mode !== 'upstream-attribution' || row.match !== 'upstream')) throw new Error(`invalid relation mode: ${row.id}`);
     if (row.pending !== undefined && (typeof row.pending !== 'string' || !row.pending)) throw new Error(`invalid pending reason: ${row.id}`);
     if (!row.pending && (typeof row.kind !== 'string' || !row.kind || !safeRelative(row.file) ||
       (row.line !== undefined && (!Number.isSafeInteger(row.line) || row.line < 1)) ||
@@ -51,14 +52,16 @@ export function validateCorpus(corpus) {
       !['exact', 'org', 'upstream'].includes(row.match ?? 'exact'))) throw new Error(`invalid expected evidence: ${row.id}`);
   }
   for (const row of corpus.negatives) {
-    if ((row.kind !== undefined && (typeof row.kind !== 'string' || !row.kind)) ||
+    if ((row.file !== undefined && (!safeRelative(row.file) || row.kind !== 'manifest')) ||
+        (row.kind !== undefined && (typeof row.kind !== 'string' || !row.kind)) ||
         !['exact', 'org', 'upstream'].includes(row.match ?? 'exact') ||
         (row.pending !== undefined && (typeof row.pending !== 'string' || !row.pending.trim()))) {
       throw new Error(`invalid negative evidence scope: ${row.id}`);
     }
     const conflict = corpus.relations.find(positive => repoKey(positive.from) === repoKey(row.from) &&
       (repoKey(positive.to) === repoKey(row.to) || (row.match === 'org' && repoId.test(positive.to) &&
-        repoKey(positive.to).split('/')[0] === repoKey(row.to))) && (!row.kind || !positive.kind || positive.kind === row.kind));
+        repoKey(positive.to).split('/')[0] === repoKey(row.to))) && (!row.kind || !positive.kind || positive.kind === row.kind) &&
+      (!row.file || !positive.file || row.file === positive.file));
     if (conflict) throw new Error(`contradictory corpus cases: ${conflict.id} and ${row.id}`);
   }
   for (const row of [...corpus.relations.filter(row => !row.pending), ...corpus.negatives.filter(row => !row.pending)]) {
@@ -122,6 +125,9 @@ export function checkOrg(corpus, org, checkouts) {
     const to = repoKey(row.to);
     return pins.has(to) ? [repoKey(row.from), to] : [repoKey(row.from)];
   }));
+  if (corpus.scope === 'acceptance') {
+    for (const row of corpus.repositories) if (!row.referenceOnly) needed.add(repoKey(row.repo));
+  }
   const unscanned = [...needed].filter(id => !atPin(id));
   const verify = evidenceReader(checkouts);
   const invalidEvidence = [];
@@ -160,7 +166,8 @@ export function checkOrg(corpus, org, checkouts) {
       const physicalTarget = repoKey(edge.to);
       // A fork can match an upstream label without turning the upstream checkout
       // into the edge destination. Prove the actual join independently.
-      if ((expectsJoin || pins.has(physicalTarget)) && (!joined(edge) || !atPin(physicalTarget))) continue;
+      const attribution = row.mode === 'upstream-attribution' && !pins.has(physicalTarget);
+      if (!attribution && (expectsJoin || pins.has(physicalTarget)) && (!joined(edge) || !atPin(physicalTarget))) continue;
       if (edge.inSet === true && !atPin(physicalTarget)) continue;
       for (const site of edge.sites ?? []) {
         const match = matchLevel(row, edge, site);
@@ -170,13 +177,14 @@ export function checkOrg(corpus, org, checkouts) {
             (row.version !== undefined && row.version !== site.version)) continue;
         matched.add(index);
         return { ...label, status: 'detected', match,
-          ...(match !== 'exact' ? { matchedRepo: edge.to } : {}), evidence: { file: site.file, line: site.line ?? null, text: site.text } };
+          ...(match !== 'exact' ? { matchedRepo: edge.to } : {}),
+          ...(row.mode ? { mode: row.mode, joined: joined(edge) } : {}), evidence: { file: site.file, line: site.line ?? null, text: site.text } };
       }
     }
     return { ...label, status: 'missed' };
   });
-  const hasSample = id => atPin(id) && Array.isArray(samples.get(id)) && samples.get(id).some(file => {
-    if (!safeRelative(file)) return false;
+  const hasSample = (id, expectedFile) => atPin(id) && Array.isArray(samples.get(id)) && samples.get(id).some(file => {
+    if (!safeRelative(file) || (expectedFile && file !== expectedFile)) return false;
     const root = checkouts.get(id);
     try {
       const object = `${pins.get(id)}:${file}`;
@@ -187,13 +195,13 @@ export function checkOrg(corpus, org, checkouts) {
   });
   const negativeEdges = new Set();
   const negatives = corpus.negatives.map((row) => {
-    const label = { id: row.id, from: row.from, to: row.to };
+    const label = { id: row.id, from: row.from, to: row.to, ...(row.file ? { file: row.file } : {}) };
     if (row.pending) return { ...label, status: 'pending', hits: 0, reason: row.pending };
     const source = repoKey(row.from), target = repoKey(row.to);
     let unverified = false;
     const hits = org.edges.filter(edge => repoKey(edge.from) === source && (!row.kind || row.kind === edge.kind) &&
       (edge.sites ?? []).some(site => {
-        if (!siteIsValid.get(site) || !matchLevel(row, edge, site)) return false;
+        if ((row.file && row.file !== site.file) || !siteIsValid.get(site) || !matchLevel(row, edge, site)) return false;
         if (site.identityVerified === false) {
           unverified = true;
           return false;
@@ -203,7 +211,7 @@ export function checkOrg(corpus, org, checkouts) {
     hits.forEach(edge => negativeEdges.add(edge));
     if (hits.length) return { ...label, status: 'hit', hits: hits.length };
     if (unverified) return { ...label, status: 'not evaluated', hits: 0, reason: 'matching declaration has unverified destination identity' };
-    if (row.kind !== 'manifest' || !hasSample(source) || !hasSample(target)) return { ...label, status: 'not evaluated', hits: 0,
+    if (row.kind !== 'manifest' || !hasSample(source, row.file) || !hasSample(target)) return { ...label, status: 'not evaluated', hits: 0,
       reason: 'a clear negative requires a manifest-scoped case and nonempty dependency manifests observed on both pinned endpoints' };
     return { ...label, status: 'clear', hits: 0 };
   });
