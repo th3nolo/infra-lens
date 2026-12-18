@@ -1,0 +1,88 @@
+{
+  "group": "go",
+  "scope": "Focused full-worktree scan at inferred date pins, not original HEAD or full acceptance.",
+  "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+  "repositories": [
+    {
+      "repo": "etcd-io/etcd",
+      "revision": "714ee6a86349d7d883005e15a35263a4a2d213c0"
+    },
+    {
+      "repo": "pingcap/tidb",
+      "revision": "e237fcccf7655fd365a7bc23e17953fb7b64c7b4"
+    },
+    {
+      "repo": "cockroachdb/cockroach",
+      "revision": "11147ab57483aac4cbd8bf18193ff0492f409db6"
+    }
+  ],
+  "observedOriginalLabels": [
+    {
+      "from": "pingcap/tidb",
+      "to": "cockroachdb/cockroach",
+      "originalType": "package_dependency",
+      "sourceWitness": {
+        "file": "go.mod",
+        "blob": "6847a707959b732479a75ce661383a952ccff8a3",
+        "lines": [
+          43
+        ],
+        "literalObserved": true
+      },
+      "observed": [
+        {
+          "to": "cockroachdb/errors",
+          "kind": "manifest",
+          "joined": false,
+          "identityVerified": true,
+          "version": "v1.11.3",
+          "evidence": {
+            "file": "go.mod",
+            "line": 43,
+            "blob": "6847a707959b732479a75ce661383a952ccff8a3"
+          },
+          "match": "same-owner"
+        }
+      ]
+    },
+    {
+      "from": "pingcap/tidb",
+      "to": "etcd-io/etcd",
+      "originalType": "package_dependency",
+      "sourceWitness": {
+        "file": "go.mod",
+        "blob": "6847a707959b732479a75ce661383a952ccff8a3",
+        "lines": [
+          145
+        ],
+        "literalObserved": true
+      },
+      "observed": [
+        {
+          "to": "etcd-io/etcd",
+          "kind": "manifest",
+          "joined": true,
+          "identityVerified": true,
+          "version": "v3.5.15",
+          "evidence": {
+            "file": "go.mod",
+            "line": 145,
+            "blob": "6847a707959b732479a75ce661383a952ccff8a3"
+          },
+          "match": "exact-name"
+        }
+      ]
+    }
+  ],
+  "negativeProbes": [
+    {
+      "id": "cockroach-etcd-manifest-route",
+      "from": "cockroachdb/cockroach",
+      "to": "etcd-io/etcd",
+      "file": "go.mod",
+      "status": "clear",
+      "hits": 0,
+      "scope": "one original negative; root go.mod route only, not repository-wide absence"
+    }
+  ]
+}
