@@ -97,6 +97,87 @@ function verifySites(path, commit, edges) {
   }
 }
 
+// Only a literal root module declaration establishes a publisher here. Nested
+// modules can be fixtures, tools, or separately released packages.
+function readPublisher(path, commit, repo, file, ecosystem) {
+  const row = localGit(path, ["ls-tree", commit, "--", file]).toString();
+  const oid = /^100(?:644|755) blob ([a-f0-9]{40}|[a-f0-9]{64})\t/.exec(row)?.[1];
+  if (!oid || Number(localGit(path, ["cat-file", "-s", oid])) > 2 * 1024 * 1024) return null;
+  const bytes = localGit(path, ["cat-file", "blob", oid]);
+  if (!isUtf8(bytes)) return null;
+  if (ecosystem !== "go") {
+    const source = staticPublisher(bytes.toString(), ecosystem);
+    return source ? { repo, file, ecosystem, revision: commit, blob: oid, ...source } : null;
+  }
+  const rows = bytes.toString().split(/\r?\n/);
+  const directives = rows.map((text, i) => ({ text, line: i + 1 }))
+    .filter(({ text }) => /^\s*module\b/.test(text));
+  if (directives.length !== 1) return null;
+  const source = directives[0];
+  const name = /^\s*module[ \t]+([a-zA-Z0-9.-]+\.[a-zA-Z0-9.-]+\/[a-zA-Z0-9_./~-]+)(?:[ \t]+\/\/.*)?[ \t]*$/.exec(source.text)?.[1];
+  return name ? { name, repo, file, ecosystem, revision: commit, blob: oid, ...source } : null;
+}
+
+
+function staticPublisher(document, ecosystem) {
+  const rows = document.split(/\r?\n/);
+  if (ecosystem === "npm") {
+    let object;
+    try { object = JSON.parse(document); } catch { return null; }
+    if (object?.private !== undefined && object.private !== false) return null;
+    if (typeof object?.name !== "string" || !/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(object.name)) return null;
+    const seen = new Set();
+    let depth = 0, line;
+    for (const m of document.matchAll(/"(?:\\[\s\S]|[^"\\])*"|[{}\[\]]/g)) {
+      if ("{[".includes(m[0])) depth++;
+      else if ("}]".includes(m[0])) depth--;
+      else if (depth === 1 && /^\s*:/.test(document.slice(m.index + m[0].length))) {
+        const key = JSON.parse(m[0]);
+        if (!["name", "private"].includes(key)) continue;
+        if (seen.has(key)) return null;
+        seen.add(key);
+        if (key === "name") {
+          if (!/^[ \t]*:[ \t]*"/.test(document.slice(m.index + m[0].length))) return null;
+          line = document.slice(0, m.index).split("\n").length;
+        }
+      }
+    }
+    return line ? { name: object.name, line, text: rows[line - 1] } : null;
+  }
+  if (/["']{3}/.test(document)) return null;
+  const table = ecosystem === "cargo" ? /^\s*\[\s*package\s*\]\s*(?:#.*)?$/ : /^\s*\[\s*project\s*\]\s*(?:#.*)?$/;
+  let active = false, found = false, source;
+  for (const [i, text] of rows.entries()) {
+    if (/^\s*\[/.test(text)) {
+      active = table.test(text);
+      if (active && found) return null;
+      if (active) found = true;
+    }
+    if (!active || !/^\s*(?:name\b|["']name["'])/.test(text)) continue;
+    const name = /^\s*name\s*=\s*(?:"([a-zA-Z0-9][\w.-]*)"|'([a-zA-Z0-9][\w.-]*)')\s*(?:#.*)?$/.exec(text);
+    if (!name || source) return null;
+    source = { name: name[1] ?? name[2], text, line: i + 1 };
+  }
+  return source ?? null;
+}
+
+function publisherKey(ecosystem, name) {
+  return ecosystem + ":" + (ecosystem === "python" ? name.toLowerCase().replace(/[-_.]+/g, "-") : name);
+}
+
+function eligibleEcosystem(edge) {
+  if (edge.kind !== "manifest" || edge.override || edge.identity?.reason !== "no-supported-canonical-identity" || !edge.sites?.length) return null;
+  const filesAre = pattern => edge.sites.every(site => pattern.test(site.file));
+  if (edge.scope === "require" && filesAre(/(?:^|\/)go\.mod$/)) return "go";
+  if (filesAre(/(?:^|\/)package\.json$/) && /^[0-9v~^<>=*x .|+-]+$/.test(edge.version ?? "")) return "npm";
+  if (filesAre(/(?:^|\/)Cargo\.toml$/) && /^[0-9~^<>=* .,+-]+$/.test(edge.version ?? "") &&
+      edge.sites.every(site => /^\s*[\w-]+\s*=\s*["']/.test(site.text))) return "cargo";
+  if (filesAre(/(?:^|\/)(?:pyproject\.toml|requirements[^/]*\.txt|requirements\/[^/]+\.txt)$/) &&
+      (!edge.version || /^[<>=!~0-9*., +_-]+$/.test(edge.version))) return "python";
+  return null;
+}
+
+
 function parseInventory(inventory) {
   if (inventory?.version !== 1 || !Array.isArray(inventory.repositories) || !inventory.repositories.length ||
       (inventory.organization !== undefined && (typeof inventory.organization !== "string" || !inventory.organization.trim()))) {
@@ -129,6 +210,7 @@ function projection(org) {
       ...(citedLine ? { file: position(citedLine), evidence: {
         file: citedLine.file, line: citedLine.line, excerpt: citedLine.text,
         revision: citedLine.revision, repo: edge.from, kind: edge.kind,
+        ...(citedLine.identity?.publisher ? { publisher: citedLine.identity.publisher } : {}),
       } } : first ? { evidence: { kind: "directory", file: first.file, revision: first.revision },
         reason: "Pinned directory witness. No source line or runtime relationship was evaluated." } : {}),
     };
@@ -172,11 +254,21 @@ export function scanOrganization(inventory, baseDir, { scan = scanRepository } =
       if (localGit(path, ["rev-parse", "--verify", "HEAD^{commit}"]).toString().trim() !== commitSha) {
         throw Error("Checkout HEAD changed or differs from the scanned revision.");
       }
+      const published = [["go.mod", "go"], ["package.json", "npm"], ["Cargo.toml", "cargo"], ["pyproject.toml", "python"]]
+        .map(([file, ecosystem]) => readPublisher(path, commitSha, entry.id, file, ecosystem)).filter(Boolean);
       checkoutPaths.add(path);
-      scanned.set(entry.id, { repo: { id: entry.id, path: entry.path, commitSha, scannedAt }, deps: spec.dependencies });
+      scanned.set(entry.id, { published, repo: { id: entry.id, path: entry.path, commitSha, scannedAt }, deps: spec.dependencies });
     } catch (error) {
       unmatched.push({ from: entry.id, reason: "scan-failed", detail: error.message });
     }
+  }
+
+  const publishers = new Map();
+  for (const { published } of scanned.values()) for (const publisher of published) {
+    const key = publisherKey(publisher.ecosystem, publisher.name);
+    const candidates = publishers.get(key) ?? [];
+    candidates.push(publisher);
+    publishers.set(key, candidates);
   }
 
   const edgesByKey = new Map();
@@ -184,29 +276,41 @@ export function scanOrganization(inventory, baseDir, { scan = scanRepository } =
     const nodes = new Map(deps.nodes.map(node => [node.id, node]));
     for (const edge of deps.edges) {
       const node = nodes.get(edge.to);
-      const to = canonical(node?.repo);
+      const configured = canonical(node?.repo);
+      const ecosystem = !configured && eligibleEcosystem(edge);
+      const candidates = ecosystem ? publishers.get(publisherKey(ecosystem, edge.declared)) ?? [] : [];
+      const publisher = candidates.length === 1 ? candidates[0] : null;
+      const to = configured ?? publisher?.repo;
+      const identity = publisher ? {
+        source: "publisher-manifest", confidence: "declared", match: "exact", publisher,
+      } : edge.identity;
+      const constraints = {
+        ...(edge.override ? { override: edge.override } : {}),
+        ...(edge.exclusions?.length ? { exclusions: edge.exclusions } : {}),
+      };
       const sites = (edge.sites ?? []).map(site => ({
         ...site, revision: repo.commitSha, declared: edge.declared, version: edge.version,
         versionScheme: edge.versionScheme, pin: edge.revision, path: edge.path,
-        branch: edge.branch, hasWorkingTree: edge.hasWorkingTree, identity: edge.identity,
+        branch: edge.branch, hasWorkingTree: edge.hasWorkingTree, identity, ...constraints,
       }));
       if (!to) {
         unmatched.push({ from: repo.id, kind: edge.kind, declared: edge.declared,
-          reason: "unresolved-destination", evidenceReason: edge.identity?.reason,
-          path: edge.path, pin: edge.revision, sites });
+          reason: "unresolved-destination", evidenceReason: candidates.length > 1 ? "ambiguous-publisher-manifest" : edge.identity?.reason,
+          ...(candidates.length > 1 ? { publishers: candidates } : {}),
+          path: edge.path, pin: edge.revision, sites, ...constraints });
         continue;
       }
       const edgeKey = key(repo.id, to, edge.kind);
       let joined = edgesByKey.get(edgeKey);
       if (!joined) {
         joined = { from: repo.id, to, kind: edge.kind, sites: [],
-          inSet: scanned.has(to), upstream: canonical(node.upstream), match: "exact" };
+          inSet: scanned.has(to), upstream: canonical(node?.upstream), match: "exact" };
         edgesByKey.set(edgeKey, joined);
       }
       // Identity relation and declaration pin are retained per site. Joining
       // never conflates an upstream with a fork or a revision with the scanned HEAD.
       joined.sites.push(...sites);
-      if (joined.upstream !== canonical(node.upstream)) joined.upstream = null;
+      if (joined.upstream !== canonical(node?.upstream)) joined.upstream = null;
     }
   }
   const edges = [...edgesByKey.values()].sort((a, b) => compare(key(a.from, a.to, a.kind), key(b.from, b.to, b.kind)));

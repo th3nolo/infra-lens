@@ -194,3 +194,50 @@ test("setup.py contributes only static requirements wired to setuptools", t => {
   writeFileSync(join(root, "setup.py"), original.replace("extras = {}", '_deps.append("mutated==1")\nextras = {}'));
   assert.ok(!scan().edges.some(edge => edge.declared === "torch"));
 });
+
+test("Go replacement precedence and excludes retain source evidence and fail closed", t => {
+  const root = fixture(t, {"go.mod": [
+    "module example.invalid/main", "require (", " github.com/acme/lib v1.0.0", " github.com/acme/local v1.0.0",
+    " github.com/acme/bad v1.0.0", " github.com/acme/duplicate v1.0.0", " github.com/acme/still v1.0.0",
+    " github.com/other/dep v0.3.0", ")", "replace (",
+    " github.com/acme/lib => github.com/acme/wildcard v1.3.0",
+    " github.com/acme/lib v1.0.0 => github.com/acme/lib-fork v1.2.0",
+    " github.com/acme/local => ../local", " github.com/acme/bad => vanity.example/bad v1.1.0",
+    " github.com/acme/duplicate => github.com/acme/first v1.2.0",
+    " github.com/acme/duplicate => github.com/acme/second v1.2.0",
+    " github.com/acme/still v1.0.1 => github.com/acme/first v1.2.0", ")",
+    "exclude (", " github.com/other/dep v0.2.0", " github.com/other/dep v0.3.0", ")", "",
+  ].join("\n")});
+  const {dependencies: deps} = JSON.parse(execFileSync(process.execPath, [cli, "scan", root, "--include-dependencies"],
+    {encoding: "utf8", stdio: ["ignore", "pipe", "pipe"]}));
+  const edge = suffix => deps.edges.find(x => x.declared.endsWith("/" + suffix));
+  assert.equal(dest(deps, edge("lib")).repo, "acme/lib-fork");
+  assert.equal(edge("lib").identity.source, "go-mod-replace");
+  assert.equal(edge("lib").version, "v1.0.0");
+  assert.equal(edge("lib").override.version, "v1.2.0");
+  assert.deepEqual(edge("lib").sites.map(s => s.line), [3, 12]);
+  for (const [name, reason] of [["local","local-override"],["bad","unsupported-replacement"],["duplicate","ambiguous-replacement"]]) {
+    assert.equal(dest(deps, edge(name)).repo, null);
+    assert.equal(edge(name).identity.reason, "go-mod-" + reason);
+  }
+  assert.equal(edge("local").override.target, "../local");
+  assert.equal(dest(deps, edge("still")).repo, "acme/still");
+  assert.equal(edge("still").override, undefined);
+  assert.equal(dest(deps, edge("dep")).repo, "other/dep");
+  assert.deepEqual(edge("dep").exclusions, [{version:"v0.2.0",line:20},{version:"v0.3.0",line:21}]);
+  git(root, "init", "-q");
+  git(root, "add", "go.mod");
+  git(root, "-c", "commit.gpgsign=false", "commit", "-qm", "pinned Go fixture");
+  const inventory = join(root, "..", "inventory" + root.split(/[\\/]/).pop() + ".json");
+  t.after(() => rmSync(inventory, { force: true }));
+  writeFileSync(inventory, JSON.stringify({ version: 1, repositories: [
+    { repo: "acme/main", checkout: root, revision: git(root, "rev-parse", "HEAD") },
+  ] }));
+  const {org} = JSON.parse(execFileSync(process.execPath, [cli, "scan-org", "--inventory", inventory], {encoding: "utf8"}));
+  const redirected = org.edges.find(item => item.to === "acme/lib-fork");
+  assert.equal(redirected.sites[0].override.version, "v1.2.0");
+  const constrained = org.edges.find(item => item.to === "other/dep");
+  assert.deepEqual(constrained.sites[0].exclusions, edge("dep").exclusions);
+  assert.equal(org.unmatched.find(item => item.declared.endsWith("/local")).override.target, "../local");
+  cites(root, deps.edges);
+});

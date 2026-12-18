@@ -25,11 +25,11 @@ const source = {
   ],
 };
 
-function checkout(root, name) {
+function checkout(root, name, contents = Array(5).fill(site(1).text).join("\n") + "\n") {
   const path = join(root, name);
   mkdirSync(path);
   execFileSync("git", ["init", "-q", path]);
-  writeFileSync(join(path, "go.mod"), Array(5).fill(site(1).text).join("\n") + "\n");
+  writeFileSync(join(path, "go.mod"), contents);
   execFileSync("git", ["-C", path, "add", "go.mod"]);
   execFileSync("git", ["-C", path, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
     "-c", "commit.gpgsign=false", "commit", "-qm", "initial"]);
@@ -116,4 +116,72 @@ test("pinned output excludes independently unverifiable line and directory claim
   assert.deepEqual(report.org.unmatched.map(row => row.reason), ["scan-failed", "scan-failed"]);
   assert.match(report.org.unmatched[0].detail, /No matching pinned Git object/);
   assert.match(report.org.unmatched[1].detail, /does not match pinned Git bytes/);
+});
+
+test("Go publisher joins require pinned evidence, unique inventory membership and no stronger mapping", t => {
+  const dir = mkdtempSync(join(tmpdir(), "infra-org-publisher-"));
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  const name = "go.example.org/vanity/v2";
+  const source = { repo: "org/source", checkout: "source",
+    revision: checkout(dir, "source", "module github.com/org/source\n\nrequire " + name + " v2.0.0\n") };
+  const publisher = { repo: "org/publisher", checkout: "publisher", revision: checkout(dir, "publisher", "module " + name + "\n") };
+  const duplicate = { repo: "org/duplicate", checkout: "duplicate", revision: checkout(dir, "duplicate", "module " + name + "\n") };
+  const run = (repositories, dependencyMap) => scanOrganization({ version: 1, repositories, dependencyMap }, dir).org;
+  const edges = run([source, publisher]).edges;
+  assert.equal(edges.length, 1);
+  assert.equal(edges[0].to, publisher.repo);
+  assert.equal(edges[0].inSet, true);
+  assert.equal(edges[0].sites[0].revision, source.revision);
+  assert.equal(edges[0].sites[0].line, 3);
+  assert.equal(edges[0].sites[0].identity.source, "publisher-manifest");
+  assert.deepEqual(
+    (({ repo, file, line, revision, text }) => ({ repo, file, line, revision, text }))(edges[0].sites[0].identity.publisher),
+    {repo: publisher.repo, file: "go.mod", line: 1, revision: publisher.revision, text: "module " + name},
+  );
+  assert.equal(run([source]).unmatched[0].declared, name);
+  const localOverride = { repo: "org/local-override", checkout: "local-override", revision: checkout(dir,
+    "local-override", "module github.com/org/local-override\nrequire " + name + " v2.0.0\nreplace " + name + " => ../local\n") };
+  const unresolved = run([localOverride, publisher]);
+  assert.equal(unresolved.edges.length, 0);
+  assert.equal(unresolved.unmatched[0].evidenceReason, "go-mod-local-override");
+  assert.equal(unresolved.unmatched[0].override.target, "../local");
+  assert.equal(run([source, publisher, duplicate]).unmatched[0].evidenceReason, "ambiguous-publisher-manifest");
+  const mapped = run([source, publisher], { schemaVersion: 1, entries: {[name]: {repo: "external/override"}} }).edges[0];
+  assert.equal(mapped.to, "external/override");
+  assert.equal(mapped.inSet, false);
+  assert.equal(mapped.sites[0].identity.source, "operator-map");
+  assert.equal(run([source, {...publisher, revision: "0".repeat(40)}]).edges.length, 0);
+});
+
+test("publisher manifests join only static package names within one ecosystem", t => {
+  const dir = mkdtempSync(join(tmpdir(), "infra-org-publisher-"));
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  const fixture = (id, files) => {
+    checkout(dir, id, "module github.com/org/" + id + "\n");
+    const cwd = join(dir, id);
+    for (const [file, text] of Object.entries(files)) writeFileSync(join(cwd, file), text);
+    execFileSync("git", ["-C", cwd, "add", "."]);
+    execFileSync("git", ["-C", cwd, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "manifest"]);
+    return { repo: "org/" + id, checkout: id, revision: execFileSync("git", ["-C", cwd, "rev-parse", "HEAD"], {encoding: "utf8"}).trim() };
+  };
+  const source = fixture("source", {
+    "package.json": '{"name":"source","dependencies":{"same-package":"^1.2.0","priv-package":"1.0.0","py-only":"1.0.0","cargo-alias":"1.0.0"}}\n',
+    "Cargo.toml": '[package]\nname = "source"\n[dependencies]\nsame-package = "1"\ncargo-alias = { package = "other", version = "1" }\n',
+    "pyproject.toml": '[project]\nname = "source"\ndependencies = ["same_package==1.0.0"]\n',
+  });
+  const repos = [source,
+    fixture("npm", {"package.json": '{"name":"same-package"}\n'}),
+    fixture("npm-private", {"package.json": '{"name":"priv-package","private":true}\n'}),
+    fixture("cargo", {"Cargo.toml": '[package]\nname = "same-package"\n'}),
+    fixture("cargo-alias", {"Cargo.toml": '[package]\nname = "cargo-alias"\n'}),
+    fixture("python", {"pyproject.toml": '[project]\nname = "same-package"\n'}),
+    fixture("py-only", {"pyproject.toml": '[project]\nname = "py-only"\n'}),
+    fixture("nested", {"package.json": '{"metadata":{"name":"same-package"}}\n', "Cargo.toml": '[workspace.package]\nname = "same-package"\n'}),
+  ];
+  const report = scanOrganization({version:1, repositories: repos}, dir).org;
+  const edges = report.edges.filter(e => e.from === "org/source");
+  assert.deepEqual(edges.map(e => e.to), ["org/cargo", "org/npm", "org/python"]);
+  assert.deepEqual(edges.map(e => e.sites[0].identity.publisher.file), ["Cargo.toml", "package.json", "pyproject.toml"]);
+  assert.ok(report.unmatched.some(row => row.from === "org/source" && row.declared === "priv-package"));
+  assert.ok(report.unmatched.some(row => row.from === "org/source" && row.declared === "py-only"));
 });

@@ -55,3 +55,14 @@ A separate blobless Git tree check verified the exact .gitmodules blob and exerc
 | ClickHouse/ClickHouse | 5897f43c2798a41de98cc9e9c064ac6294ba5c73 | contrib/llvm-project | 3a1e9de8e616f921b9e22e9c94cd5318334469bf |
 
 All three records had hasWorkingTree false. The corresponding source commits appear in the excerpt table above.
+
+### Go replacement and exclusion evidence
+
+For a Go require edge, a matching version-specific replace takes precedence over
+a wildcard replace in that same go.mod. The original module/version stays in
+declared/version, and override records the replacement target, version and
+line. Exclusions on the same module remain visible, even if the excluded
+version equals the required version. Local, unsupported and ambiguous
+replacements do not resolve back to the declared upstream. This projection
+reports what the file declares; it does not evaluate go.work, build selection,
+or the result of Go's module graph resolution.

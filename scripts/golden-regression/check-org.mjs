@@ -58,9 +58,11 @@ function evidenceReader(checkouts) {
       if (!blobs.has(key)) {
         const type = git(root, 'cat-file', '-t', `${revision}:${path}`).trim();
         const lines = type === 'blob' ? git(root, 'show', `${revision}:${path}`).split(/\r?\n/) : null;
-        blobs.set(key, { type, lines });
+        const oid = git(root, "rev-parse", "--verify", `${revision}:${path}`).trim();
+        blobs.set(key, { type, lines, oid });
       }
-      const { type, lines } = blobs.get(key);
+      const { type, lines, oid } = blobs.get(key);
+      if (site.blob !== undefined && site.blob !== oid) return false;
       // A vendored directory is evidenced by a directory tree, not by a synthetic source line.
       if (site.line == null) return type === 'tree' && site.text === site.file;
       return type === 'blob' && Number.isSafeInteger(site.line) && site.line > 0 &&
@@ -108,9 +110,14 @@ export function checkOrg(corpus, org, checkouts) {
     }
     if (!sites.length) invalidEvidence.push({ edgeIndex, from: edge.from, to: edge.to, kind: edge.kind, reason: 'no evidence sites' });
     for (const site of sites) {
-      const valid = atPin(source) && verify(source, pins.get(source), site);
+      const publisher = site.identity?.source === 'publisher-manifest' ? site.identity.publisher : undefined;
+      const target = repoKey(edge.to);
+      const publisherValid = site.identity?.source !== 'publisher-manifest' ||
+        (typeof publisher?.blob === 'string' && sha.test(publisher.blob) && edge.inSet === true &&
+          repoKey(publisher?.repo) === target && atPin(target) && verify(target, pins.get(target), publisher));
+      const valid = atPin(source) && verify(source, pins.get(source), site) && publisherValid;
       siteIsValid.set(site, valid);
-      if (!valid) invalidEvidence.push({ edgeIndex, from: edge.from, to: edge.to, kind: edge.kind, file: site.file, line: site.line, text: site.text, reason: 'citation did not resolve at the pinned source' });
+      if (!valid) invalidEvidence.push({ edgeIndex, from: edge.from, to: edge.to, kind: edge.kind, file: site.file, line: site.line, text: site.text, reason: publisherValid ? 'citation did not resolve at the pinned source' : 'publisher citation did not resolve at the pinned destination' });
     }
   }
   const matched = new Set();

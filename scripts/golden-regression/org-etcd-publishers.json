@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "repositories": [
+    {
+      "repo": "etcd-io/etcd",
+      "revision": "6f9bc385f5872623c51de3ff9f3e88b37c97d809"
+    },
+    {
+      "repo": "etcd-io/raft",
+      "revision": "2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8"
+    },
+    {
+      "repo": "etcd-io/bbolt",
+      "revision": "b88ce01c3074a4c6c4293e243f5624f255e3ade5"
+    },
+    {
+      "repo": "etcd-io/gofail",
+      "revision": "ac72963f141c074f8d845be26dc52b8571a586f4"
+    }
+  ],
+  "relations": [
+    {
+      "id": "etcd-to-raft",
+      "from": "etcd-io/etcd",
+      "to": "etcd-io/raft",
+      "kind": "manifest",
+      "file": "etcdutl/go.mod",
+      "line": 27,
+      "text": "go.etcd.io/raft/v3"
+    },
+    {
+      "id": "etcd-to-bbolt",
+      "from": "etcd-io/etcd",
+      "to": "etcd-io/bbolt",
+      "kind": "manifest",
+      "file": "etcdutl/go.mod",
+      "line": 21,
+      "text": "go.etcd.io/bbolt"
+    },
+    {
+      "id": "bbolt-to-gofail",
+      "from": "etcd-io/bbolt",
+      "to": "etcd-io/gofail",
+      "kind": "manifest",
+      "file": "go.mod",
+      "line": 11,
+      "text": "go.etcd.io/gofail"
+    },
+    {
+      "id": "raft-to-gofail",
+      "from": "etcd-io/raft",
+      "to": "etcd-io/gofail",
+      "kind": "manifest",
+      "file": "tools/mod/go.mod",
+      "line": 17,
+      "text": "go.etcd.io/gofail"
+    }
+  ],
+  "negatives": [
+    {
+      "id": "no-bbolt-to-raft",
+      "from": "etcd-io/bbolt",
+      "to": "etcd-io/raft"
+    }
+  ]
+}
