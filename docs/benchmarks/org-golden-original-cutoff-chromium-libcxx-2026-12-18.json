@@ -1,0 +1,30 @@
+{
+  "scope": "Two exact objects verified against the split libc++ repository that Chromium DEPS names; not equivalence to a monorepo checkout.",
+  "objects": [
+    {
+      "url": "https://chromium.googlesource.com/external/github.com/llvm/llvm-project/libcxx.git/+/2be29ad5ade36a71ad604e71ffd277ca3ea85c6a",
+      "commit": "2be29ad5ade36a71ad604e71ffd277ca3ea85c6a",
+      "tree": "fc79f2c428440429835e1d1022dbf5a424af57d3",
+      "parents": [
+        "b2227f846c9574a751668cc204a8eb879fec6e0a"
+      ]
+    },
+    {
+      "url": "https://chromium.googlesource.com/external/github.com/llvm/llvm-project/libcxx.git/+/96ad55c7c7b51eba932416c8cd286771a9c33a3e",
+      "commit": "96ad55c7c7b51eba932416c8cd286771a9c33a3e",
+      "tree": "7eef901d59bb6c57992cb980e4ddbec673975138",
+      "parents": [
+        "9d61d4df9fcc9813873a6ee2a4a578cce037ca0e"
+      ]
+    }
+  ],
+  "originalDeclaration": {
+    "file": "DEPS",
+    "line": 582,
+    "repo": "chromium/chromium",
+    "revision": "ba9ff633ffb27ac713f0401d1213e450a34a70f9",
+    "targetRepoUsedByDeclaration": "chromium.googlesource.com/external/github.com/llvm/llvm-project/libcxx.git",
+    "pin": "2be29ad5ade36a71ad604e71ffd277ca3ea85c6a",
+    "officialMonorepoLookup": "GitHub reports 422 on this SHA in llvm/llvm-project, not a test of existence in the split repository."
+  }
+}

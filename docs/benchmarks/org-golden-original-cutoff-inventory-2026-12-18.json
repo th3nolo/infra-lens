@@ -1,0 +1,276 @@
+{
+  "scope": "Individual verified full-worktree scans, not org-graph acceptance.",
+  "repositories": [
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "BabylonJS/Babylon.js",
+      "revision": "c5322d7b7adc0a7fac898dd34b1717a5d907cc97",
+      "edgeCount": 681,
+      "observedManifestCount": 101,
+      "coverage": null,
+      "focus": []
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "ClickHouse/ClickHouse",
+      "revision": "18d15bd8325bb06f0f8a99f89252f5945f4d67e4",
+      "edgeCount": 468,
+      "observedManifestCount": 19,
+      "coverage": null,
+      "focus": [
+        {
+          "kind": "submodule",
+          "declared": "https://github.com/ClickHouse/llvm-project",
+          "path": "contrib/llvm-project",
+          "url": "https://github.com/ClickHouse/llvm-project",
+          "branch": null,
+          "revision": "3a1e9de8e616f921b9e22e9c94cd5318334469bf",
+          "sites": [
+            {
+              "file": ".gitmodules",
+              "line": 150,
+              "text": "\tpath = contrib/llvm-project"
+            },
+            {
+              "file": ".gitmodules",
+              "line": 151,
+              "text": "\turl = https://github.com/ClickHouse/llvm-project"
+            }
+          ],
+          "dependencyClass": "source",
+          "to": "dependency-70d74cd6b950c5b3cc52",
+          "identity": {
+            "source": "gitmodules",
+            "confidence": "high",
+            "match": "exact",
+            "mapKey": "ClickHouse/llvm-project",
+            "upstream": "llvm/llvm-project"
+          },
+          "hasWorkingTree": false
+        }
+      ]
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "arangodb/arangodb",
+      "revision": "b72d213cda07364e468d2e88fbbdd6d0616eaecc",
+      "edgeCount": 119,
+      "observedManifestCount": 7,
+      "coverage": null,
+      "focus": []
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "chromium/chromium",
+      "revision": "ba9ff633ffb27ac713f0401d1213e450a34a70f9",
+      "edgeCount": 366,
+      "observedManifestCount": 12,
+      "coverage": null,
+      "focus": []
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "duckdb/duckdb",
+      "revision": "46adb83bcac200f2d102308d008a9d89a049ea9e",
+      "edgeCount": 10,
+      "observedManifestCount": 1,
+      "coverage": null,
+      "focus": []
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "freebsd/freebsd-src",
+      "revision": "29943b5b283df4e41dc12879e88977e8759112fd",
+      "edgeCount": 18,
+      "observedManifestCount": 1,
+      "coverage": null,
+      "focus": [
+        {
+          "kind": "vendored",
+          "declared": "contrib/llvm-project",
+          "path": "contrib/llvm-project",
+          "sites": [
+            {
+              "file": "contrib/llvm-project",
+              "line": null,
+              "text": "contrib/llvm-project",
+              "kind": "directory",
+              "origin": "working-tree"
+            }
+          ],
+          "dependencyClass": "source",
+          "to": "dependency-7c9db97fc034f33d8a86",
+          "identity": {
+            "source": "operator-map",
+            "confidence": "declared",
+            "match": "exact",
+            "mapKey": "contrib/llvm-project"
+          },
+          "hasWorkingTree": true
+        }
+      ]
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "gcc-mirror/gcc",
+      "revision": "40a5e7f61039a36681c830baa6ad876e2d619b7a",
+      "edgeCount": 63,
+      "observedManifestCount": 19,
+      "coverage": null,
+      "focus": []
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "godotengine/godot",
+      "revision": "a7f39f70ebe0a8a03018e136473c2d10f0d344a7",
+      "edgeCount": 9,
+      "observedManifestCount": 1,
+      "coverage": null,
+      "focus": []
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "llvm/llvm-project",
+      "revision": "5aedaa6b5537eb41bbe660beb8f87f18a76154b1",
+      "edgeCount": 228,
+      "observedManifestCount": 28,
+      "coverage": null,
+      "focus": []
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "mozilla-firefox/firefox",
+      "revision": "3ae0b2e09a488c00097d9f15122de049d2be58ee",
+      "edgeCount": 2435,
+      "observedManifestCount": 351,
+      "coverage": null,
+      "focus": []
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "odoo/odoo",
+      "revision": "74637dece40798ea9d7ae7d29e02ce823d19f5af",
+      "edgeCount": 111,
+      "observedManifestCount": 3,
+      "coverage": null,
+      "focus": []
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "openjdk/jdk",
+      "revision": "89ca97abb603b0b6065ab385f3786bf16b5aedac",
+      "edgeCount": 0,
+      "observedManifestCount": 0,
+      "coverage": null,
+      "focus": []
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "plotly/plotly.js",
+      "revision": "3e00ab777bb93e56d1e084a64e13b83e07c57695",
+      "edgeCount": 136,
+      "observedManifestCount": 4,
+      "coverage": null,
+      "focus": []
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "ray-project/ray",
+      "revision": "3bb9a31bb276a75c10429c66b77f7f346b3c34c7",
+      "edgeCount": 2378,
+      "observedManifestCount": 27,
+      "coverage": null,
+      "focus": []
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "redis/redis",
+      "revision": "41eb2cb372fb7b90b72004f4fe455a0195823f59",
+      "edgeCount": 3,
+      "observedManifestCount": 1,
+      "coverage": null,
+      "focus": []
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "rust-lang/rust",
+      "revision": "1aa90628963ce6cf7de65651468fcad05ef2a32c",
+      "edgeCount": 1103,
+      "observedManifestCount": 227,
+      "coverage": null,
+      "focus": [
+        {
+          "kind": "submodule",
+          "declared": "https://github.com/rust-lang/llvm-project.git",
+          "path": "src/llvm-project",
+          "url": "https://github.com/rust-lang/llvm-project",
+          "branch": "rustc/23.1-2026-07-22",
+          "revision": "92e03afdfa564c44fe05fac9cc43180df9a9859d",
+          "sites": [
+            {
+              "file": ".gitmodules",
+              "line": 26,
+              "text": "\tpath = src/llvm-project"
+            },
+            {
+              "file": ".gitmodules",
+              "line": 27,
+              "text": "\turl = https://github.com/rust-lang/llvm-project.git"
+            },
+            {
+              "file": ".gitmodules",
+              "line": 28,
+              "text": "\tbranch = rustc/23.1-2026-07-22"
+            }
+          ],
+          "dependencyClass": "source",
+          "to": "dependency-823f950028bb16eaa081",
+          "identity": {
+            "source": "gitmodules",
+            "confidence": "high",
+            "match": "exact",
+            "mapKey": "rust-lang/llvm-project",
+            "upstream": "llvm/llvm-project"
+          },
+          "hasWorkingTree": false
+        }
+      ]
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "tensorflow/tensorflow",
+      "revision": "963da7da19b22cbfb32610f2538bfce3dc89957d",
+      "edgeCount": 492,
+      "observedManifestCount": 10,
+      "coverage": null,
+      "focus": []
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "torvalds/linux",
+      "revision": "93204efc930bd7e1d6c4ac323e77b7d1bd856023",
+      "edgeCount": 8,
+      "observedManifestCount": 3,
+      "coverage": null,
+      "focus": []
+    }
+  ]
+}

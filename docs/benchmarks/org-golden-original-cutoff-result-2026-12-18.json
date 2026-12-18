@@ -1,0 +1,458 @@
+{
+  "scope": "Retrospective replay on inferred date-pinned candidates; grouped plus per-repository scans, not a single all-repository join or exact historical HEAD.",
+  "originalSha256": "1d0b129a74716b043e2da278dd7e87613e204e19161f56daa5763c54e3dc133e",
+  "scannedRepositories": 32,
+  "expectedRepositories": 32,
+  "unscanned": [],
+  "repositories": [
+    {
+      "repo": "torvalds/linux",
+      "revision": "93204efc930bd7e1d6c4ac323e77b7d1bd856023"
+    },
+    {
+      "repo": "chromium/chromium",
+      "revision": "ba9ff633ffb27ac713f0401d1213e450a34a70f9"
+    },
+    {
+      "repo": "mozilla-firefox/firefox",
+      "revision": "3ae0b2e09a488c00097d9f15122de049d2be58ee"
+    },
+    {
+      "repo": "odoo/odoo",
+      "revision": "74637dece40798ea9d7ae7d29e02ce823d19f5af"
+    },
+    {
+      "repo": "gcc-mirror/gcc",
+      "revision": "40a5e7f61039a36681c830baa6ad876e2d619b7a"
+    },
+    {
+      "repo": "freebsd/freebsd-src",
+      "revision": "29943b5b283df4e41dc12879e88977e8759112fd"
+    },
+    {
+      "repo": "vercel/next.js",
+      "revision": "f9319615037ba9fb54ae30cbbcf2b019125d113c"
+    },
+    {
+      "repo": "microsoft/TypeScript",
+      "revision": "936387e23bdb49cda89ab1bd81b8e04b2a7eb077"
+    },
+    {
+      "repo": "plotly/plotly.js",
+      "revision": "3e00ab777bb93e56d1e084a64e13b83e07c57695"
+    },
+    {
+      "repo": "nodejs/node",
+      "revision": "735aee69e1ed06f5a705dbb11de8ec565025d724"
+    },
+    {
+      "repo": "DefinitelyTyped/DefinitelyTyped",
+      "revision": "6276189bd86d3c2df2e8000c5af0b33e264f2496"
+    },
+    {
+      "repo": "llvm/llvm-project",
+      "revision": "5aedaa6b5537eb41bbe660beb8f87f18a76154b1"
+    },
+    {
+      "repo": "openjdk/jdk",
+      "revision": "89ca97abb603b0b6065ab385f3786bf16b5aedac"
+    },
+    {
+      "repo": "BabylonJS/Babylon.js",
+      "revision": "c5322d7b7adc0a7fac898dd34b1717a5d907cc97"
+    },
+    {
+      "repo": "arangodb/arangodb",
+      "revision": "b72d213cda07364e468d2e88fbbdd6d0616eaecc"
+    },
+    {
+      "repo": "elastic/kibana",
+      "revision": "7e4663df5387423b0eb4372dfcedbe2ce223b2c2"
+    },
+    {
+      "repo": "tensorflow/tensorflow",
+      "revision": "963da7da19b22cbfb32610f2538bfce3dc89957d"
+    },
+    {
+      "repo": "microsoft/vscode",
+      "revision": "9842236b86387b28ea0aef9d13bddeecc2154f07"
+    },
+    {
+      "repo": "godotengine/godot",
+      "revision": "a7f39f70ebe0a8a03018e136473c2d10f0d344a7"
+    },
+    {
+      "repo": "rust-lang/rust",
+      "revision": "1aa90628963ce6cf7de65651468fcad05ef2a32c"
+    },
+    {
+      "repo": "pytorch/pytorch",
+      "revision": "3068a991d07c696b4daeeef221a7314d7e8dfe17"
+    },
+    {
+      "repo": "ollama/ollama",
+      "revision": "f15458bf676886a48e2d8792f8cf6735fae19794"
+    },
+    {
+      "repo": "huggingface/transformers",
+      "revision": "bf24d72bac06bfc853f12117e27c45e99627cec6"
+    },
+    {
+      "repo": "ggml-org/llama.cpp",
+      "revision": "88a1295a98a4afe6e6e0cdaf7997dba53a6f59bc"
+    },
+    {
+      "repo": "ray-project/ray",
+      "revision": "3bb9a31bb276a75c10429c66b77f7f346b3c34c7"
+    },
+    {
+      "repo": "vllm-project/vllm",
+      "revision": "bbeefbde4d0914d96e92674cce4458e0bcce4b22"
+    },
+    {
+      "repo": "redis/redis",
+      "revision": "41eb2cb372fb7b90b72004f4fe455a0195823f59"
+    },
+    {
+      "repo": "etcd-io/etcd",
+      "revision": "714ee6a86349d7d883005e15a35263a4a2d213c0"
+    },
+    {
+      "repo": "ClickHouse/ClickHouse",
+      "revision": "18d15bd8325bb06f0f8a99f89252f5945f4d67e4"
+    },
+    {
+      "repo": "duckdb/duckdb",
+      "revision": "46adb83bcac200f2d102308d008a9d89a049ea9e"
+    },
+    {
+      "repo": "pingcap/tidb",
+      "revision": "e237fcccf7655fd365a7bc23e17953fb7b64c7b4"
+    },
+    {
+      "repo": "cockroachdb/cockroach",
+      "revision": "11147ab57483aac4cbd8bf18193ff0492f409db6"
+    }
+  ],
+  "positiveCount": 16,
+  "positiveVerdicts": {
+    "source-verified-org-not-emitted": 2,
+    "vendoring-attribution-different-revision": 1,
+    "runtime-requirement-only": 3,
+    "confirmed-manifest-join": 6,
+    "fork-attribution": 2,
+    "declaration-type-and-revision-differ": 1,
+    "same-owner-only": 1
+  },
+  "originalRelations": [
+    {
+      "from": "chromium/chromium",
+      "to": "llvm/llvm-project",
+      "originalType": "vendors_source_and_prebuilt",
+      "verdict": "source-verified-org-not-emitted",
+      "reason": "DEPS names split libc++; original object resolves there, not a match to the official monorepo checkout. The org dependency scan did not emit an edge from the cited file."
+    },
+    {
+      "from": "chromium/chromium",
+      "to": "nodejs/node",
+      "originalType": "vendors_prebuilt",
+      "verdict": "source-verified-org-not-emitted",
+      "reason": "DEPS cites prebuilt Node assets in a GCS bucket; does not establish a Node source checkout."
+    },
+    {
+      "from": "freebsd/freebsd-src",
+      "to": "llvm/llvm-project",
+      "originalType": "vendors_source",
+      "verdict": "vendoring-attribution-different-revision",
+      "reason": "Vendored directory emitted. Build metadata names llvmorg-21.1.8 (2078da43e25a), not this inventory’s LLVM checkout."
+    },
+    {
+      "from": "vercel/next.js",
+      "to": "nodejs/node",
+      "originalType": "runtime_dependency",
+      "verdict": "runtime-requirement-only",
+      "reason": "Engine constraint observed; no proven repository join."
+    },
+    {
+      "from": "DefinitelyTyped/DefinitelyTyped",
+      "to": "microsoft/TypeScript",
+      "originalType": "build_dependency",
+      "verdict": "confirmed-manifest-join",
+      "reason": "Expected declaration site resolved and joined."
+    },
+    {
+      "from": "elastic/kibana",
+      "to": "nodejs/node",
+      "originalType": "runtime_dependency",
+      "verdict": "runtime-requirement-only",
+      "reason": "Engine version observed; no proven repository join."
+    },
+    {
+      "from": "microsoft/vscode",
+      "to": "microsoft/TypeScript",
+      "originalType": "build_dependency",
+      "verdict": "confirmed-manifest-join",
+      "reason": "Expected npm dependency alias resolved and joined."
+    },
+    {
+      "from": "microsoft/vscode",
+      "to": "nodejs/node",
+      "originalType": "build_dependency",
+      "verdict": "runtime-requirement-only",
+      "reason": "Version file observed; no proven repository join."
+    },
+    {
+      "from": "rust-lang/rust",
+      "to": "llvm/llvm-project",
+      "originalType": "git_submodule_fork",
+      "verdict": "fork-attribution",
+      "reason": "Verified source submodule and gitlink target rust-lang/llvm-project, not the official LLVM checkout."
+    },
+    {
+      "from": "ollama/ollama",
+      "to": "ggml-org/llama.cpp",
+      "originalType": "vendors_source",
+      "verdict": "declaration-type-and-revision-differ",
+      "reason": "Version file emitted as version_pin, not the original vendoring claim; b13448 resolves to a different SHA from the scanned inventory."
+    },
+    {
+      "from": "huggingface/transformers",
+      "to": "pytorch/pytorch",
+      "originalType": "optional_dependency",
+      "verdict": "confirmed-manifest-join",
+      "reason": "setup.py optional declaration parsed statically; observed expected site and joined."
+    },
+    {
+      "from": "vllm-project/vllm",
+      "to": "pytorch/pytorch",
+      "originalType": "pinned_dependency",
+      "verdict": "confirmed-manifest-join",
+      "reason": "Expected build dependency site resolved and joined."
+    },
+    {
+      "from": "vllm-project/vllm",
+      "to": "huggingface/transformers",
+      "originalType": "version_range_dependency",
+      "verdict": "confirmed-manifest-join",
+      "reason": "Expected manifest site resolved and joined."
+    },
+    {
+      "from": "ClickHouse/ClickHouse",
+      "to": "llvm/llvm-project",
+      "originalType": "git_submodule_fork",
+      "verdict": "fork-attribution",
+      "reason": "Verified fork and separate gitlink. Cutoff candidate points at 3a1e9de8..., not original quote b64d026d...."
+    },
+    {
+      "from": "pingcap/tidb",
+      "to": "cockroachdb/cockroach",
+      "originalType": "package_dependency",
+      "verdict": "same-owner-only",
+      "reason": "Concrete witness is cockroachdb/errors, not the CockroachDB server repository."
+    },
+    {
+      "from": "pingcap/tidb",
+      "to": "etcd-io/etcd",
+      "originalType": "package_dependency",
+      "verdict": "confirmed-manifest-join",
+      "reason": "Pinned source manifest site cites the etcd client module."
+    }
+  ],
+  "negativeCount": 7,
+  "negativeObservations": [
+    {
+      "originalPair": [
+        "cockroachdb/cockroach",
+        "etcd-io/etcd"
+      ],
+      "status": "manifest-route-no-match",
+      "observation": "No etcd module declared in the pinned root go.mod. No global absence claim.",
+      "sources": [
+        {
+          "repo": "cockroachdb/cockroach",
+          "revision": "11147ab57483aac4cbd8bf18193ff0492f409db6",
+          "path": "go.mod",
+          "httpStatus": 200,
+          "blob": "314273c7bdd969999fff36de5b06eb440c15db26"
+        }
+      ]
+    },
+    {
+      "originalPair": [
+        "gcc-mirror/gcc",
+        "llvm/llvm-project"
+      ],
+      "status": "contradicted-by-historical-vendoring",
+      "observation": "Post-replay source check: GCC libsanitizer documents vendoring LLVM compiler-rt and records the upstream merge revision. One ASan source file is byte-identical at that revision but not at the LLVM cutoff. This refutes the original absence claim without establishing a same-cutoff or live dependency.",
+      "sources": [
+        {
+          "repo": "gcc-mirror/gcc",
+          "revision": "40a5e7f61039a36681c830baa6ad876e2d619b7a",
+          "path": ".gitmodules",
+          "httpStatus": 404
+        },
+        {
+          "repo": "gcc-mirror/gcc",
+          "revision": "40a5e7f61039a36681c830baa6ad876e2d619b7a",
+          "path": "libsanitizer/README.gcc",
+          "blobSha": "07defc5b6d8700803e402f0e2ea70d7854c2d769",
+          "lineStart": 4,
+          "lineEnd": 21
+        },
+        {
+          "repo": "gcc-mirror/gcc",
+          "revision": "40a5e7f61039a36681c830baa6ad876e2d619b7a",
+          "path": "libsanitizer/MERGE",
+          "blobSha": "932533d3c04d37ae9025ef2eaba3535e9b922eb0",
+          "lineStart": 1,
+          "lineEnd": 1
+        },
+        {
+          "repo": "gcc-mirror/gcc",
+          "revision": "40a5e7f61039a36681c830baa6ad876e2d619b7a",
+          "path": "libsanitizer/asan/asan_rtl.cpp",
+          "blobSha": "9c5db425e832c1296cef815fa7d74527f5fbea0e"
+        },
+        {
+          "repo": "llvm/llvm-project",
+          "revision": "7d25e4f9cd72686727beaf0b661ce3e910ee1349",
+          "path": "compiler-rt/lib/asan/asan_rtl.cpp",
+          "blobSha": "9c5db425e832c1296cef815fa7d74527f5fbea0e"
+        },
+        {
+          "repo": "llvm/llvm-project",
+          "revision": "5aedaa6b5537eb41bbe660beb8f87f18a76154b1",
+          "path": "compiler-rt/lib/asan/asan_rtl.cpp",
+          "blobSha": "6395a459fc3079024d9f358f4034633ef7d7f369"
+        }
+      ],
+      "originalFinding": "Independent compiler codebases. No shared or vendored source; they compete rather than compose."
+    },
+    {
+      "originalPair": [
+        "duckdb/duckdb",
+        "ClickHouse/ClickHouse"
+      ],
+      "status": "bounded-source-no-match",
+      "observation": "Neither reviewed vendor directory has an entry named for the other repository; not a content or alias audit.",
+      "sources": [
+        {
+          "repo": "duckdb/duckdb",
+          "revision": "46adb83bcac200f2d102308d008a9d89a049ea9e",
+          "path": "third_party",
+          "httpStatus": 200,
+          "entries": 29
+        },
+        {
+          "repo": "ClickHouse/ClickHouse",
+          "revision": "18d15bd8325bb06f0f8a99f89252f5945f4d67e4",
+          "path": "contrib",
+          "httpStatus": 200,
+          "entries": 270
+        }
+      ]
+    },
+    {
+      "originalPair": [
+        "pytorch/pytorch",
+        "tensorflow/tensorflow"
+      ],
+      "status": "bounded-source-no-match",
+      "observation": "No direct counterpart in the two reviewed vendor directory names or the available root submodule declarations; shared third-party imports are separate.",
+      "sources": [
+        {
+          "repo": "pytorch/pytorch",
+          "revision": "3068a991d07c696b4daeeef221a7314d7e8dfe17",
+          "path": ".gitmodules",
+          "httpStatus": 200,
+          "blob": "54da2860bf3309246a089a4aef15490cb082eb44"
+        },
+        {
+          "repo": "pytorch/pytorch",
+          "revision": "3068a991d07c696b4daeeef221a7314d7e8dfe17",
+          "path": "third_party",
+          "httpStatus": 200,
+          "entries": 52
+        },
+        {
+          "repo": "tensorflow/tensorflow",
+          "revision": "963da7da19b22cbfb32610f2538bfce3dc89957d",
+          "path": ".gitmodules",
+          "httpStatus": 404
+        },
+        {
+          "repo": "tensorflow/tensorflow",
+          "revision": "963da7da19b22cbfb32610f2538bfce3dc89957d",
+          "path": "third_party",
+          "httpStatus": 200,
+          "entries": 67
+        }
+      ]
+    },
+    {
+      "originalPair": [
+        "godotengine/godot",
+        "any repo in this list"
+      ],
+      "status": "bounded-source-no-match",
+      "observation": "No exact roster identity matched 67 declared upstream lines. Mirrors, aliasing, and sources outside the catalog are outside this check.",
+      "sources": [
+        {
+          "repo": "godotengine/godot",
+          "revision": "a7f39f70ebe0a8a03018e136473c2d10f0d344a7",
+          "path": "thirdparty/README.md",
+          "httpStatus": 200,
+          "blob": "f96c4873e1313d6792fa12fa2807b63e0c5ce08e"
+        }
+      ]
+    },
+    {
+      "originalPair": [
+        "nodejs/node",
+        "chromium/chromium"
+      ],
+      "status": "bounded-source-no-match",
+      "observation": "Node lists deps/v8. Chromium declares src/v8 plus a Node binary bucket in DEPS, not Node source. No Chromium-named directory in Node deps.",
+      "sources": [
+        {
+          "repo": "nodejs/node",
+          "revision": "735aee69e1ed06f5a705dbb11de8ec565025d724",
+          "path": "deps",
+          "httpStatus": 200,
+          "entries": 33
+        },
+        {
+          "repo": "nodejs/node",
+          "revision": "735aee69e1ed06f5a705dbb11de8ec565025d724",
+          "path": ".gitmodules",
+          "httpStatus": 404
+        },
+        {
+          "repo": "chromium/chromium",
+          "revision": "ba9ff633ffb27ac713f0401d1213e450a34a70f9",
+          "path": "DEPS",
+          "httpStatus": 200,
+          "blob": "81b46865b188aa4eb7e5b27e9c27ffc368c95dcd"
+        }
+      ]
+    },
+    {
+      "originalPair": [
+        "torvalds/linux",
+        "any repo in this list"
+      ],
+      "status": "not-fully-evaluated",
+      "observation": "No root .gitmodules at the candidate; cannot establish absence of in-tree imports across all 32 repositories.",
+      "sources": [
+        {
+          "repo": "torvalds/linux",
+          "revision": "93204efc930bd7e1d6c4ac323e77b7d1bd856023",
+          "path": ".gitmodules",
+          "httpStatus": 404
+        }
+      ]
+    }
+  ],
+  "acceptancePassed": false,
+  "acceptanceReason": "Some original labels specify stronger claims than the evidence or the checker support; exact historical branch tips are not proven."
+}

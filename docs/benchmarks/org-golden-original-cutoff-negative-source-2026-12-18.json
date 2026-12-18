@@ -1,0 +1,162 @@
+{
+  "scope": "Independent source checks on the seven original controls. No global pass claim.",
+  "negatives": [
+    {
+      "originalPair": [
+        "cockroachdb/cockroach",
+        "etcd-io/etcd"
+      ],
+      "status": "manifest-route-no-match",
+      "observation": "No etcd module declared in the pinned root go.mod. No global absence claim.",
+      "sources": [
+        {
+          "repo": "cockroachdb/cockroach",
+          "revision": "11147ab57483aac4cbd8bf18193ff0492f409db6",
+          "path": "go.mod",
+          "httpStatus": 200,
+          "blob": "314273c7bdd969999fff36de5b06eb440c15db26"
+        }
+      ]
+    },
+    {
+      "originalPair": [
+        "gcc-mirror/gcc",
+        "llvm/llvm-project"
+      ],
+      "status": "not-fully-evaluated",
+      "observation": "No root .gitmodules at the candidate; insufficient evidence for no shared or vendored compiler code.",
+      "sources": [
+        {
+          "repo": "gcc-mirror/gcc",
+          "revision": "40a5e7f61039a36681c830baa6ad876e2d619b7a",
+          "path": ".gitmodules",
+          "httpStatus": 404
+        }
+      ]
+    },
+    {
+      "originalPair": [
+        "duckdb/duckdb",
+        "ClickHouse/ClickHouse"
+      ],
+      "status": "bounded-source-no-match",
+      "observation": "Neither reviewed vendor directory has an entry named for the other repository; not a content or alias audit.",
+      "sources": [
+        {
+          "repo": "duckdb/duckdb",
+          "revision": "46adb83bcac200f2d102308d008a9d89a049ea9e",
+          "path": "third_party",
+          "httpStatus": 200,
+          "entries": 29
+        },
+        {
+          "repo": "ClickHouse/ClickHouse",
+          "revision": "18d15bd8325bb06f0f8a99f89252f5945f4d67e4",
+          "path": "contrib",
+          "httpStatus": 200,
+          "entries": 270
+        }
+      ]
+    },
+    {
+      "originalPair": [
+        "pytorch/pytorch",
+        "tensorflow/tensorflow"
+      ],
+      "status": "bounded-source-no-match",
+      "observation": "No direct counterpart in the two reviewed vendor directory names or the available root submodule declarations; shared third-party imports are separate.",
+      "sources": [
+        {
+          "repo": "pytorch/pytorch",
+          "revision": "3068a991d07c696b4daeeef221a7314d7e8dfe17",
+          "path": ".gitmodules",
+          "httpStatus": 200,
+          "blob": "54da2860bf3309246a089a4aef15490cb082eb44"
+        },
+        {
+          "repo": "pytorch/pytorch",
+          "revision": "3068a991d07c696b4daeeef221a7314d7e8dfe17",
+          "path": "third_party",
+          "httpStatus": 200,
+          "entries": 52
+        },
+        {
+          "repo": "tensorflow/tensorflow",
+          "revision": "963da7da19b22cbfb32610f2538bfce3dc89957d",
+          "path": ".gitmodules",
+          "httpStatus": 404
+        },
+        {
+          "repo": "tensorflow/tensorflow",
+          "revision": "963da7da19b22cbfb32610f2538bfce3dc89957d",
+          "path": "third_party",
+          "httpStatus": 200,
+          "entries": 67
+        }
+      ]
+    },
+    {
+      "originalPair": [
+        "godotengine/godot",
+        "any repo in this list"
+      ],
+      "status": "bounded-source-no-match",
+      "observation": "No exact roster identity matched 67 declared upstream lines. Mirrors, aliasing, and sources outside the catalog are outside this check.",
+      "sources": [
+        {
+          "repo": "godotengine/godot",
+          "revision": "a7f39f70ebe0a8a03018e136473c2d10f0d344a7",
+          "path": "thirdparty/README.md",
+          "httpStatus": 200,
+          "blob": "f96c4873e1313d6792fa12fa2807b63e0c5ce08e"
+        }
+      ]
+    },
+    {
+      "originalPair": [
+        "nodejs/node",
+        "chromium/chromium"
+      ],
+      "status": "bounded-source-no-match",
+      "observation": "Node lists deps/v8. Chromium declares src/v8 plus a Node binary bucket in DEPS, not Node source. No Chromium-named directory in Node deps.",
+      "sources": [
+        {
+          "repo": "nodejs/node",
+          "revision": "735aee69e1ed06f5a705dbb11de8ec565025d724",
+          "path": "deps",
+          "httpStatus": 200,
+          "entries": 33
+        },
+        {
+          "repo": "nodejs/node",
+          "revision": "735aee69e1ed06f5a705dbb11de8ec565025d724",
+          "path": ".gitmodules",
+          "httpStatus": 404
+        },
+        {
+          "repo": "chromium/chromium",
+          "revision": "ba9ff633ffb27ac713f0401d1213e450a34a70f9",
+          "path": "DEPS",
+          "httpStatus": 200,
+          "blob": "81b46865b188aa4eb7e5b27e9c27ffc368c95dcd"
+        }
+      ]
+    },
+    {
+      "originalPair": [
+        "torvalds/linux",
+        "any repo in this list"
+      ],
+      "status": "not-fully-evaluated",
+      "observation": "No root .gitmodules at the candidate; cannot establish absence of in-tree imports across all 32 repositories.",
+      "sources": [
+        {
+          "repo": "torvalds/linux",
+          "revision": "93204efc930bd7e1d6c4ac323e77b7d1bd856023",
+          "path": ".gitmodules",
+          "httpStatus": 404
+        }
+      ]
+    }
+  ]
+}

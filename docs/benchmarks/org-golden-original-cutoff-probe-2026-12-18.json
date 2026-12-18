@@ -1,0 +1,145 @@
+{
+  "scope": "Focused scanner observation at six cutoff candidate checkouts; not original corpus acceptance.",
+  "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+  "repositories": [
+    {
+      "repo": "pytorch/pytorch",
+      "revision": "3068a991d07c696b4daeeef221a7314d7e8dfe17"
+    },
+    {
+      "repo": "ollama/ollama",
+      "revision": "f15458bf676886a48e2d8792f8cf6735fae19794"
+    },
+    {
+      "repo": "huggingface/transformers",
+      "revision": "bf24d72bac06bfc853f12117e27c45e99627cec6"
+    },
+    {
+      "repo": "ggml-org/llama.cpp",
+      "revision": "88a1295a98a4afe6e6e0cdaf7997dba53a6f59bc"
+    },
+    {
+      "repo": "vllm-project/vllm",
+      "revision": "bbeefbde4d0914d96e92674cce4458e0bcce4b22"
+    },
+    {
+      "repo": "etcd-io/etcd",
+      "revision": "714ee6a86349d7d883005e15a35263a4a2d213c0"
+    }
+  ],
+  "scanned": 6,
+  "focus": [
+    {
+      "from": "huggingface/transformers",
+      "to": "pytorch/pytorch",
+      "kind": "manifest",
+      "joined": true,
+      "sites": [
+        {
+          "file": "setup.py",
+          "line": 143,
+          "text": "    \"torch>=2.6\",",
+          "version": ">=2.6",
+          "revision": "bf24d72bac06bfc853f12117e27c45e99627cec6"
+        }
+      ]
+    },
+    {
+      "from": "ollama/ollama",
+      "to": "ggml-org/llama.cpp",
+      "kind": "version_pin",
+      "joined": true,
+      "sites": [
+        {
+          "file": "LLAMA_CPP_VERSION",
+          "line": 1,
+          "text": "b13448",
+          "version": "b13448",
+          "revision": "f15458bf676886a48e2d8792f8cf6735fae19794"
+        }
+      ]
+    },
+    {
+      "from": "vllm-project/vllm",
+      "to": "huggingface/transformers",
+      "kind": "manifest",
+      "joined": true,
+      "sites": [
+        {
+          "file": "benchmarks/multi_turn/requirements.txt",
+          "line": 4,
+          "text": "transformers>=4.46",
+          "version": ">=4.46",
+          "revision": "bbeefbde4d0914d96e92674cce4458e0bcce4b22"
+        },
+        {
+          "file": "requirements/common.txt",
+          "line": 11,
+          "text": "transformers >= 5.18.0, < 5.28.0",
+          "version": ">= 5.18.0, < 5.28.0",
+          "revision": "bbeefbde4d0914d96e92674cce4458e0bcce4b22"
+        }
+      ]
+    },
+    {
+      "from": "vllm-project/vllm",
+      "to": "pytorch/pytorch",
+      "kind": "manifest",
+      "joined": true,
+      "sites": [
+        {
+          "file": "pyproject.toml",
+          "line": 10,
+          "text": "    \"torch == 2.14.0\",",
+          "version": "== 2.14.0",
+          "revision": "bbeefbde4d0914d96e92674cce4458e0bcce4b22"
+        },
+        {
+          "file": "requirements/cpu.txt",
+          "line": 9,
+          "text": "torch==2.14.0+cpu; platform_machine == \"x86_64\" or platform_machine == \"s390x\" or platform_machine == \"aarch64\"",
+          "version": "==2.14.0+cpu; platform_machine == \"x86_64\" or platform_machine == \"s390x\" or platform_machine == \"aarch64\"",
+          "revision": "bbeefbde4d0914d96e92674cce4458e0bcce4b22"
+        },
+        {
+          "file": "requirements/cpu.txt",
+          "line": 10,
+          "text": "torch==2.14.0; platform_system == \"Darwin\" or platform_machine == \"ppc64le\" or platform_machine == \"riscv64\"",
+          "version": "==2.14.0; platform_system == \"Darwin\" or platform_machine == \"ppc64le\" or platform_machine == \"riscv64\"",
+          "revision": "bbeefbde4d0914d96e92674cce4458e0bcce4b22"
+        },
+        {
+          "file": "requirements/cuda.txt",
+          "line": 7,
+          "text": "torch==2.14.0",
+          "version": "==2.14.0",
+          "revision": "bbeefbde4d0914d96e92674cce4458e0bcce4b22"
+        },
+        {
+          "file": "requirements/rubin-prerelease.txt",
+          "line": 19,
+          "text": "torch==2.16.0.dev20261116+cu135",
+          "version": "==2.16.0.dev20261116+cu135",
+          "revision": "bbeefbde4d0914d96e92674cce4458e0bcce4b22"
+        },
+        {
+          "file": "requirements/xpu.txt",
+          "line": 17,
+          "text": "torch==2.15.0",
+          "version": "==2.15.0",
+          "revision": "bbeefbde4d0914d96e92674cce4458e0bcce4b22"
+        }
+      ]
+    }
+  ],
+  "interpretation": {
+    "originalCompatibleManifestEdges": 3,
+    "ollama": {
+      "declaration": "b13448",
+      "declaredRevision": "3ea58b123c87a5a9f414fd9cd7476092655e6b8f",
+      "inventoryRevision": "88a1295a98a4afe6e6e0cdaf7997dba53a6f59bc",
+      "note": "The joined field attests to canonical repository identity; the measured edge is a version_pin, not the original label's vendoring claim, and the declared revision is not the checked-out target."
+    },
+    "remainingOriginalRelationsAndNegatives": "Not scored in this probe."
+  }
+}

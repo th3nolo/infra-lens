@@ -1,0 +1,84 @@
+{
+  "source": "GitHub public repository events endpoint, first requested page of 100 per repository. Event data may omit intervening pushes; never substitute a branch tip from this page alone.",
+  "cutoffUtc": "2026-12-18T06:05:00Z",
+  "repositories": [
+    {
+      "repo": "chromium/chromium",
+      "branch": "main",
+      "cutoffCandidate": "ba9ff633ffb27ac713f0401d1213e450a34a70f9",
+      "defaultBranchPushEventsInPage": 88,
+      "lastReturnedBeforeCutoff": {
+        "createdAt": "2026-12-18T05:12:19Z",
+        "before": "3b62dfd44675c0661ccd6d586249f5b30831959c",
+        "head": "5e51fcf5dd8257cac871564b41f04f15f90c3d86",
+        "eventId": "30557366709"
+      },
+      "firstReturnedAfterCutoff": {
+        "createdAt": "2026-12-18T06:36:24Z",
+        "before": "180676ccbbac7547f184407cbfddc15978985969",
+        "head": "d1f771e71df2bd9074d4ddb9e9369476bfe750b2",
+        "eventId": "30512227704"
+      }
+    },
+    {
+      "repo": "gcc-mirror/gcc",
+      "branch": "master",
+      "cutoffCandidate": "40a5e7f61039a36681c830baa6ad876e2d619b7a",
+      "defaultBranchPushEventsInPage": 41,
+      "lastReturnedBeforeCutoff": {
+        "createdAt": "2026-12-18T00:50:52Z",
+        "before": "f04fbb6fdd571a1a586cd85beae556e1749d87f4",
+        "head": "ea413ced202f4d700d1652c4e972e3bd4ab142b0",
+        "eventId": "30560729192"
+      },
+      "firstReturnedAfterCutoff": {
+        "createdAt": "2026-12-18T08:39:53Z",
+        "before": "8f70f43bf82bf8f27ec3e8d5c43950268a0cd10c",
+        "head": "1d3e97ed6f57bd8ce11611e7f1d9e48abf1e2fe5",
+        "eventId": "30526644650"
+      }
+    },
+    {
+      "repo": "llvm/llvm-project",
+      "branch": "main",
+      "cutoffCandidate": "5aedaa6b5537eb41bbe660beb8f87f18a76154b1",
+      "defaultBranchPushEventsInPage": 1,
+      "lastReturnedBeforeCutoff": {
+        "createdAt": "2026-12-18T05:46:28Z",
+        "before": "647448cf501dfdc4577a24ebe19b0a503ae1e842",
+        "head": "fe637ee2d4fb51f4e111d41808c58158661c81e2",
+        "eventId": "30560662569"
+      },
+      "firstReturnedAfterCutoff": null
+    },
+    {
+      "repo": "rust-lang/rust",
+      "branch": "main",
+      "cutoffCandidate": "1aa90628963ce6cf7de65651468fcad05ef2a32c",
+      "defaultBranchPushEventsInPage": 0,
+      "lastReturnedBeforeCutoff": null,
+      "firstReturnedAfterCutoff": null
+    },
+    {
+      "repo": "ggml-org/llama.cpp",
+      "branch": "master",
+      "cutoffCandidate": "88a1295a98a4afe6e6e0cdaf7997dba53a6f59bc",
+      "defaultBranchPushEventsInPage": 0,
+      "lastReturnedBeforeCutoff": null,
+      "firstReturnedAfterCutoff": null
+    },
+    {
+      "repo": "etcd-io/etcd",
+      "branch": "main",
+      "cutoffCandidate": "714ee6a86349d7d883005e15a35263a4a2d213c0",
+      "defaultBranchPushEventsInPage": 3,
+      "lastReturnedBeforeCutoff": {
+        "createdAt": "2026-12-17T20:11:18Z",
+        "before": "06c3333f130d2628796d9b48f211d68ff29c0bf0",
+        "head": "6f9bc385f5872623c51de3ff9f3e88b37c97d809",
+        "eventId": "30531544149"
+      },
+      "firstReturnedAfterCutoff": null
+    }
+  ]
+}

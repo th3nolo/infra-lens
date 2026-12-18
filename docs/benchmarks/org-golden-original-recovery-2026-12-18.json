@@ -1,0 +1,533 @@
+{
+  "scope": "Source audit and date-based candidate pins; not a scanner acceptance receipt or exact historical checkout manifest.",
+  "original": {
+    "gist": "https://gist.github.com/semantic-debt/9c386aa66d4948acfdfc6a47b5cac8c2/dea12b587155f54f7be00258b341ba6a5b4a200f",
+    "file": "infra-lens-golden-dataset-c69828b1.json",
+    "sha256": "1d0b129a74716b043e2da278dd7e87613e204e19161f56daa5763c54e3dc133e",
+    "recordedAt": "2026-12-18T06:05:00Z"
+  },
+  "excludedVariants": [
+    {
+      "file": "infra-lens-golden-dataset-v2-08cc4d1d.json",
+      "sha256": "8257e4ee9f167a61cf8a403ca814ad1526a55383cc4dfada97de028be3bf8dd5",
+      "reason": "corrected 18 labels and 6 negatives"
+    },
+    {
+      "file": "golden-corpus-v1-e98d1603.json",
+      "sha256": "ec763e2a9dcfc5a12d1a0b1aa17b36d33e328ac576a8d4d3944acd57671e9c05",
+      "reason": "derived from corrected set and pins resolved at 15:57 UTC"
+    }
+  ],
+  "pinMethod": "One commit from GitHub REST GET /repos/{owner}/{repo}/commits?sha={original_default_branch}&until=2026-12-18T06:05:00Z&per_page=1. Commit time is not observed branch state or push/event time.",
+  "repositories": [
+    {
+      "repo": "torvalds/linux",
+      "branch": "master",
+      "revision": "93204efc930bd7e1d6c4ac323e77b7d1bd856023",
+      "committedAt": "2026-12-18T04:30:45Z",
+      "originalPushedAt": "2026-12-18T04:34:13Z",
+      "committerDateAfterOriginalPushedAt": false
+    },
+    {
+      "repo": "chromium/chromium",
+      "branch": "main",
+      "revision": "ba9ff633ffb27ac713f0401d1213e450a34a70f9",
+      "committedAt": "2026-12-18T06:04:32Z",
+      "originalPushedAt": "2026-12-18T05:59:12Z",
+      "committerDateAfterOriginalPushedAt": true
+    },
+    {
+      "repo": "mozilla-firefox/firefox",
+      "branch": "main",
+      "revision": "3ae0b2e09a488c00097d9f15122de049d2be58ee",
+      "committedAt": "2026-12-18T05:53:33Z",
+      "originalPushedAt": "2026-12-18T05:54:21Z",
+      "committerDateAfterOriginalPushedAt": false
+    },
+    {
+      "repo": "odoo/odoo",
+      "branch": "20.0",
+      "revision": "74637dece40798ea9d7ae7d29e02ce823d19f5af",
+      "committedAt": "2026-12-18T05:42:29Z",
+      "originalPushedAt": "2026-12-18T05:52:03Z",
+      "committerDateAfterOriginalPushedAt": false
+    },
+    {
+      "repo": "gcc-mirror/gcc",
+      "branch": "master",
+      "revision": "40a5e7f61039a36681c830baa6ad876e2d619b7a",
+      "committedAt": "2026-12-18T05:48:12Z",
+      "originalPushedAt": "2026-12-18T04:08:50Z",
+      "committerDateAfterOriginalPushedAt": true
+    },
+    {
+      "repo": "freebsd/freebsd-src",
+      "branch": "main",
+      "revision": "29943b5b283df4e41dc12879e88977e8759112fd",
+      "committedAt": "2026-12-17T23:23:28Z",
+      "originalPushedAt": "2026-12-18T04:15:11Z",
+      "committerDateAfterOriginalPushedAt": false
+    },
+    {
+      "repo": "vercel/next.js",
+      "branch": "canary",
+      "revision": "f9319615037ba9fb54ae30cbbcf2b019125d113c",
+      "committedAt": "2026-12-18T03:03:03Z",
+      "originalPushedAt": "2026-12-18T05:56:03Z",
+      "committerDateAfterOriginalPushedAt": false
+    },
+    {
+      "repo": "microsoft/TypeScript",
+      "branch": "main",
+      "revision": "936387e23bdb49cda89ab1bd81b8e04b2a7eb077",
+      "committedAt": "2026-12-17T21:47:20Z",
+      "originalPushedAt": "2026-12-18T04:25:47Z",
+      "committerDateAfterOriginalPushedAt": false
+    },
+    {
+      "repo": "plotly/plotly.js",
+      "branch": "main",
+      "revision": "3e00ab777bb93e56d1e084a64e13b83e07c57695",
+      "committedAt": "2026-12-17T20:52:33Z",
+      "originalPushedAt": "2026-12-17T20:52:36Z",
+      "committerDateAfterOriginalPushedAt": false
+    },
+    {
+      "repo": "nodejs/node",
+      "branch": "main",
+      "revision": "735aee69e1ed06f5a705dbb11de8ec565025d724",
+      "committedAt": "2026-12-18T05:49:50Z",
+      "originalPushedAt": "2026-12-18T05:49:50Z",
+      "committerDateAfterOriginalPushedAt": false
+    },
+    {
+      "repo": "DefinitelyTyped/DefinitelyTyped",
+      "branch": "master",
+      "revision": "6276189bd86d3c2df2e8000c5af0b33e264f2496",
+      "committedAt": "2026-12-18T02:47:09Z",
+      "originalPushedAt": "2026-12-18T02:47:09Z",
+      "committerDateAfterOriginalPushedAt": false
+    },
+    {
+      "repo": "llvm/llvm-project",
+      "branch": "main",
+      "revision": "5aedaa6b5537eb41bbe660beb8f87f18a76154b1",
+      "committedAt": "2026-12-18T06:03:57Z",
+      "originalPushedAt": "2026-12-18T06:00:23Z",
+      "committerDateAfterOriginalPushedAt": true
+    },
+    {
+      "repo": "openjdk/jdk",
+      "branch": "master",
+      "revision": "89ca97abb603b0b6065ab385f3786bf16b5aedac",
+      "committedAt": "2026-12-17T20:35:12Z",
+      "originalPushedAt": "2026-12-18T05:41:42Z",
+      "committerDateAfterOriginalPushedAt": false
+    },
+    {
+      "repo": "BabylonJS/Babylon.js",
+      "branch": "master",
+      "revision": "c5322d7b7adc0a7fac898dd34b1717a5d907cc97",
+      "committedAt": "2026-12-18T02:50:38Z",
+      "originalPushedAt": "2026-12-18T02:50:39Z",
+      "committerDateAfterOriginalPushedAt": false
+    },
+    {
+      "repo": "arangodb/arangodb",
+      "branch": "devel",
+      "revision": "b72d213cda07364e468d2e88fbbdd6d0616eaecc",
+      "committedAt": "2026-12-17T21:31:13Z",
+      "originalPushedAt": "2026-12-17T21:31:21Z",
+      "committerDateAfterOriginalPushedAt": false
+    },
+    {
+      "repo": "elastic/kibana",
+      "branch": "main",
+      "revision": "7e4663df5387423b0eb4372dfcedbe2ce223b2c2",
+      "committedAt": "2026-12-18T05:54:03Z",
+      "originalPushedAt": "2026-12-18T06:00:16Z",
+      "committerDateAfterOriginalPushedAt": false
+    },
+    {
+      "repo": "tensorflow/tensorflow",
+      "branch": "master",
+      "revision": "963da7da19b22cbfb32610f2538bfce3dc89957d",
+      "committedAt": "2026-12-18T05:17:02Z",
+      "originalPushedAt": "2026-12-18T05:39:27Z",
+      "committerDateAfterOriginalPushedAt": false
+    },
+    {
+      "repo": "microsoft/vscode",
+      "branch": "main",
+      "revision": "9842236b86387b28ea0aef9d13bddeecc2154f07",
+      "committedAt": "2026-12-18T04:43:46Z",
+      "originalPushedAt": "2026-12-18T05:17:21Z",
+      "committerDateAfterOriginalPushedAt": false
+    },
+    {
+      "repo": "godotengine/godot",
+      "branch": "master",
+      "revision": "a7f39f70ebe0a8a03018e136473c2d10f0d344a7",
+      "committedAt": "2026-12-17T16:23:12Z",
+      "originalPushedAt": "2026-12-17T16:23:46Z",
+      "committerDateAfterOriginalPushedAt": false
+    },
+    {
+      "repo": "rust-lang/rust",
+      "branch": "main",
+      "revision": "1aa90628963ce6cf7de65651468fcad05ef2a32c",
+      "committedAt": "2026-12-18T03:35:44Z",
+      "originalPushedAt": "2026-12-18T02:56:58Z",
+      "committerDateAfterOriginalPushedAt": true
+    },
+    {
+      "repo": "pytorch/pytorch",
+      "branch": "main",
+      "revision": "3068a991d07c696b4daeeef221a7314d7e8dfe17",
+      "committedAt": "2026-12-18T05:04:18Z",
+      "originalPushedAt": "2026-12-18T06:00:36Z",
+      "committerDateAfterOriginalPushedAt": false
+    },
+    {
+      "repo": "ollama/ollama",
+      "branch": "main",
+      "revision": "f15458bf676886a48e2d8792f8cf6735fae19794",
+      "committedAt": "2026-12-18T01:35:11Z",
+      "originalPushedAt": "2026-12-18T05:32:33Z",
+      "committerDateAfterOriginalPushedAt": false
+    },
+    {
+      "repo": "huggingface/transformers",
+      "branch": "main",
+      "revision": "bf24d72bac06bfc853f12117e27c45e99627cec6",
+      "committedAt": "2026-12-17T19:11:48Z",
+      "originalPushedAt": "2026-12-18T05:30:56Z",
+      "committerDateAfterOriginalPushedAt": false
+    },
+    {
+      "repo": "ggml-org/llama.cpp",
+      "branch": "master",
+      "revision": "88a1295a98a4afe6e6e0cdaf7997dba53a6f59bc",
+      "committedAt": "2026-12-18T06:04:42Z",
+      "originalPushedAt": "2026-12-18T06:00:46Z",
+      "committerDateAfterOriginalPushedAt": true
+    },
+    {
+      "repo": "ray-project/ray",
+      "branch": "master",
+      "revision": "3bb9a31bb276a75c10429c66b77f7f346b3c34c7",
+      "committedAt": "2026-12-18T03:13:02Z",
+      "originalPushedAt": "2026-12-18T04:50:20Z",
+      "committerDateAfterOriginalPushedAt": false
+    },
+    {
+      "repo": "vllm-project/vllm",
+      "branch": "main",
+      "revision": "bbeefbde4d0914d96e92674cce4458e0bcce4b22",
+      "committedAt": "2026-12-18T05:36:58Z",
+      "originalPushedAt": "2026-12-18T05:59:42Z",
+      "committerDateAfterOriginalPushedAt": false
+    },
+    {
+      "repo": "redis/redis",
+      "branch": "unstable",
+      "revision": "41eb2cb372fb7b90b72004f4fe455a0195823f59",
+      "committedAt": "2026-12-18T02:04:11Z",
+      "originalPushedAt": "2026-12-18T02:04:11Z",
+      "committerDateAfterOriginalPushedAt": false
+    },
+    {
+      "repo": "etcd-io/etcd",
+      "branch": "main",
+      "revision": "714ee6a86349d7d883005e15a35263a4a2d213c0",
+      "committedAt": "2026-12-17T20:55:48Z",
+      "originalPushedAt": "2026-12-17T20:11:17Z",
+      "committerDateAfterOriginalPushedAt": true
+    },
+    {
+      "repo": "ClickHouse/ClickHouse",
+      "branch": "master",
+      "revision": "18d15bd8325bb06f0f8a99f89252f5945f4d67e4",
+      "committedAt": "2026-12-18T05:59:34Z",
+      "originalPushedAt": "2026-12-18T06:00:25Z",
+      "committerDateAfterOriginalPushedAt": false
+    },
+    {
+      "repo": "duckdb/duckdb",
+      "branch": "main",
+      "revision": "46adb83bcac200f2d102308d008a9d89a049ea9e",
+      "committedAt": "2026-12-17T23:38:03Z",
+      "originalPushedAt": "2026-12-17T23:59:23Z",
+      "committerDateAfterOriginalPushedAt": false
+    },
+    {
+      "repo": "pingcap/tidb",
+      "branch": "master",
+      "revision": "e237fcccf7655fd365a7bc23e17953fb7b64c7b4",
+      "committedAt": "2026-12-17T15:16:29Z",
+      "originalPushedAt": "2026-12-18T05:55:21Z",
+      "committerDateAfterOriginalPushedAt": false
+    },
+    {
+      "repo": "cockroachdb/cockroach",
+      "branch": "master",
+      "revision": "11147ab57483aac4cbd8bf18193ff0492f409db6",
+      "committedAt": "2026-12-02T20:27:31Z",
+      "originalPushedAt": "2026-12-17T19:10:53Z",
+      "committerDateAfterOriginalPushedAt": false
+    }
+  ],
+  "relations": [
+    {
+      "from": "chromium/chromium",
+      "to": "llvm/llvm-project",
+      "type": "vendors_source_and_prebuilt",
+      "sourceWitness": {
+        "file": "DEPS",
+        "blob": "81b46865b188aa4eb7e5b27e9c27ffc368c95dcd",
+        "lines": [
+          582
+        ],
+        "literalObserved": true
+      }
+    },
+    {
+      "from": "chromium/chromium",
+      "to": "nodejs/node",
+      "type": "vendors_prebuilt",
+      "sourceWitness": {
+        "file": "DEPS",
+        "blob": "81b46865b188aa4eb7e5b27e9c27ffc368c95dcd",
+        "lines": [
+          632,
+          646,
+          867,
+          885,
+          899,
+          913,
+          926,
+          942
+        ],
+        "literalObserved": true
+      }
+    },
+    {
+      "from": "freebsd/freebsd-src",
+      "to": "llvm/llvm-project",
+      "type": "vendors_source",
+      "sourceWitness": {
+        "file": "lib/clang/include/VCSVersion.inc",
+        "blob": "b664ab391f4fc70a331607eb6dbe9acb0047e02e",
+        "lines": [
+          2
+        ],
+        "literalObserved": true
+      }
+    },
+    {
+      "from": "vercel/next.js",
+      "to": "nodejs/node",
+      "type": "runtime_dependency",
+      "sourceWitness": {
+        "file": "package.json",
+        "blob": "3bb56a32c47578a4fbbd01646946c621c5e0e7e7",
+        "lines": [
+          325
+        ],
+        "literalObserved": true
+      }
+    },
+    {
+      "from": "DefinitelyTyped/DefinitelyTyped",
+      "to": "microsoft/TypeScript",
+      "type": "build_dependency",
+      "sourceWitness": {
+        "file": "package.json",
+        "blob": "bf60d09babe3eb65b8bd3d39e4632bdfbb034c6d",
+        "lines": [
+          42
+        ],
+        "literalObserved": true
+      }
+    },
+    {
+      "from": "elastic/kibana",
+      "to": "nodejs/node",
+      "type": "runtime_dependency",
+      "sourceWitness": {
+        "file": "package.json",
+        "blob": "d23a6441d5128008332245ec44d3c380d0ad1e66",
+        "lines": [
+          76
+        ],
+        "literalObserved": true
+      }
+    },
+    {
+      "from": "microsoft/vscode",
+      "to": "microsoft/TypeScript",
+      "type": "build_dependency",
+      "sourceWitness": {
+        "file": "package.json",
+        "blob": "238813e903ffec3e6e355d1bf8e2a0db44f90457",
+        "lines": [
+          268
+        ],
+        "literalObserved": true
+      }
+    },
+    {
+      "from": "microsoft/vscode",
+      "to": "nodejs/node",
+      "type": "build_dependency",
+      "sourceWitness": {
+        "file": ".nvmrc",
+        "blob": "d24adf64a0e5f07d9ad88170b671f4cf8313039e",
+        "lines": [
+          1
+        ],
+        "literalObserved": true
+      }
+    },
+    {
+      "from": "rust-lang/rust",
+      "to": "llvm/llvm-project",
+      "type": "git_submodule_fork",
+      "sourceWitness": {
+        "file": ".gitmodules",
+        "blob": "bbd05e8b2de2b1f5cef037adeb9adf3ac7dc536f",
+        "lines": [
+          27
+        ],
+        "literalObserved": true
+      }
+    },
+    {
+      "from": "ollama/ollama",
+      "to": "ggml-org/llama.cpp",
+      "type": "vendors_source",
+      "sourceWitness": {
+        "file": "LLAMA_CPP_VERSION",
+        "blob": "10917cfdd075c167e849d7b0c090c67587d04357",
+        "lines": [
+          1
+        ],
+        "literalObserved": true
+      }
+    },
+    {
+      "from": "huggingface/transformers",
+      "to": "pytorch/pytorch",
+      "type": "optional_dependency",
+      "sourceWitness": {
+        "file": "setup.py",
+        "blob": "3006334b60f88465e55882ad8f4718f015d81a07",
+        "lines": [
+          143
+        ],
+        "literalObserved": true
+      }
+    },
+    {
+      "from": "vllm-project/vllm",
+      "to": "pytorch/pytorch",
+      "type": "pinned_dependency",
+      "sourceWitness": {
+        "file": "pyproject.toml",
+        "blob": "a2fb37e8721c71d31acbdd9384562bb1f2e6a156",
+        "lines": [
+          10
+        ],
+        "literalObserved": true
+      }
+    },
+    {
+      "from": "vllm-project/vllm",
+      "to": "huggingface/transformers",
+      "type": "version_range_dependency",
+      "sourceWitness": {
+        "file": "requirements/common.txt",
+        "blob": "af55003ad8d5cfdcf17da79539ef187b5d12778c",
+        "lines": [
+          11
+        ],
+        "literalObserved": true
+      }
+    },
+    {
+      "from": "ClickHouse/ClickHouse",
+      "to": "llvm/llvm-project",
+      "type": "git_submodule_fork",
+      "sourceWitness": {
+        "file": ".gitmodules",
+        "blob": "5897f43c2798a41de98cc9e9c064ac6294ba5c73",
+        "lines": [
+          151
+        ],
+        "literalObserved": true
+      }
+    },
+    {
+      "from": "pingcap/tidb",
+      "to": "cockroachdb/cockroach",
+      "type": "package_dependency",
+      "sourceWitness": {
+        "file": "go.mod",
+        "blob": "6847a707959b732479a75ce661383a952ccff8a3",
+        "lines": [
+          43
+        ],
+        "literalObserved": true
+      }
+    },
+    {
+      "from": "pingcap/tidb",
+      "to": "etcd-io/etcd",
+      "type": "package_dependency",
+      "sourceWitness": {
+        "file": "go.mod",
+        "blob": "6847a707959b732479a75ce661383a952ccff8a3",
+        "lines": [
+          145
+        ],
+        "literalObserved": true
+      }
+    }
+  ],
+  "originalNegativePairs": [
+    [
+      "cockroachdb/cockroach",
+      "etcd-io/etcd"
+    ],
+    [
+      "gcc-mirror/gcc",
+      "llvm/llvm-project"
+    ],
+    [
+      "duckdb/duckdb",
+      "ClickHouse/ClickHouse"
+    ],
+    [
+      "pytorch/pytorch",
+      "tensorflow/tensorflow"
+    ],
+    [
+      "godotengine/godot",
+      "any repo in this list"
+    ],
+    [
+      "nodejs/node",
+      "chromium/chromium"
+    ],
+    [
+      "torvalds/linux",
+      "any repo in this list"
+    ]
+  ],
+  "comparison": {
+    "pinsCompared": 32,
+    "differentFromCorrected": 24,
+    "committerDateAfterOriginalPushedAt": 6
+  },
+  "negativeAudit": "Not run; preserve broad and directional source-scope claims without silently replacing them with package-manifest pairs."
+}
