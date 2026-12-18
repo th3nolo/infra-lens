@@ -12,7 +12,33 @@ const templates = [
 ].flatMap(([kind, texts]) => texts.map(text => [kind, new RegExp("^" + text.replaceAll("{id}", token) + "$", "iu")]));
 const examples = ["path from api to db", "who owns api", "severity of finding F1",
   "what directly depends on db", "what does api directly depend on"];
-const missing = (code, details = {}) => ({ answered: false, reason: "not in this snapshot", code, available: examples, ...details });
+const declineReasons = new Map(Object.entries({
+  "unsupported-question": "The question does not match a supported fixed template.",
+  "unknown-snapshot-view": "The requested view is not in this snapshot.",
+  "unknown-node": "A requested node is not in this snapshot view.",
+  "owner-not-recorded": "The node is in this snapshot, but its owner was not recorded.",
+  "finding-not-unique-or-unavailable": "No unique finding with that ID was found in the requested view.",
+  "severity-not-recorded": "The finding is in this snapshot, but its severity was not recorded.",
+  "incomplete-or-oversized-view": "The requested view is incomplete or exceeds the query limits.",
+  "no-eligible-neighbor-evidence": "This source snapshot did not establish eligible direct-neighbor evidence.",
+  "outside-view": "The endpoints are not both in the requested view.",
+  "different-views": "The endpoints are present but do not share a view.",
+  "hop-limit": "The path search stopped at its hop limit.",
+  "bounded-no-direct-call": "The eligible source files did not establish a direct qualified call.",
+  "observed-direct-call": "The source scope records a call, but the requested path was not established.",
+  "outside-queried-direction": "The path is outside the direction covered by this source snapshot.",
+  "unknown-no-evaluated-edge": "No eligible source edge was evaluated for these endpoints.",
+  "unknown-target-parse-incomplete": "The target source could not be parsed completely.",
+  "unknown-source-parse-incomplete": "The caller source could not be parsed completely.",
+  "unknown-missing-or-ambiguous-function": "A unique target function was not established.",
+}));
+const missing = (code, details = {}) => ({
+  answered: false,
+  reason: declineReasons.get(code) ?? "The available evidence did not establish an answer.",
+  code,
+  ...(code === "unsupported-question" ? { available: examples } : {}),
+  ...details,
+});
 const answer = (plan, rows, citations, details = {}) => ({ answered: true, scope: "saved-snapshot", runtimeVerified: false, plan, rows, citations, ...details });
 const MAX_NODES = 10000;
 const MAX_EDGES = 100000;
@@ -48,10 +74,10 @@ export function askSnapshot(spec, args = {}) {
   }
 
   const graph = getView(spec, env);
-  if (!Array.isArray(graph.nodes) || graph.nodes.length > MAX_NODES ||
+  if (!Array.isArray(graph?.nodes) || graph.nodes.length > MAX_NODES ||
       !Array.isArray(graph.edges) || graph.edges.length > MAX_EDGES) return missing("incomplete-or-oversized-view");
   const nodeIds = new Set(graph.nodes.map(n => n?.id));
-  if (nodeIds.size !== graph.nodes.length || [...nodeIds].some(id => typeof id !== "string" || !id) ||
+  if (nodeIds.size !== graph.nodes.length || [...nodeIds].some(id => typeof id !== "string" || !id.trim()) ||
       graph.edges.some(edge => !nodeIds.has(edge?.from) || !nodeIds.has(edge.to))) return missing("incomplete-or-oversized-view");
   if (kind === "path") {
     const plan = { tool: "infra_path", args: { from: first, to: second, view: env } };
