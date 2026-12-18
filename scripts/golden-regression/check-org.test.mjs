@@ -22,15 +22,22 @@ function fixture(t) {
   git(checkout, 'add', '.');
   git(checkout, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'fixture');
   const revision = git(checkout, 'rev-parse', 'HEAD');
+  const target = join(dir, 'other', 'absent');
+  mkdirSync(target, { recursive: true });
+  writeFileSync(join(target, 'go.mod'), 'module github.com/other/absent\n');
+  git(target, 'init', '-q');
+  git(target, 'add', '.');
+  git(target, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'fixture');
+  const targetPin = git(target, 'rev-parse', 'HEAD');
   const corpus = {
     version: 1,
-    repositories: [{ repo: 'demo/service', revision }, { repo: 'demo/pending', revision }],
+    repositories: [{ repo: 'demo/service', revision }, { repo: 'demo/pending', revision }, { repo: 'other/absent', revision: targetPin }],
     relations: [
       { id: 'declared', from: 'demo/service', to: 'upstream/module', kind: 'manifest',
         file: 'go.mod', line: 3, text: 'github.com/upstream/module', version: 'v1.2.3' },
       { id: 'pending', from: 'demo/pending', to: 'upstream/deferred', pending: 'checkout too large' },
     ],
-    negatives: [{ id: 'absent', from: 'demo/service', to: 'other/absent' }],
+    negatives: [{ id: 'absent', from: 'demo/service', to: 'other/absent', kind: 'manifest' }],
   };
   const manifest = {
     from: 'demo/service', to: 'upstream/module', kind: 'manifest',
@@ -40,8 +47,9 @@ function fixture(t) {
     from: 'demo/service', to: 'other/extra', kind: 'vendored',
     sites: [{ file: 'vendor/other/', text: 'vendor/other/', revision, line: null }],
   };
-  const org = { repos: [{ id: 'demo/service', commitSha: revision }], edges: [manifest, vendored] };
-  const checkouts = new Map([['demo/service', checkout]]);
+  const org = { repos: [{ id: 'demo/service', commitSha: revision, observedManifests: ['go.mod'] },
+    { id: 'other/absent', commitSha: targetPin, observedManifests: ['go.mod'] }], edges: [manifest, vendored] };
+  const checkouts = new Map([['demo/service', checkout], ['other/absent', target]]);
   return { dir, checkout, corpus, org, checkouts };
 }
 test('score actual pinned evidence and report pending and extra rows separately', (t) => {
@@ -72,6 +80,7 @@ test('an unscanned negative is not considered a pass and a negative match fails'
   assert.equal(checkOrg(corpus, org, checkouts).passed, false);
   corpus.negatives[0].from = 'demo/service';
   corpus.negatives[0].to = 'other/extra';
+  corpus.negatives[0].kind = 'vendored';
   assert.equal(checkOrg(corpus, org, checkouts).summary.negativeHits, 1);
   assert.equal(checkOrg(corpus, org, checkouts).passed, false);
 });
@@ -120,7 +129,7 @@ test('a pinned positive requires both endpoints and an actual in-set edge', (t) 
   for (const mutate of [
     (graph) => { graph.repos.pop(); graph.edges[0].inSet = false; },
     (graph) => { graph.repos.pop(); },
-    (graph) => { graph.repos[1].commitSha = '0'.repeat(40); },
+    (graph) => { graph.repos.find(repo => repo.id === 'upstream/module').commitSha = '0'.repeat(40); },
     (graph) => { graph.unmatched = [{ from: 'upstream/module', reason: 'scan-failed' }]; },
     (graph) => { graph.edges[0].inSet = false; },
   ]) {
@@ -182,7 +191,7 @@ test('reference-only repositories are explicit, pinned and cannot affect measure
   assert.equal(spawnSync(process.execPath, [script, input, dir, output]).status, 0);
   const report = JSON.parse(readFileSync(output + '.json'));
   assert.deepEqual(report.corpus, { id: 'example-v1', version: 1 });
-  assert.deepEqual(report.repositories.map(r => r.status), ['verified', 'reference-only']);
+  assert.deepEqual(report.repositories.map(r => r.status), ['verified', 'reference-only', 'verified']);
   assert.equal(report.relations[1].revision, pending.revision);
   assert.equal(report.relations[1].status, 'pending');
   corpus.negatives[0].to = pending.repo;
@@ -196,4 +205,84 @@ test('a corpus with only reference repositories cannot pass as an empty scan', t
   const { corpus } = fixture(t);
   corpus.repositories.forEach(row => { row.referenceOnly = true; });
   assert.throws(() => validateCorpus(corpus), /reference-only repository cannot be scored/);
+});
+
+test('corpus rejects overlapping polarities but accepts distinct relationship kinds', t => {
+  const { corpus } = fixture(t);
+  const negative = corpus.negatives[0];
+  negative.to = 'UPSTREAM/MODULE';
+  assert.throws(() => validateCorpus(corpus), /contradictory corpus cases: declared and absent/);
+  negative.kind = 'vendored';
+  assert.doesNotThrow(() => validateCorpus(corpus));
+});
+
+test('negative uses normalized identity and never clears an unobserved sample', t => {
+  const { corpus, org, checkouts } = fixture(t);
+  for (const observedManifests of [undefined, [], ['nonexistent.txt']]) {
+    org.repos[1].observedManifests = observedManifests;
+    const report = checkOrg(corpus, org, checkouts);
+    assert.equal(report.negatives[0].status, 'not evaluated');
+    assert.equal(report.passed, false);
+  }
+  const resolved = structuredClone(org.edges[0]);
+  resolved.to = 'other/absent';
+  resolved.sites[0].declared = 'the-package-alias';
+  org.edges.push(resolved);
+  assert.equal(checkOrg(corpus, org, checkouts).negatives[0].status, 'hit');
+  resolved.sites[0].identityVerified = false;
+  assert.match(checkOrg(corpus, org, checkouts).negatives[0].reason, /unverified destination identity/);
+  delete resolved.sites[0].identityVerified;
+  corpus.negatives[0].to = 'another/name';
+  resolved.sites[0].identity = { upstream: 'another/name' };
+  assert.equal(checkOrg(corpus, org, checkouts).negatives[0].status, 'not evaluated');
+  corpus.negatives[0].match = 'upstream';
+  assert.equal(checkOrg(corpus, org, checkouts).negatives[0].status, 'hit');
+});
+
+test('CLI finds PyPI publisher under a different repository name and blocks a false negative', t => {
+  const { dir, corpus } = fixture(t);
+  const putRepo = (id, body) => {
+    const path = join(dir, id);
+    mkdirSync(path, { recursive: true });
+    writeFileSync(join(path, 'pyproject.toml'), body);
+    git(path, 'init', '-q');
+    git(path, 'add', '.');
+    git(path, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'fixture');
+    return { repo: id, revision: git(path, 'rev-parse', 'HEAD') };
+  };
+  corpus.repositories.push(
+    putRepo('demo/consumer', '[project]\nname = "reader"\ndependencies = ["fixture-array-engine>=2.1"]\n'),
+    putRepo('demo/pytorch', '[project]\nname = "fixture-array-engine"\n'));
+  corpus.negatives.push({ id: 'misspelled-gold', from: 'demo/consumer', to: 'demo/pytorch', kind: 'manifest' });
+  const input = join(dir, 'publisher.json'), output = join(dir, 'publisher-report');
+  writeFileSync(input, JSON.stringify(corpus));
+  const script = fileURLToPath(new URL('./check-org.mjs', import.meta.url));
+  const result = spawnSync(process.execPath, [script, input, dir, output], { encoding: 'utf8' });
+  assert.equal(result.status, 1, result.stderr);
+  const report = JSON.parse(readFileSync(output + '.json'));
+  assert.deepEqual(report.negatives.map(row => row.status), ['clear', 'hit']);
+  assert.equal(report.summary.invalidEvidence, 0);
+});
+
+test('CLI refuses to clear negatives observed only through malformed or example manifests', t => {
+  const { dir, corpus } = fixture(t);
+  const path = join(dir, 'demo', 'unobserved');
+  mkdirSync(join(path, 'examples', 'sample'), { recursive: true });
+  writeFileSync(join(path, 'package.json'), '{"name":');
+  writeFileSync(join(path, 'examples', 'sample', 'package.json'), '{"name":"sample"}');
+  writeFileSync(join(path, 'go.mod'), ' ');
+  git(path, 'init', '-q');
+  git(path, 'add', '.');
+  git(path, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'fixture');
+  corpus.repositories.push({ repo: 'demo/unobserved', revision: git(path, 'rev-parse', 'HEAD') });
+  corpus.negatives[0].from = 'demo/unobserved';
+  const input = join(dir, 'unobserved.json'), output = join(dir, 'unobserved-report');
+  writeFileSync(input, JSON.stringify(corpus));
+  const script = fileURLToPath(new URL('./check-org.mjs', import.meta.url));
+  const result = spawnSync(process.execPath, [script, input, dir, output], { encoding: 'utf8' });
+  assert.equal(result.status, 1, result.stderr);
+  const report = JSON.parse(readFileSync(output + '.json'));
+  assert.equal(report.negatives[0].status, 'not evaluated');
+  assert.equal(report.invalidEvidence.length, 0);
+  assert.equal(report.unscanned.length, 0);
 });

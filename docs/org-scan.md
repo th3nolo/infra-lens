@@ -60,8 +60,15 @@ suppress the summary on stderr; NDJSON contains one spec record per scan.
 
 The Studio topology and Mermaid export show in-set `library` and `source`
 declarations by default. Add `scan-org --include-non-architecture` to include
-platform pins, build tools, optional dependencies and declarations of unknown
-class. This does not add external endpoints or change the raw edge ledger.
+verified build-tool, optional and other non-architecture declarations. This
+does not add external endpoints or change the raw edge ledger.
+
+In `org.edges`, `inSet` means the destination was scanned. Use `joined` to
+count verified inter-repository edges. `joinStatus` distinguishes `joined`,
+`self`, `identity-unverified`, and `destination-not-scanned`. A nested module
+depending on its own repository is internal; a Node version pin matched through
+the runtime-name convention does not establish the repository identity. Both
+retain their literal evidence in the ledger even with opt-in enabled.
 
 Each declaration site records its class and, when present, its manifest
 section. A joined edge with more than one class is marked `mixed` and lists

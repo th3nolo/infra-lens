@@ -19,10 +19,10 @@ const source = {
     { id: "undetermined", repo: null },
   ],
   edges: [
-    { to: "fork", kind: "manifest", scope: "require", declared: "a", version: "v1.2.3", sites: [site(1)], identity: { match: "upstream" } },
-    { to: "fork", kind: "manifest", scope: "require", declared: "b", version: "v1.3.0", sites: [site(2)], identity: { match: "upstream" } },
-    { to: "fork", kind: "submodule", declared: "c", sites: [site(3)] },
-    { to: "external", kind: "manifest", declared: "d", sites: [site(4)] },
+    { to: "fork", kind: "manifest", scope: "require", declared: "a", version: "v1.2.3", sites: [site(1)], identity_ok: false, identity: { source: "source", match: "upstream" } },
+    { to: "fork", kind: "manifest", scope: "require", declared: "b", version: "v1.3.0", sites: [site(2)], identity: { source: "source", match: "upstream" } },
+    { to: "fork", kind: "submodule", declared: "c", sites: [site(3)], identity: { source: "gitmodules" } },
+    { to: "external", kind: "manifest", declared: "d", sites: [site(4)], identity: { source: "source" } },
     { to: "undetermined", kind: "manifest", declared: "e", sites: [site(5)] },
   ],
 };
@@ -60,7 +60,7 @@ test("organization joins case-insensitive repo IDs, not upstreams, and retains d
   } });
   assert.deepEqual(report.org.repos.map(row => row.id), ["org/app", "org/dep", "upstream/dep"]);
   assert.ok(report.org.repos.every(row => row.commitSha === pins[row.path] && row.scannedAt === scannedAt));
-  const joined = report.org.edges.filter(edge => edge.inSet);
+  const joined = report.org.edges.filter(edge => edge.joined);
   assert.deepEqual(joined.map(edge => [edge.from, edge.to, edge.kind]), [
     ["org/app", "org/dep", "manifest"], ["org/app", "org/dep", "submodule"],
   ]);
@@ -68,6 +68,7 @@ test("organization joins case-insensitive repo IDs, not upstreams, and retains d
     [1, "v1.2.3", commitSha], [2, "v1.3.0", commitSha],
   ]);
   assert.equal(joined[0].upstream, "upstream/dep");
+  assert.deepEqual(joined[0].sites.map(witness => witness.identityVerified), [false, true]);
   assert.equal(report.org.edges.find(edge => edge.to === "external/lib").inSet, false);
   assert.deepEqual(report.org.unmatched.map(row => [row.from, row.reason]), [
     ["org/missing", "scan-failed"], ["org/wrong", "scan-failed"], ["org/app", "unresolved-destination"],
@@ -75,7 +76,7 @@ test("organization joins case-insensitive repo IDs, not upstreams, and retains d
   const route = findPath(report, { from: "org_repo_0", to: "org_repo_1", view: "organization" });
   assert.equal(route.found, true);
   assert.deepEqual(route.edges[0].evidence, {
-    file: "go.mod", line: 1, excerpt: site(1).text,
+    file: "go.mod", line: 2, excerpt: site(2).text,
     revision: commitSha, repo: "org/app", kind: "manifest",
   });
   assert.notEqual(route.edges[0].inferred, true);
@@ -85,7 +86,7 @@ test("organization joins case-insensitive repo IDs, not upstreams, and retains d
   assert.equal(report.org.unmatchedSummary.inventoryCandidates, 0);
   assert.deepEqual(report.org.unmatchedSummary.external, { edges: 1, sites: 1 });
   const mermaid = exportMermaid(report);
-  assert.match(mermaid, /org_repo_0 -->\|"manifest · go.mod:1"\| org_repo_1/);
+  assert.match(mermaid, /org_repo_0 -->\|"manifest · go.mod:2"\| org_repo_1/);
   assert.match(mermaid, /org_repo_0 -->\|"submodule · go.mod:3"\| org_repo_1/);
   assert.doesNotMatch(mermaid, /-->.*org_repo_2/);
 });
@@ -206,6 +207,66 @@ test("publisher manifests join only static package names within one ecosystem", 
   assert.ok(report.unmatched.some(row => row.from === "org/source" && row.declared === "py-only"));
 });
 
+test("only pinned repository-owned npm workspace manifests establish publisher identity", t => {
+  const dir = mkdtempSync(join(tmpdir(), "infra-org-workspaces-"));
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  function fixture(name, files, go) {
+    checkout(dir, name, go ?? "module github.com/fixture/" + name + "\n");
+    const cwd = join(dir, name);
+    for (const [file, body] of Object.entries(files)) {
+      mkdirSync(join(cwd, file, ".."), { recursive: true });
+      writeFileSync(join(cwd, file), body);
+    }
+    execFileSync("git", ["-C", cwd, "add", "."]);
+    execFileSync("git", ["-C", cwd, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+      "-c", "commit.gpgsign=false", "commit", "-qm", "manifests"]);
+    return { repo: "fixture/" + name, checkout: name,
+      revision: execFileSync("git", ["-C", cwd, "rev-parse", "HEAD"], { encoding: "utf8" }).trim() };
+  }
+  const npm = name => JSON.stringify({ name });
+  const unavailable = ["workspace-vendor", "workspace-example", "workspace-deps", "workspace-third-party",
+    "workspace-sample", "workspace-extension", "workspace-private", "workspace-excluded"];
+  const app = fixture("app", {
+    "package.json": JSON.stringify({ name: "fixture-app",
+      dependencies: Object.fromEntries(["workspace-live", "workspace-demo", ...unavailable].map(name => [name, "^1.0.0"])) }),
+  }, "module github.com/fixture/app\nrequire go.example.org/vendor-copy v1.0.0\n");
+  const packages = fixture("packages", {
+    "package.json": JSON.stringify({ private: true, workspaces: { packages: ["packages/**", "components/shipped", "packages/vendor/copy", "packages/node_modules/copy"] } }),
+    "packages/live/package.json": npm("workspace-live"),
+    "packages/vendor/copy/package.json": npm("workspace-vendor"),
+    "packages/examples/loose/package.json": npm("workspace-example"),
+    "packages/node_modules/copy/package.json": npm("workspace-deps"),
+    "packages/third_party/copy/package.json": npm("workspace-third-party"),
+    "packages/samples/copy/package.json": npm("workspace-sample"),
+    "extensions/loose/package.json": npm("workspace-extension"),
+    "components/shipped/package.json": npm("workspace-demo"),
+    "packages/private/package.json": JSON.stringify({ name: "workspace-private", private: true }),
+    "vendor/copy/go.mod": "module go.example.org/vendor-copy\n",
+  });
+  const excluded = fixture("excluded", {
+    "package.json": JSON.stringify({ private: true, workspaces: ["packages/*", "!packages/excluded"] }),
+    "packages/excluded/package.json": npm("workspace-excluded"),
+  });
+  const inv = join(dir, "inventory.json");
+  writeFileSync(inv, JSON.stringify({ version: 1, repositories: [app, packages, excluded] }));
+  const cli = fileURLToPath(new URL("../bin/infra-lens.mjs", import.meta.url));
+  const report = JSON.parse(execFileSync(process.execPath, [cli, "scan-org", "--inventory", inv]));
+  const edge = report.org.edges.find(row => row.from === app.repo && row.to === packages.repo);
+  assert.deepEqual(edge.sites.map(site => site.declared).sort(), ["workspace-demo", "workspace-live"]);
+  const rootBlob = execFileSync("git", ["-C", join(dir, "packages"), "rev-parse", "HEAD:package.json"], { encoding: "utf8" }).trim();
+  for (const site of edge.sites) {
+    const evidence = site.identity.publisher;
+    assert.equal(evidence.revision, packages.revision);
+    assert.equal(evidence.name, site.declared);
+    assert.deepEqual(evidence.workspace, { file: "package.json", blob: rootBlob });
+    assert.ok(["components/shipped/package.json", "packages/live/package.json"].includes(evidence.file));
+  }
+  for (const declared of [...unavailable, "go.example.org/vendor-copy"]) {
+    assert.ok(report.org.unmatched.some(row => row.from === app.repo && row.declared === declared
+      && row.reason === "unresolved-destination"), declared);
+  }
+});
+
 test("CLI hides non-architecture classes from projection but preserves every witness", t => {
   const dir = mkdtempSync(join(tmpdir(), "infra-org-classes-"));
   t.after(() => rmSync(dir, { force: true, recursive: true }));
@@ -213,7 +274,7 @@ test("CLI hides non-architecture classes from projection but preserves every wit
   const path = join(dir, "app");
   writeFileSync(join(path, "package.json"), JSON.stringify({
     name: "fixture-app", devDependencies: { typescript: "1" },
-    dependencies: { typescript: "2" }, optionalDependencies: { torch: "3" },
+    dependencies: { typescript: "2", "fixture-app": "1" }, optionalDependencies: { torch: "3" },
     engines: { node: "20" },
   }, null, 2));
   execFileSync("git", ["-C", path, "add", "package.json"]);
@@ -233,13 +294,65 @@ test("CLI hides non-architecture classes from projection but preserves every wit
   assert.deepEqual(typescript.sites.map(site => [site.dependencyClass, site.version]), [["build-tool", "1"], ["library", "2"]]);
   assert.deepEqual(baseline.environments.organization.edges.map(edge => edge.dependencyClasses), [["library"]]);
   assert.match(baseline.environments.organization.edges[0].evidence.excerpt, /"2"/);
-  assert.equal(expanded.environments.organization.edges.length, 3);
+  const pin = baseline.org.edges.find(edge => edge.to === "nodejs/node");
+  assert.equal(pin.inSet, true);
+  assert.equal(pin.joined, false);
+  assert.equal(pin.joinStatus, "identity-unverified");
+  assert.equal(pin.sites[0].version, "20");
+  assert.equal(pin.sites[0].identityVerified, false);
+  const internal = baseline.org.edges.find(edge => edge.from === edge.to);
+  assert.equal(internal.from, "fixture/app");
+  assert.equal(internal.joinStatus, "self");
+  assert.equal(internal.joined, false);
+  assert.equal(internal.sites[0].identityVerified, true);
+  assert.equal(expanded.environments.organization.edges.length, 2);
   assert.deepEqual(new Set(expanded.environments.organization.edges.flatMap(edge => edge.dependencyClasses)),
-    new Set(["runtime-pin", "library", "build-tool", "optional"]));
+    new Set(["library", "build-tool", "optional"]));
   const html = renderStudioHtml(baseline, { compress: false });
   for (const witness of ["build-tool", "runtime-pin", "optional", "package.json"]) assert.ok(html.includes(witness));
   assert.equal((exportMermaid(baseline).match(/-->/g) ?? []).length, 1);
-  assert.equal((exportMermaid(expanded).match(/-->/g) ?? []).length, 3);
+  assert.equal((exportMermaid(expanded).match(/-->/g) ?? []).length, 2);
+});
+
+test("CLI gives zero joins for a sole runtime pin or a nested module pointing to its own repository", t => {
+  const dir = mkdtempSync(join(tmpdir(), "infra-org-no-joins-"));
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  const cli = fileURLToPath(new URL("../bin/infra-lens.mjs", import.meta.url));
+  const inventory = join(dir, "inventory.json");
+  const fixture = (name, files) => {
+    checkout(dir, name, "module github.com/team/" + name + "\n");
+    if (Object.keys(files).length === 0) return;
+    const path = join(dir, name);
+    for (const [file, body] of Object.entries(files)) {
+      const folder = file.split("/").slice(0, -1).join("/");
+      if (folder) mkdirSync(join(path, folder), { recursive: true });
+      writeFileSync(join(path, file), body);
+    }
+    execFileSync("git", ["-C", path, "add", "."]);
+    execFileSync("git", ["-C", path, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+      "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"]);
+  };
+  fixture("runtime", { ".nvmrc": "26\n" });
+  fixture("node", {});
+  fixture("nested", { "nested/go.mod": "module github.com/team/nested/tool\n\nrequire github.com/team/nested v1.2.3\n" });
+  for (const [repositories, status, file] of [
+    [[{ repo: "team/runtime", checkout: "runtime" }, { repo: "nodejs/node", checkout: "node" }],
+      "identity-unverified", ".nvmrc"],
+    [[{ repo: "Team/NESTED", checkout: "nested" }], "self", "nested/go.mod"],
+  ]) {
+    writeFileSync(inventory, JSON.stringify({ version: 1, repositories }));
+    const raw = execFileSync(process.execPath, [cli, "scan-org", "--inventory", inventory, "--include-non-architecture"]);
+    const spec = JSON.parse(raw);
+    assert.equal(spec.org.unmatched.length, 0);
+    assert.equal(spec.org.edges.length, 1);
+    const [edge] = spec.org.edges;
+    assert.equal(edge.inSet, true);
+    assert.equal(edge.joined, false);
+    assert.equal(edge.joinStatus, status);
+    assert.ok(edge.sites.some(site => site.file === file));
+    assert.deepEqual(spec.environments.organization.edges, []);
+    assert.doesNotMatch(exportMermaid(spec), /-->/);
+  }
 });
 
 test("ask accepts exact canonical names from the selected scan-org snapshot", t => {

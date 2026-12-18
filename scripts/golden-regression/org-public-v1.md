@@ -1,10 +1,11 @@
-# Organization dependency Golden: org-public-v1
+# Organization dependency smoke test: org-public-v1
 
-This versioned replacement exercises the organization-scan and acceptance
+This versioned smoke test exercises the organization-scan and acceptance
 contracts from [#116](https://github.com/th3nolo/infra-lens/issues/116) and
 [#117](https://github.com/th3nolo/infra-lens/issues/117). The original
 December 18 corpus was not available. Equal case counts do not make this
-a reproduction of that assessment.
+a reproduction of that assessment. This input cannot satisfy the historical
+acceptance gate in [#140](https://github.com/th3nolo/infra-lens/issues/140).
 
 The [pinned inventory and labels](org-public-v1.json) cover 12 public
 checkouts in two ecosystems: etcd and Caddy's Go dependency families,

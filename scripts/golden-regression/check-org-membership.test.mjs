@@ -1,0 +1,96 @@
+import { strict as assert } from 'node:assert';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const script = fileURLToPath(new URL('./check-org.mjs', import.meta.url));
+function setup(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'infra-org-membership-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const checkout = join(dir, 'demo', 'consumer');
+  mkdirSync(checkout, { recursive: true });
+  writeFileSync(join(checkout, '.gitmodules'),
+    '[submodule "src/llvm-project"]\n\tpath = src/llvm-project\n\turl = https://github.com/rust-lang/llvm-project.git\n');
+  function commitFixture(root, name) {
+    const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim();
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name }));
+    git('init', '-q');
+    git('add', '.');
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false',
+      'commit', '-qm', 'fixture');
+    return git('rev-parse', 'HEAD');
+  }
+  const unrelated = join(dir, 'test', 'unrelated');
+  mkdirSync(unrelated, { recursive: true });
+  const corpus = { version: 1, id: 'reviewed-demo', scope: 'acceptance',
+    repositories: [{ repo: 'demo/consumer', revision: commitFixture(checkout, 'consumer') },
+      { repo: 'test/unrelated', revision: commitFixture(unrelated, 'unrelated') }],
+    relations: [{ id: 'llvm-upstream', from: 'demo/consumer', to: 'llvm/llvm-project', kind: 'submodule',
+      match: 'upstream', file: '.gitmodules', line: 3 }, {
+      id: 'pending-with-match', from: 'demo/consumer', to: 'demo',
+      kind: 'submodule', match: 'org', pending: 'fixture excludes this source',
+    }],
+    negatives: [{ id: 'unrelated', from: 'demo/consumer', to: 'test/unrelated', kind: 'manifest' }],
+  };
+  const membership = { version: 1, corpusId: corpus.id, ...structuredClone({
+    repositories: corpus.repositories, relations: corpus.relations, negatives: corpus.negatives }) };
+  const input = join(dir, 'corpus.json');
+  const frozen = join(dir, 'frozen.json');
+  const out = join(dir, 'result');
+  return { corpus, membership, out, invoke({ withMembership = true } = {}) {
+    writeFileSync(input, JSON.stringify(corpus));
+    writeFileSync(frozen, JSON.stringify(membership));
+    return spawnSync(process.execPath, [script, input, dir, out,
+      ...(withMembership ? ['--expected-membership', frozen] : [])], { encoding: 'utf8' });
+  } };
+}
+
+test('CLI acceptance exercises a real pinned upstream citation and prints pending match level', t => {
+  const { invoke, out } = setup(t);
+  const result = invoke();
+  assert.equal(result.status, 0, result.stderr);
+  const report = JSON.parse(readFileSync(out + '.json'));
+  assert.equal(report.corpus.scope, 'acceptance');
+  assert.equal(report.relations[0].match, 'upstream');
+  assert.equal(report.relations[0].evidence.line, 3);
+  assert.equal(report.relations[1].expectedMatch, 'org');
+  assert.match(readFileSync(out + '.md', 'utf8'), /pending \| org/);
+});
+
+test('CLI rejects missing membership or a same-size substitution and names the affected cases', t => {
+  const { corpus, invoke } = setup(t);
+  assert.match(invoke({ withMembership: false }).stderr, /separate frozen membership/);
+  const missing = { ...corpus.relations[1] };
+  corpus.relations[1].id = 'replacement';
+  let result = invoke();
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(result.stderr, /missing relations: pending-with-match; unexpected relations: replacement/);
+  corpus.relations[1] = missing;
+  corpus.relations[0].pending = 'not detected';
+  corpus.relations[1] = { ...missing, pending: undefined, file: '.gitmodules' };
+  result = invoke();
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(result.stderr, /changed relations: llvm-upstream/);
+  assert.match(result.stderr, /changed relations: pending-with-match/);
+});
+
+test('an exact-only acceptance fails, but the same case can pass with an explicit smoke label', t => {
+  const { corpus, membership, invoke, out } = setup(t);
+  corpus.relations[0].to = 'rust-lang/llvm-project';
+  corpus.relations[0].match = 'exact';
+  membership.relations = structuredClone(corpus.relations);
+  let result = invoke();
+  assert.equal(result.status, 1, result.stderr);
+  let report = JSON.parse(readFileSync(out + '.json'));
+  assert.equal(report.relations[0].match, 'exact');
+  assert.match(report.acceptanceProblems[0], /No non-exact match/);
+  corpus.scope = 'smoke';
+  result = invoke({ withMembership: false });
+  assert.equal(result.status, 0, result.stderr);
+  report = JSON.parse(readFileSync(out + '.json'));
+  assert.equal(report.corpus.scope, 'smoke');
+  assert.match(readFileSync(out + '.md', 'utf8'), /^# Organization dependency smoke test/);
+});

@@ -2325,7 +2325,8 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       const cite = site => esc(site.file + (site.line == null ? "" : ":" + site.line) + " @ " + site.revision) +
         (site.text ? " · " + esc(site.text) : "") +
         (site.dependencyClass ? " · " + esc(site.dependencyClass) : "") +
-        (site.identity?.source ? " [" + esc(site.identity.source) + "]" : "");
+        (site.identity?.source ? " [" + esc(site.identity.source) + "]" : "") +
+        (site.version ? " · " + esc(site.version) : "");
       const row = edge => '<li><strong>' + esc(edge.from) + " → " + esc(edge.to || edge.declared || "?") +
         '</strong> · ' + esc(edge.kind || edge.reason) +
         (edge.dependencyClass ? " · " + esc(edge.dependencyClass) : "") +
@@ -2336,7 +2337,9 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
         esc(title) + ' (' + values.length + ')</summary><ul>' + values.map(row).join("") + '</ul></details>';
       return '<section id="org-dependency-evidence" class="card col"><strong>' +
         (es ? "Evidencia entre repositorios" : "Repository dependency evidence") + '</strong>' +
-        section(es ? "Conectadas" : "Joined", edges.filter(edge => edge.inSet), true) +
+        section(es ? "Conectadas" : "Joined", edges.filter(edge => edge.joined ?? edge.inSet), true) +
+        section(es ? "Declaraciones internas" : "Internal declarations", edges.filter(edge => edge.joinStatus === "self")) +
+        section(es ? "Identidad no verificada" : "Unverified identity", edges.filter(edge => edge.joinStatus === "identity-unverified")) +
         section(es ? "Destinos no escaneados" : "Destinations not scanned", edges.filter(edge => !edge.inSet)) +
         section(es ? "Sin resolver" : "Unresolved", unmatched) + '</section>';
     }

@@ -105,7 +105,7 @@ try {
     assert.equal(original.evidenceReason, "no-supported-canonical-identity");
     assert.equal(containsRepo(omitted.edges, "to", to.repo), false);
     assert.equal(etcd.unmatched.some(row => matches(row)), false);
-    const joined = etcd.edges.find(edge => edge.to === to.repo && edge.inSet && matches(edge));
+    const joined = etcd.edges.find(edge => edge.to === to.repo && edge.joined && matches(edge));
     assert.ok(joined);
     const site = joined.sites.find(s => s.declared === module && s.file === sourceFile && s.line === sourceLine);
     assert.equal(site.revision, from.revision);
@@ -122,7 +122,7 @@ try {
   const pflagEdges = org => org.edges.filter(edge => edge.to === repos.pflag.repo && edge.from === repos.caddy.repo);
   assert.ok(pflagEdges(external).length > 0);
   assert.deepEqual(pflagEdges(external), pflagEdges(unavailable));
-  assert.ok(pflagEdges(caddy).every(edge => edge.inSet));
+  assert.ok(pflagEdges(caddy).every(edge => edge.joined));
   assert.equal(pflagEdges(caddy).length, pflagEdges(external).length);
   assert.equal(external.unmatchedSummary.inventoryNotScanned.edges, 0);
   assert.ok(unavailable.unmatchedSummary.inventoryNotScanned.edges > 0);

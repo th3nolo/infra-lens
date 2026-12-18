@@ -15,7 +15,9 @@ opt-in keeps them outside the graph while the ledger still records them.
 | Git → sha1collisiondetection | [.gitmodules:2–3](https://github.com/git/git/blob/2b8f67cf026274450a444a363100d33b45040298/.gitmodules#L2-L3) and mode-160000 gitlink at the pinned Git tree | source |
 
 Expected: CLI JSON, Mermaid and rendered Studio show the same **two** default
-arrows and **nine** opt-in arrows (adds three build-tool and four runtime-pin).
+arrows and **four** opt-in arrows (adds two inter-repo build-tool edges). The ledger
+retains two self edges and three other unverified runtime pins. The Node self
+edge is itself a runtime pin; the TypeScript self edge is a build declaration.
 Both modes preserve the raw ledger and all four independent citations. This
 demonstrates classification of static declarations, not the dependency
 revisions selected by a build. The local `org-scan.test.mjs` separately

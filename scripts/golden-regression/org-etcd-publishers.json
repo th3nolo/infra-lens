@@ -60,7 +60,7 @@
     {
       "id": "no-bbolt-to-raft",
       "from": "etcd-io/bbolt",
-      "to": "etcd-io/raft"
+      "to": "etcd-io/raft", "kind": "manifest"
     }
   ]
 }
