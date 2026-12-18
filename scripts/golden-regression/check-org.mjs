@@ -22,12 +22,15 @@ export function validateCorpus(corpus) {
     throw new Error('expected a nonempty version 1 dependency corpus');
   }
   const pins = new Map();
-  for (const { repo, revision, checkout } of corpus.repositories) {
+  const references = new Set();
+  for (const { repo, revision, checkout, referenceOnly } of corpus.repositories) {
     if (typeof repo !== 'string' || !repoId.test(repo) || !safeRelative(repo) || !sha.test(revision) ||
-        (checkout !== undefined && !safeRelative(checkout)) || pins.has(repoKey(repo))) {
+        (checkout !== undefined && !safeRelative(checkout)) ||
+        (referenceOnly !== undefined && typeof referenceOnly !== 'boolean') || pins.has(repoKey(repo))) {
       throw new Error(`invalid or duplicate repository pin: ${repo}`);
     }
     pins.set(repoKey(repo), revision);
+    if (referenceOnly) references.add(repoKey(repo));
   }
   const ids = new Set();
   for (const row of [...corpus.relations, ...corpus.negatives]) {
@@ -43,6 +46,11 @@ export function validateCorpus(corpus) {
       (row.line !== undefined && (!Number.isSafeInteger(row.line) || row.line < 1)) ||
       (row.text !== undefined && (typeof row.text !== 'string' || !row.text.trim())) ||
       !['exact', 'org', 'upstream'].includes(row.match ?? 'exact'))) throw new Error(`invalid expected evidence: ${row.id}`);
+  }
+  for (const row of [...corpus.relations.filter(row => !row.pending), ...corpus.negatives]) {
+    if (references.has(repoKey(row.from)) || references.has(repoKey(row.to))) {
+      throw new Error(`reference-only repository cannot be scored: ${row.id}`);
+    }
   }
   return pins;
 }
@@ -123,7 +131,8 @@ export function checkOrg(corpus, org, checkouts) {
   const matched = new Set();
   const relations = corpus.relations.map((row) => {
     const label = { id: row.id, from: row.from, to: row.to, kind: row.kind };
-    if (row.pending) return { ...label, status: 'pending', reason: row.pending };
+    if (row.pending) return { ...label, status: 'pending', reason: row.pending,
+      revision: pins.get(repoKey(row.from)) };
     const expectedTarget = repoKey(row.to);
     const expectsJoin = pins.has(expectedTarget);
     if (expectsJoin && !atPin(expectedTarget)) {
@@ -161,6 +170,11 @@ export function checkOrg(corpus, org, checkouts) {
   return {
     passed: unscanned.length === 0 && invalidEvidence.length === 0 &&
       !relations.some((row) => row.status === 'missed') && !negatives.some((row) => row.status === 'hit'),
+    ...(typeof corpus.id === 'string' ? { corpus: { id: corpus.id, version: corpus.version } } : {}),
+    repositories: corpus.repositories.map(row => ({
+      repo: row.repo, revision: row.revision,
+      status: row.referenceOnly ? 'reference-only' : atPin(repoKey(row.repo)) ? 'verified' : 'not verified',
+    })),
     summary: {
       measurable: relations.filter((row) => row.status !== 'pending').length,
       detected: relations.filter((row) => row.status === 'detected').length,
@@ -179,7 +193,8 @@ function markdown(report) {
     '| Case | From → To | Result | Match | Evidence |',
     '| --- | --- | --- | --- | --- |',
     ...[...report.relations, ...report.negatives].map((row) => `| ${flat(row.id)} | ${flat(row.from)} → ${flat(row.to)} | ${row.status} | ${row.match ?? ''} | ${flat(row.evidence ? `${row.evidence.file}${row.evidence.line ? `:${row.evidence.line}` : ''}` : row.reason)} |`),
-    '', ...(report.unscanned.length ? [`Unscanned or wrong revision: ${report.unscanned.map(flat).join(', ')}`, ''] : []),
+    '', ...(report.corpus ? [`Corpus: ${flat(report.corpus.id)} (schema ${report.corpus.version})`, ''] : []),
+    ...(report.unscanned.length ? [`Unscanned or wrong revision: ${report.unscanned.map(flat).join(', ')}`, ''] : []),
     '## Invalid citations', '', ...report.invalidEvidence.map((x) => `- ${flat(x.from)} → ${flat(x.to)}: ${flat(x.file)}:${flat(x.line)} ${x.reason}`),
     '', '## Extra edges for review', '', ...report.extraEdges.map((x) => `- ${flat(x.from)} → ${flat(x.to)} (${flat(x.kind)})`), '',
   ].join('\n');
@@ -191,6 +206,7 @@ export function run(corpus, directory, outputPrefix) {
   const checkouts = new Map();
   const repositories = [];
   for (const row of corpus.repositories) {
+    if (row.referenceOnly) continue;
     const candidate = resolve(root, row.checkout ?? row.repo);
     if (!existsSync(candidate)) continue;
     const checkout = realpathSync(candidate);

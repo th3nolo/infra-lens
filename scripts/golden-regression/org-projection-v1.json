@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "organization": "Projection acceptance (public)",
+  "repositories": [
+    {
+      "repo": "sindresorhus/execa",
+      "checkout": "repos/execa",
+      "revision": "6f856d55bd3ea8b3f240a7fc4502d2ac50697eec"
+    },
+    {
+      "repo": "sindresorhus/is-stream",
+      "checkout": "repos/is-stream",
+      "revision": "7a154e620ac1c4fabacf92af64d60e6083c6a8d1"
+    },
+    {
+      "repo": "microsoft/typescript",
+      "checkout": "repos/typescript",
+      "revision": "936387e23bdb49cda89ab1bd81b8e04b2a7eb077"
+    },
+    {
+      "repo": "nodejs/node",
+      "checkout": "repos/node",
+      "revision": "f5bf690350a2c2d640deb70fa1cdf99bb5d12990"
+    },
+    {
+      "repo": "git/git",
+      "checkout": "repos/git",
+      "revision": "2b8f67cf026274450a444a363100d33b45040298"
+    },
+    {
+      "repo": "cr-marcstevens/sha1collisiondetection",
+      "checkout": "repos/sha1collisiondetection",
+      "revision": "855827c583bc30645ba427885caa40c5b81764d2"
+    }
+  ]
+}

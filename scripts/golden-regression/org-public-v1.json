@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "id": "org-public-v1",
+  "repositories": [
+    {"repo": "caddyserver/caddy", "revision": "fb22a26b1a08a2fa3b2526d1852467904ee140f6"},
+    {"repo": "debug-js/debug", "revision": "7e3814cc603bf64fdd69e714e0cf5611ec31f43b"},
+    {"repo": "etcd-io/bbolt", "revision": "b88ce01c3074a4c6c4293e243f5624f255e3ade5"},
+    {"repo": "etcd-io/etcd", "revision": "6f9bc385f5872623c51de3ff9f3e88b37c97d809"},
+    {"repo": "etcd-io/gofail", "revision": "ac72963f141c074f8d845be26dc52b8571a586f4"},
+    {"repo": "etcd-io/raft", "revision": "2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8"},
+    {"repo": "expressjs/express", "revision": "cd7d4397c398a3f3ecadeaf9ef6ac1377bd414c4"},
+    {"repo": "pillarjs/finalhandler", "revision": "c1832e03e0a8568104b77e1bab11845170187be8"},
+    {"repo": "pillarjs/router", "revision": "e6d6b609fc355e558174ccd5b1db646f739fe88c"},
+    {"repo": "pillarjs/send", "revision": "dc6b5d4ec29355ffcf1ab122e52c27a98c392c15"},
+    {"repo": "spf13/cobra", "revision": "40b5bc1437a564fc795d388b23835e84f54cd1d1"},
+    {"repo": "spf13/pflag", "revision": "5ca813443bd2a4d9f46a253ea0407d23b3790713"},
+    {"repo": "chromium/chromium", "revision": "76fa3c1782406c63308c70b54f228fd39c7aaa71", "referenceOnly": true}
+  ],
+  "relations": [
+    {"id": "etcd-to-raft", "from": "etcd-io/etcd", "to": "etcd-io/raft", "kind": "manifest", "file": "etcdutl/go.mod", "line": 27, "text": "go.etcd.io/raft/v3 v3.7.0"},
+    {"id": "etcd-to-bbolt", "from": "etcd-io/etcd", "to": "etcd-io/bbolt", "kind": "manifest", "file": "etcdutl/go.mod", "line": 21, "text": "go.etcd.io/bbolt v1.5.1"},
+    {"id": "bbolt-to-gofail", "from": "etcd-io/bbolt", "to": "etcd-io/gofail", "kind": "manifest", "file": "go.mod", "line": 11, "text": "go.etcd.io/gofail v0.2.0"},
+    {"id": "raft-to-gofail", "from": "etcd-io/raft", "to": "etcd-io/gofail", "kind": "manifest", "file": "tools/mod/go.mod", "line": 17, "text": "go.etcd.io/gofail v0.0.0-20221125214112-fc21f61ba88a"},
+    {"id": "caddy-to-cobra", "from": "caddyserver/caddy", "to": "spf13/cobra", "kind": "manifest", "file": "go.mod", "line": 26, "text": "github.com/spf13/cobra v1.9.1"},
+    {"id": "caddy-to-pflag", "from": "caddyserver/caddy", "to": "spf13/pflag", "kind": "manifest", "file": "go.mod", "line": 27, "text": "github.com/spf13/pflag v1.0.6"},
+    {"id": "cobra-to-pflag", "from": "spf13/cobra", "to": "spf13/pflag", "kind": "manifest", "file": "go.mod", "line": 8, "text": "github.com/spf13/pflag v1.0.6"},
+    {"id": "express-to-debug", "from": "expressjs/express", "to": "debug-js/debug", "kind": "manifest", "file": "package.json", "line": 41, "text": "\"debug\": \"^4.4.0\""},
+    {"id": "express-to-finalhandler", "from": "expressjs/express", "to": "pillarjs/finalhandler", "kind": "manifest", "file": "package.json", "line": 45, "text": "\"finalhandler\": \"^2.1.0\""},
+    {"id": "express-to-router", "from": "expressjs/express", "to": "pillarjs/router", "kind": "manifest", "file": "package.json", "line": 56, "text": "\"router\": \"^2.2.0\""},
+    {"id": "express-to-send", "from": "expressjs/express", "to": "pillarjs/send", "kind": "manifest", "file": "package.json", "line": 57, "text": "\"send\": \"^1.1.0\""},
+    {"id": "finalhandler-to-debug", "from": "pillarjs/finalhandler", "to": "debug-js/debug", "kind": "manifest", "file": "package.json", "line": 9, "text": "\"debug\": \"^4.4.0\""},
+    {"id": "router-to-debug", "from": "pillarjs/router", "to": "debug-js/debug", "kind": "manifest", "file": "package.json", "line": 12, "text": "\"debug\": \"^4.4.0\""},
+    {"id": "send-to-debug", "from": "pillarjs/send", "to": "debug-js/debug", "kind": "manifest", "file": "package.json", "line": 19, "text": "\"debug\": \"^4.3.5\""},
+    {"id": "chromium-to-v8", "from": "chromium/chromium", "to": "v8/v8", "pending": "DEPS:2988-2989 (pin at line 302); tested by the separate browser source Golden, not by the manifest-only organization replay."},
+    {"id": "chromium-to-angle", "from": "chromium/chromium", "to": "google/angle", "pending": "DEPS:1803-1804 (pin at line 306); gclient declaration and destination checkout are outside this organization replay."}
+  ],
+  "negatives": [
+    {"id": "no-bbolt-to-raft", "from": "etcd-io/bbolt", "to": "etcd-io/raft"},
+    {"id": "no-gofail-to-etcd", "from": "etcd-io/gofail", "to": "etcd-io/etcd"},
+    {"id": "no-pflag-to-caddy", "from": "spf13/pflag", "to": "caddyserver/caddy"},
+    {"id": "no-cobra-to-caddy", "from": "spf13/cobra", "to": "caddyserver/caddy"},
+    {"id": "no-debug-to-express", "from": "debug-js/debug", "to": "expressjs/express"},
+    {"id": "no-finalhandler-to-router", "from": "pillarjs/finalhandler", "to": "pillarjs/router"},
+    {"id": "no-send-to-finalhandler", "from": "pillarjs/send", "to": "pillarjs/finalhandler"}
+  ]
+}

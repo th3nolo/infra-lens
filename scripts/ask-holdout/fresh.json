@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "baseline": "404dc6cb85e68ca74d316294387b3c0ab6f21e46",
+  "families": [
+    {
+      "id": "go-testcontainers",
+      "repos": [
+        {
+          "repo": "testcontainers/testcontainers-go",
+          "tag": "v0.35.0",
+          "file": "go.mod",
+          "revision": "add4ac3f019b773ae08c1af05f57554ba6819430",
+          "blob": "611d748709019556a5bed7df8549bc0bb45ed574"
+        },
+        {
+          "repo": "stretchr/testify",
+          "tag": "v1.9.0",
+          "file": "go.mod",
+          "revision": "bb548d0473d4e1c9b7bbfd6602c7bf12f7a84dd2",
+          "blob": "943798ea71206e0e553d9559a077d9df1977ccf0"
+        }
+      ],
+      "edges": [
+        [
+          "testcontainers/testcontainers-go",
+          "stretchr/testify",
+          18,
+          "github.com/stretchr/testify v1.9.0"
+        ]
+      ],
+      "cases": [
+        [
+          "path",
+          "Path from testcontainers/testcontainers-go to stretchr/testify",
+          [
+            "testcontainers/testcontainers-go",
+            "stretchr/testify"
+          ]
+        ],
+        [
+          "path",
+          "¿Ruta de testcontainers/testcontainers-go a stretchr/testify?",
+          [
+            "testcontainers/testcontainers-go",
+            "stretchr/testify"
+          ]
+        ],
+        [
+          "incoming",
+          "What directly depends on stretchr/testify?",
+          [
+            "stretchr/testify",
+            "testcontainers/testcontainers-go"
+          ]
+        ],
+        [
+          "outgoing",
+          "¿De qué depende directamente testcontainers/testcontainers-go?",
+          [
+            "testcontainers/testcontainers-go",
+            "stretchr/testify"
+          ]
+        ],
+        [
+          "no-path",
+          "¿Ruta de stretchr/testify a testcontainers/testcontainers-go?",
+          [
+            "stretchr/testify",
+            "testcontainers/testcontainers-go"
+          ]
+        ],
+        [
+          "owner-not-recorded",
+          "Who owns stretchr/testify?"
+        ],
+        [
+          "unknown-node",
+          "Path from testcontainers/testcontainers-go to absent/repo"
+        ],
+        [
+          "unsupported-question",
+          "What falls if stretchr/testify goes down?"
+        ]
+      ],
+      "ledgerSites": [
+        [
+          "testcontainers/testcontainers-go",
+          "stretchr/testify",
+          "go.mod",
+          "611d748709019556a5bed7df8549bc0bb45ed574",
+          18,
+          "github.com/stretchr/testify v1.9.0"
+        ],
+        [
+          "testcontainers/testcontainers-go",
+          "stretchr/testify",
+          "modules/postgres/go.mod",
+          "cc4bf9827c0161fc53a8fb072548a57a0b62270d",
+          10,
+          "github.com/stretchr/testify v1.9.0"
+        ]
+      ]
+    }
+  ]
+}

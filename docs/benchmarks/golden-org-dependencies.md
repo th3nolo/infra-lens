@@ -58,3 +58,11 @@ checks four etcd-family relations without a custom map. Use pinned local clones
 under `etcd-io/`, as for the smaller etcd smoke. Both the consumer citation and
 any publisher-manifest citation are independently checked at their pinned
 revisions. Neither small corpus is the original full organization dataset.
+
+## Reproducible public acceptance
+
+[org-public-v1](../../scripts/golden-regression/org-public-v1.md) is a new,
+pinned replacement corpus for current organization-scan acceptance. It is
+not the historical inventory above. See also the separate
+[projection suite](../../scripts/golden-regression/org-projection-v1.md) and
+[unmatched-ledger suite](org-unmatched-ledger.md).

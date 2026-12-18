@@ -206,8 +206,12 @@ function projection(org, includeNonArchitecture) {
     const sites = includeNonArchitecture ? edge.sites : edge.sites.filter(site =>
       site.dependencyClass === "library" || site.dependencyClass === "source");
     if (!sites.length) return [];
-    const first = sites[0];
-    const citedLine = sites.find(site => Number.isSafeInteger(site.line) && site.line > 0);
+    const hasLine = site => Number.isSafeInteger(site.line) && site.line > 0;
+    // A repository-wide edge should prefer its root manifest to a benchmark
+    // or example module when both are eligible. All sites stay in the ledger.
+    const rootLine = edge.kind === "manifest" && sites.find(site => hasLine(site) && !site.file.includes("/"));
+    const citedLine = rootLine || sites.find(hasLine);
+    const first = citedLine ?? sites[0];
     return [{
       dependencyClasses: [...new Set(sites.map(site => site.dependencyClass))].sort(compare),
       from: ids.get(edge.from), to: ids.get(edge.to), kind: edge.kind,
