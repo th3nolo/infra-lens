@@ -198,7 +198,7 @@ const PROMPTS = [
  * Zero-dependency local stdio MCP Server (JSON-RPC 2.0, newline-delimited JSON).
  * Full compatibility with MCP clients and openai/mcpfs (tools + resources + prompts).
  */
-export function runMcpServer(specPath, { readOnly = true } = {}) {
+export function runMcpServer(specPath, { readOnly = true, experimentalAsk = false } = {}) {
   // Only the host selects permissions. They stay fixed across file reloads.
   let spec, loadedStamp;
 
@@ -226,9 +226,10 @@ export function runMcpServer(specPath, { readOnly = true } = {}) {
   const dispatchTool = (name, args = {}) => {
     // Reject before even checking the file timestamp. Arguments supplied
     // by the client cannot change the session mode.
-    if (readOnly && !snapshotToolAllowed(name)) return snapshotError;
-    refreshSpec(readOnly || name === "infra_why_finding" || name === "infra_blast_radius" || name === "infra_path");
-    return dispatchEngineTool(spec, name, args, { readOnly });
+    if (name === "infra_ask" && experimentalAsk !== true) return snapshotError;
+    if (readOnly && !snapshotToolAllowed(name, { experimentalAsk })) return snapshotError;
+    refreshSpec(readOnly || name === "infra_why_finding" || name === "infra_blast_radius" || name === "infra_path" || name === "infra_ask");
+    return dispatchEngineTool(spec, name, args, { readOnly, experimentalAsk });
   };
 
   const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
@@ -261,7 +262,7 @@ export function runMcpServer(specPath, { readOnly = true } = {}) {
         send({ jsonrpc: "2.0", id, result: {} });
       } else if (method === "tools/list") {
         refreshSpec(readOnly);
-        send({ jsonrpc: "2.0", id, result: { tools: getToolDefinitions(spec, { readOnly }) } });
+        send({ jsonrpc: "2.0", id, result: { tools: getToolDefinitions(spec, { readOnly, experimentalAsk }) } });
       } else if (method === "tools/call") {
         // Per MCP spec, tool execution errors are returned inside result.isError = true
         try {

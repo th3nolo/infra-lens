@@ -4,6 +4,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   TOOL_DEFINITIONS,
+  askSnapshot,
   autoLayoutSpec,
   computeBlastRadius,
   diffEnvironments,
@@ -267,7 +268,8 @@ function printHelp() {
     "  chromium-trace <chromiumGit> --revision <sha> --v8 <v8Git> --v8-revision <sha> [--out <spec.json>]",
     "  materialize         --spec <spec.json> [--out <dir>] Materialize mcpfs-compatible resources/ & tools/ directory",
     "  tools               List MCP tool schemas exposed by this binary",
-    "  mcp                 --spec <spec.json> [--read-only | --allow-repository] Local stdio MCP server. Snapshot only by default",
+    "  ask                 --question <text> [--env <key>] --spec <spec.json> Experimental fixed-template snapshot query",
+    "  mcp                 --spec <spec.json> [--read-only | --allow-repository] [--experimental-ask] Local stdio MCP server. Snapshot only by default",
   ];
   process.stdout.write(lines.join("\n") + "\n");
 }
@@ -312,7 +314,7 @@ try {
     case "tools": {
       let defs = TOOL_DEFINITIONS;
       try {
-        if (merged.spec || process.env.INFRA_LENS_SPEC) defs = getToolDefinitions(loadSpec(resolveSpecPath(merged)));
+        if (merged.spec || process.env.INFRA_LENS_SPEC) defs = getToolDefinitions(loadSpec(resolveSpecPath(merged)), { experimentalAsk: flags["experimental-ask"] === true });
       } catch {}
       process.stdout.write(JSON.stringify(defs, null, 2) + "\n");
       break;
@@ -324,7 +326,9 @@ try {
       if (allow !== undefined && readOnly !== undefined) throw Error("Cannot combine --read-only and --allow-repository.");
       if (allow !== undefined && allow !== true) throw Error("Use --allow-repository as a standalone flag.");
       if (readOnly !== undefined && readOnly !== true) throw Error("Use --read-only as a standalone flag.");
-      runMcpServer(resolveSpecPath(merged), { readOnly: allow !== true });
+      const experimentalAsk = flags["experimental-ask"];
+      if (experimentalAsk !== undefined && experimentalAsk !== true) throw Error("Use --experimental-ask as a standalone flag.");
+      runMcpServer(resolveSpecPath(merged), { readOnly: allow !== true, experimentalAsk: experimentalAsk === true });
       break;
     }
 
@@ -397,6 +401,12 @@ try {
       } else {
         process.stdout.write(JSON.stringify(laidOut, null, 2) + "\n");
       }
+      break;
+    }
+
+    case "ask": {
+      const result = askSnapshot(loadSpec(resolveSpecPath(merged)), { question: merged.question, env: merged.env });
+      process.stdout.write(JSON.stringify(result, null, merged.ndjson ? 0 : 2) + "\n");
       break;
     }
 
@@ -828,7 +838,7 @@ try {
       }
       const cliRel = relative(toolsDir, resolve(__dirname, "infra-lens.mjs")).replace(/\\/g, "/");
       const specRel = relative(toolsDir, specPath).replace(/\\/g, "/");
-      const activeDefs = getToolDefinitions(spec);
+      const activeDefs = getToolDefinitions(spec, { experimentalAsk: flags["experimental-ask"] === true });
       const toolMap = {
         infra_nodes: "nodes",
         infra_findings: "findings",
@@ -849,6 +859,7 @@ try {
         infra_layout: "layout",
         infra_blast_radius: "blast-radius",
         infra_path: "path",
+        infra_ask: "ask",
         infra_export_mermaid: "export-mermaid",
         infra_changes: "changes",
       };

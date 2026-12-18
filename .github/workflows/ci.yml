@@ -98,7 +98,7 @@ jobs:
         run: node --test infra-lens/test/impact-evidence.test.mjs
 
       - name: Test directed paths, alternatives and search limits
-        run: node --test infra-lens/test/path.test.mjs
+        run: node --test infra-lens/test/path.test.mjs infra-lens/test/ask.test.mjs
 
       - name: Check control and image ownership
         run: node --test infra-lens/test/scope-and-builds.test.mjs infra-lens/test/ci-compose-role.test.mjs
