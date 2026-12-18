@@ -41,7 +41,9 @@ try {
   assert.deepEqual(base.org.unmatched, expanded.org.unmatched);
   for (const [from, to, cls, file, line, literal, scope] of expected) {
     const edge = base.org.edges.find(e => e.from === from && e.to === to && e.dependencyClass === cls);
-    assert.ok(edge?.inSet, key(from, to) + " must be joined and classified");
+    assert.ok(edge?.inSet, key(from, to) + " must retain inventory membership and classification");
+    assert.equal(edge.joined, cls !== "runtime-pin");
+    if (cls === "runtime-pin") assert.equal(edge.joinStatus, "identity-unverified");
     const site = edge.sites.find(s => s.file === file && s.line === line);
     assert.equal(site?.dependencyClass, cls);
     assert.equal(site?.scope, scope);
@@ -72,16 +74,25 @@ try {
     const rendered = [...body.matchAll(/<g class="edge-group[^"]*" data-from="([^"]+)" data-to="([^"]+)"/g)];
     assert.deepEqual(pairs(rendered.map(m => [m[1], m[2]])), normalized);
     assert.match(body, /<section id="org-dependency-evidence"/);
+    assert.match(body, /<summary>Joined \(4\)<\/summary>/);
+    assert.match(body, /<summary>Internal declarations \(2\)<\/summary>/);
+    assert.match(body, /<summary>Unverified identity \(3\)<\/summary>/);
     for (const [, , cls, file, line] of expected) {
       assert.match(body, new RegExp("<code>" + file.replace(".", "\\.") + ":" + line + " @ [^<]* · " + cls));
     }
   }
-  const joined = base.org.edges.filter(e => e.inSet);
+  const joined = base.org.edges.filter(e => e.joined);
   const architectural = joined.filter(e => e.dependencyClasses.some(cls => arch.has(cls)));
   assert.deepEqual(architectural.map(e => e.dependencyClass).sort(), ["library", "source"]);
-  assert.equal(joined.length, 9);
-  assert.equal(joined.filter(e => e.dependencyClass === "build-tool").length, 3);
-  assert.equal(joined.filter(e => e.dependencyClass === "runtime-pin").length, 4);
+  assert.equal(joined.length, 4);
+  assert.equal(joined.filter(e => e.dependencyClass === "build-tool").length, 2);
+  const observedPins = base.org.edges.filter(e => e.inSet && e.dependencyClass === "runtime-pin");
+  assert.equal(observedPins.length, 4);
+  assert.ok(observedPins.every(e => !e.joined && e.sites.every(site => !site.identityVerified)));
+  assert.equal(base.org.edges.filter(e => e.joinStatus === "identity-unverified").length, 3);
+  assert.deepEqual(base.org.edges.filter(e => e.joinStatus === "self").map(e => e.from),
+    ["microsoft/typescript", "nodejs/node"]);
+  assert.ok(base.org.edges.filter(e => e.joinStatus === "self").every(e => !e.joined && e.from === e.to));
   assertRender(base, architectural, "default");
   assertRender(expanded, joined, "expanded");
   const partial = scan("external", all.filter(r => !["nodejs/node", "microsoft/typescript"].includes(r.repo)), "--include-non-architecture");
@@ -90,7 +101,7 @@ try {
     assert.equal(partial.org.edges.find(e => e.from === "sindresorhus/execa" && e.to === to)?.inSet, false);
     assert.ok(partial.org.edges.some(e => e.to === to));
   }
-  console.log("org-projection-v1: 6/6 exact repos; CLI, Mermaid and Studio 2 default / 9 opt-in; raw ledger unchanged; out-of-inventory pins stay external");
+  console.log("org-projection-v1: 6/6 exact repos; CLI, Mermaid and Studio 2 default / 4 opt-in; ledger retains 2 self edges and 3 other unverified pins; out-of-inventory pins stay external");
 } finally {
   rmSync(output, { recursive: true, force: true });
 }

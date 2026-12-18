@@ -164,9 +164,26 @@ function readSubmodules(text) {
   return byPath;
 }
 
+function observedManifest(path, text, records) {
+  if (!manifestPath.test(path) || !text.trim() ||
+      /(?:^|\/)(?:vendor|node_modules|examples?)(?:\/|$)/iu.test(path)) return false;
+  if (path.endsWith(".json")) {
+    try {
+      const obj = JSON.parse(text);
+      return Boolean(obj && !Array.isArray(obj) && typeof obj === "object" &&
+        (typeof obj.name === "string" && obj.name.trim() || records.length));
+    } catch {
+      return false;
+    }
+  }
+  if (path.endsWith("go.mod")) return /^module[ \t]+(?:"[^"\r\n]+"|[^\s"]+)[ \t]*(?:\/\/[^\r\n]*)?\r?$/mu.test(text);
+  return records.length > 0;
+}
+
 export function dependencyCollector(root, map) {
   const mapping = prepareMap(map ?? defaultMap), declarations = [], markers = new Map();
   let submodules = new Map();
+  const observedManifests = new Set();
   function inspect(path, text, vendor) {
     if (text.length > 2 * 1024 * 1024) return;
     if (path === ".gitmodules") { submodules = readSubmodules(text); return; }
@@ -198,7 +215,9 @@ export function dependencyCollector(root, map) {
       return;
     }
     if (manifestPath.test(path) || pinPath.test(path) || isSetupDeclaration(path)) {
-      for (const record of readDependencyDeclarations(path, text)) {
+      const records = readDependencyDeclarations(path, text);
+      if (observedManifest(path, text, records)) observedManifests.add(path);
+      for (const record of records) {
         if (record.sites.some(site => !safeQuote(site.text))) continue;
         if (record.directGit) {
           const proof = directGitEvidence(record);
@@ -291,7 +310,7 @@ export function dependencyCollector(root, map) {
       return {path: item.path, reason: item.reason,
         ...(ownerPath ? {ownerPath, ownerRepo: owner?.explicitRepo ?? null, ownerRevision: links.get(ownerPath)} : {})};
     });
-    return {schemaVersion: 1, ...(nestedGitmodules.length ? {nestedGitmodules} : {}), mapSha256: createHash("sha256").update(JSON.stringify([...mapping]
+    return {schemaVersion: 1, observedManifests: [...observedManifests].sort(compare), ...(nestedGitmodules.length ? {nestedGitmodules} : {}), mapSha256: createHash("sha256").update(JSON.stringify([...mapping]
       .sort(([a], [b]) => compare(a,b)).map(([key, {repo, upstream}]) => [key, repo, upstream ?? null]))).digest("hex"), nodes: [...nodesById.values()].sort((a,b) => compare(a.id,b.id)),
       edges: edges.sort((a,b) => compare(a.sites[0]?.file ?? "", b.sites[0]?.file ?? "") ||
         (a.sites[0]?.line ?? 0) - (b.sites[0]?.line ?? 0) || compare(a.declared,b.declared)), nameMatches, gitlinks: status};

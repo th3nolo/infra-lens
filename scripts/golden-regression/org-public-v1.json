@@ -1,6 +1,7 @@
 {
   "version": 1,
   "id": "org-public-v1",
+  "scope": "smoke",
   "repositories": [
     {"repo": "caddyserver/caddy", "revision": "fb22a26b1a08a2fa3b2526d1852467904ee140f6"},
     {"repo": "debug-js/debug", "revision": "7e3814cc603bf64fdd69e714e0cf5611ec31f43b"},
@@ -35,12 +36,12 @@
     {"id": "chromium-to-angle", "from": "chromium/chromium", "to": "google/angle", "pending": "DEPS:1803-1804 (pin at line 306); gclient declaration and destination checkout are outside this organization replay."}
   ],
   "negatives": [
-    {"id": "no-bbolt-to-raft", "from": "etcd-io/bbolt", "to": "etcd-io/raft"},
-    {"id": "no-gofail-to-etcd", "from": "etcd-io/gofail", "to": "etcd-io/etcd"},
-    {"id": "no-pflag-to-caddy", "from": "spf13/pflag", "to": "caddyserver/caddy"},
-    {"id": "no-cobra-to-caddy", "from": "spf13/cobra", "to": "caddyserver/caddy"},
-    {"id": "no-debug-to-express", "from": "debug-js/debug", "to": "expressjs/express"},
-    {"id": "no-finalhandler-to-router", "from": "pillarjs/finalhandler", "to": "pillarjs/router"},
-    {"id": "no-send-to-finalhandler", "from": "pillarjs/send", "to": "pillarjs/finalhandler"}
+    {"id": "no-bbolt-to-raft", "from": "etcd-io/bbolt", "to": "etcd-io/raft", "kind": "manifest"},
+    {"id": "no-gofail-to-etcd", "from": "etcd-io/gofail", "to": "etcd-io/etcd", "kind": "manifest"},
+    {"id": "no-pflag-to-caddy", "from": "spf13/pflag", "to": "caddyserver/caddy", "kind": "manifest"},
+    {"id": "no-cobra-to-caddy", "from": "spf13/cobra", "to": "caddyserver/caddy", "kind": "manifest"},
+    {"id": "no-debug-to-express", "from": "debug-js/debug", "to": "expressjs/express", "kind": "manifest"},
+    {"id": "no-finalhandler-to-router", "from": "pillarjs/finalhandler", "to": "pillarjs/router", "kind": "manifest"},
+    {"id": "no-send-to-finalhandler", "from": "pillarjs/send", "to": "pillarjs/finalhandler", "kind": "manifest"}
   ]
 }

@@ -4,15 +4,36 @@ import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 
+import { validateMembership } from './org-membership.mjs';
+
 const repoId = /^[a-z\d_.-]+\/[a-z\d_.-]+$/i;
 const sha = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 const repoKey = (id) => String(id).toLowerCase();
+const joined = edge => edge.joined ?? (edge.inSet === true);
 const flat = (value) => String(value ?? '').replaceAll('|', '\\|').replace(/[\r\n]/g, ' ');
 const git = (root, ...args) => execFileSync('git', ['--no-replace-objects', '-c', 'core.fsmonitor=false', '-C', root, ...args], {
-  encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout: 15_000,
+  encoding: 'utf8', maxBuffer: 96 * 1024 * 1024, timeout: 60_000,
   env: { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key))), GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
+// This is an input contract for Golden scans, not for sparse citation stores.
+export const fullWorktreeCheckVersion = 1;
+export function assertFullWorktree(root, revision) {
+  if (realpathSync(git(root, 'rev-parse', '--show-toplevel').trim()) !== root ||
+      git(root, 'rev-parse', 'HEAD').trim() !== revision) {
+    throw new Error('expected checkout root at the pinned revision');
+  }
+  const sparse = git(root, 'config', '--type=bool', '--default=false', '--get', 'core.sparseCheckout').trim();
+  // -v reports lowercase tags for assume-unchanged files. Neither those
+  // nor skip-worktree entries are reliably inspected by git status.
+  const entries = git(root, 'ls-files', '-v', '-z');
+  if (sparse === 'true' || /(?:^|\0)[Sa-z] /.test(entries)) {
+    throw new Error('Golden requires a full worktree without sparse or hidden index entries');
+  }
+  if (git(root, 'status', '--porcelain', '--untracked-files=all').trim()) {
+    throw new Error('Golden requires a clean worktree');
+  }
+}
 const safeRelative = (s) => typeof s === 'string' && s !== '' && !s.includes('\\') && !s.includes('\0') &&
   !isAbsolute(s) && s.replace(/\/$/, '').split('/').every((part) => part && part !== '.' && part !== '..' && part !== '.git');
 
@@ -41,13 +62,27 @@ export function validateCorpus(corpus) {
     ids.add(row.id);
   }
   for (const row of corpus.relations) {
+    if (row.mode !== undefined && (row.mode !== 'upstream-attribution' || row.match !== 'upstream')) throw new Error(`invalid relation mode: ${row.id}`);
     if (row.pending !== undefined && (typeof row.pending !== 'string' || !row.pending)) throw new Error(`invalid pending reason: ${row.id}`);
     if (!row.pending && (typeof row.kind !== 'string' || !row.kind || !safeRelative(row.file) ||
       (row.line !== undefined && (!Number.isSafeInteger(row.line) || row.line < 1)) ||
       (row.text !== undefined && (typeof row.text !== 'string' || !row.text.trim())) ||
       !['exact', 'org', 'upstream'].includes(row.match ?? 'exact'))) throw new Error(`invalid expected evidence: ${row.id}`);
   }
-  for (const row of [...corpus.relations.filter(row => !row.pending), ...corpus.negatives]) {
+  for (const row of corpus.negatives) {
+    if ((row.file !== undefined && (!safeRelative(row.file) || row.kind !== 'manifest')) ||
+        (row.kind !== undefined && (typeof row.kind !== 'string' || !row.kind)) ||
+        !['exact', 'org', 'upstream'].includes(row.match ?? 'exact') ||
+        (row.pending !== undefined && (typeof row.pending !== 'string' || !row.pending.trim()))) {
+      throw new Error(`invalid negative evidence scope: ${row.id}`);
+    }
+    const conflict = corpus.relations.find(positive => repoKey(positive.from) === repoKey(row.from) &&
+      (repoKey(positive.to) === repoKey(row.to) || (row.match === 'org' && repoId.test(positive.to) &&
+        repoKey(positive.to).split('/')[0] === repoKey(row.to))) && (!row.kind || !positive.kind || positive.kind === row.kind) &&
+      (!row.file || !positive.file || row.file === positive.file));
+    if (conflict) throw new Error(`contradictory corpus cases: ${conflict.id} and ${row.id}`);
+  }
+  for (const row of [...corpus.relations.filter(row => !row.pending), ...corpus.negatives.filter(row => !row.pending)]) {
     if (references.has(repoKey(row.from)) || references.has(repoKey(row.to))) {
       throw new Error(`reference-only repository cannot be scored: ${row.id}`);
     }
@@ -93,19 +128,24 @@ export function checkOrg(corpus, org, checkouts) {
   const pins = validateCorpus(corpus);
   if (!Array.isArray(org?.repos) || !Array.isArray(org.edges)) throw new Error('scan did not return org repos and edges');
   const scanned = new Map();
+  const samples = new Map();
   const failed = new Set((org.unmatched ?? []).filter(row => row.reason === 'scan-failed').map(row => repoKey(row.from)));
   for (const repo of org.repos) {
     const id = repoKey(repo.id);
     if (scanned.has(id)) failed.add(id);
     scanned.set(id, repo.commitSha);
+    samples.set(id, repo.observedManifests);
   }
   const atPin = id => pins.has(id) && checkouts.has(id) && !failed.has(id) && scanned.get(id) === pins.get(id);
   // A corpus-listed destination is an intended join, not merely a name
   // found in the consumer. Unlisted destinations still support external checks.
-  const needed = new Set([...corpus.relations.filter(row => !row.pending), ...corpus.negatives].flatMap(row => {
+  const needed = new Set([...corpus.relations.filter(row => !row.pending), ...corpus.negatives.filter(row => !row.pending)].flatMap(row => {
     const to = repoKey(row.to);
     return pins.has(to) ? [repoKey(row.from), to] : [repoKey(row.from)];
   }));
+  if (corpus.scope === 'acceptance') {
+    for (const row of corpus.repositories) if (!row.referenceOnly) needed.add(repoKey(row.repo));
+  }
   const unscanned = [...needed].filter(id => !atPin(id));
   const verify = evidenceReader(checkouts);
   const invalidEvidence = [];
@@ -130,7 +170,8 @@ export function checkOrg(corpus, org, checkouts) {
   }
   const matched = new Set();
   const relations = corpus.relations.map((row) => {
-    const label = { id: row.id, from: row.from, to: row.to, kind: row.kind };
+    const label = { id: row.id, from: row.from, to: row.to, kind: row.kind,
+      ...(corpus.scope === 'acceptance' ? { expectedMatch: row.match ?? 'exact' } : {}) };
     if (row.pending) return { ...label, status: 'pending', reason: row.pending,
       revision: pins.get(repoKey(row.from)) };
     const expectedTarget = repoKey(row.to);
@@ -140,37 +181,65 @@ export function checkOrg(corpus, org, checkouts) {
     }
     for (const [index, edge] of org.edges.entries()) {
       if (repoKey(edge.from) !== repoKey(row.from) || edge.kind !== row.kind) continue;
-      if (expectsJoin && (edge.inSet !== true || repoKey(edge.to) !== expectedTarget)) continue;
-      if (edge.inSet === true && !atPin(repoKey(edge.to))) continue;
+      const physicalTarget = repoKey(edge.to);
+      // A fork can match an upstream label without turning the upstream checkout
+      // into the edge destination. Prove the actual join independently.
+      const attribution = row.mode === 'upstream-attribution' && !pins.has(physicalTarget);
+      if (!attribution && (expectsJoin || pins.has(physicalTarget)) && (!joined(edge) || !atPin(physicalTarget))) continue;
+      if (edge.inSet === true && !atPin(physicalTarget)) continue;
       for (const site of edge.sites ?? []) {
         const match = matchLevel(row, edge, site);
-        if (!match || !siteIsValid.get(site) || site.file.replace(/\/$/, '') !== row.file.replace(/\/$/, '') ||
+        if (!match || site.identityVerified === false || !siteIsValid.get(site) || site.file.replace(/\/$/, '') !== row.file.replace(/\/$/, '') ||
             (row.line !== undefined && row.line !== site.line) ||
             (row.text !== undefined && !site.text.includes(row.text)) ||
             (row.version !== undefined && row.version !== site.version)) continue;
         matched.add(index);
-        return { ...label, status: 'detected', match, evidence: { file: site.file, line: site.line ?? null, text: site.text } };
+        return { ...label, status: 'detected', match,
+          ...(match !== 'exact' ? { matchedRepo: edge.to } : {}),
+          ...(row.mode ? { mode: row.mode, joined: joined(edge) } : {}), evidence: { file: site.file, line: site.line ?? null, text: site.text } };
       }
     }
     return { ...label, status: 'missed' };
   });
+  const hasSample = (id, expectedFile) => atPin(id) && Array.isArray(samples.get(id)) && samples.get(id).some(file => {
+    if (!safeRelative(file) || (expectedFile && file !== expectedFile)) return false;
+    const root = checkouts.get(id);
+    try {
+      const object = `${pins.get(id)}:${file}`;
+      return git(root, 'cat-file', '-t', object).trim() === 'blob' && Boolean(git(root, 'show', object).trim());
+    } catch {
+      return false;
+    }
+  });
   const negativeEdges = new Set();
   const negatives = corpus.negatives.map((row) => {
-    const hits = org.edges.filter((edge) => repoKey(edge.from) === repoKey(row.from) &&
-      (!row.kind || row.kind === edge.kind) &&
-      (repoKey(row.to) === repoKey(edge.to) || repoKey(row.to) === repoKey(edge.upstream) ||
-      edge.sites?.some((site) => repoKey(row.to) === repoKey(site.identity?.upstream))));
-    hits.forEach((edge) => negativeEdges.add(edge));
-    const unavailable = unscanned.includes(repoKey(row.from)) || unscanned.includes(repoKey(row.to));
-    const status = hits.length ? 'hit' : unavailable ? 'not evaluated' : 'clear';
-    return { id: row.id, from: row.from, to: row.to, status, hits: hits.length };
+    const label = { id: row.id, from: row.from, to: row.to, ...(row.file ? { file: row.file } : {}) };
+    if (row.pending) return { ...label, status: 'pending', hits: 0, reason: row.pending };
+    const source = repoKey(row.from), target = repoKey(row.to);
+    let unverified = false;
+    const hits = org.edges.filter(edge => repoKey(edge.from) === source && (!row.kind || row.kind === edge.kind) &&
+      (edge.sites ?? []).some(site => {
+        if ((row.file && row.file !== site.file) || !siteIsValid.get(site) || !matchLevel(row, edge, site)) return false;
+        if (site.identityVerified === false) {
+          unverified = true;
+          return false;
+        }
+        return true;
+      }));
+    hits.forEach(edge => negativeEdges.add(edge));
+    if (hits.length) return { ...label, status: 'hit', hits: hits.length };
+    if (unverified) return { ...label, status: 'not evaluated', hits: 0, reason: 'matching declaration has unverified destination identity' };
+    if (row.kind !== 'manifest' || !hasSample(source, row.file) || !hasSample(target)) return { ...label, status: 'not evaluated', hits: 0,
+      reason: 'a clear negative requires a manifest-scoped case and nonempty dependency manifests observed on both pinned endpoints' };
+    return { ...label, status: 'clear', hits: 0 };
   });
   const extraEdges = org.edges.filter((edge, index) => !matched.has(index) && !negativeEdges.has(edge) &&
     edge.sites?.length && edge.sites.every((site) => siteIsValid.get(site))).map(({ from, to, kind, match, sites }) => ({ from, to, kind, match, sites }));
   return {
     passed: unscanned.length === 0 && invalidEvidence.length === 0 &&
-      !relations.some((row) => row.status === 'missed') && !negatives.some((row) => row.status === 'hit'),
-    ...(typeof corpus.id === 'string' ? { corpus: { id: corpus.id, version: corpus.version } } : {}),
+      !relations.some((row) => row.status === 'missed') && !negatives.some((row) => row.status === 'hit' || row.status === 'not evaluated'),
+    ...(typeof corpus.id === 'string' ? { corpus: { id: corpus.id, version: corpus.version,
+      ...(corpus.scope ? { scope: corpus.scope } : {}) } } : {}),
     repositories: corpus.repositories.map(row => ({
       repo: row.repo, revision: row.revision,
       status: row.referenceOnly ? 'reference-only' : atPin(repoKey(row.repo)) ? 'verified' : 'not verified',
@@ -180,6 +249,9 @@ export function checkOrg(corpus, org, checkouts) {
       detected: relations.filter((row) => row.status === 'detected').length,
       pending: relations.filter((row) => row.status === 'pending').length,
       negatives: negatives.length, negativeHits: negatives.filter((row) => row.status === 'hit').length,
+      ...(negatives.some(row => row.status === 'pending' || row.status === 'not evaluated') ? {
+        negativeUnevaluated: negatives.filter(row => row.status === 'pending' || row.status === 'not evaluated').length,
+      } : {}),
       invalidEvidence: invalidEvidence.length, extraEdges: extraEdges.length,
     },
     relations, negatives, invalidEvidence, unscanned, extraEdges,
@@ -188,11 +260,14 @@ export function checkOrg(corpus, org, checkouts) {
 
 function markdown(report) {
   const { summary: s } = report;
-  return ['# Organization dependency acceptance', '',
-    `**${report.passed ? 'PASS' : 'FAIL'}** · ${s.detected}/${s.measurable} measurable · ${s.pending} pending · ${s.negativeHits}/${s.negatives} negative hits · ${s.invalidEvidence} invalid citations · ${s.extraEdges} extra edges`, '',
+  const scope = report.corpus?.scope;
+  const title = scope === 'smoke' ? 'smoke test' : scope === 'acceptance' ? 'acceptance' : 'replay';
+  return [`# Organization dependency ${title}`, '',
+    ...(report.acceptanceProblems ?? []).map(problem => `- ${flat(problem)}`),
+    `**${report.passed ? 'PASS' : 'FAIL'}** · ${s.detected}/${s.measurable} measurable · ${s.pending} pending · ${s.negativeHits}/${s.negatives - (s.negativeUnevaluated ?? 0)} negative hits${s.negativeUnevaluated ? ` · ${s.negativeUnevaluated} negatives not evaluated` : ''} · ${s.invalidEvidence} invalid citations · ${s.extraEdges} extra edges`, '',
     '| Case | From → To | Result | Match | Evidence |',
     '| --- | --- | --- | --- | --- |',
-    ...[...report.relations, ...report.negatives].map((row) => `| ${flat(row.id)} | ${flat(row.from)} → ${flat(row.to)} | ${row.status} | ${row.match ?? ''} | ${flat(row.evidence ? `${row.evidence.file}${row.evidence.line ? `:${row.evidence.line}` : ''}` : row.reason)} |`),
+    ...[...report.relations, ...report.negatives].map((row) => `| ${flat(row.id)} | ${flat(row.from)} → ${flat(row.to)} | ${row.status} | ${row.match ?? row.expectedMatch ?? ''} | ${flat(row.evidence ? `${row.evidence.file}${row.evidence.line ? `:${row.evidence.line}` : ''}` : row.reason)} |`),
     '', ...(report.corpus ? [`Corpus: ${flat(report.corpus.id)} (schema ${report.corpus.version})`, ''] : []),
     ...(report.unscanned.length ? [`Unscanned or wrong revision: ${report.unscanned.map(flat).join(', ')}`, ''] : []),
     '## Invalid citations', '', ...report.invalidEvidence.map((x) => `- ${flat(x.from)} → ${flat(x.to)}: ${flat(x.file)}:${flat(x.line)} ${x.reason}`),
@@ -200,8 +275,9 @@ function markdown(report) {
   ].join('\n');
 }
 
-export function run(corpus, directory, outputPrefix) {
+export function run(corpus, directory, outputPrefix, expectedMembership) {
   validateCorpus(corpus);
+  validateMembership(corpus, expectedMembership);
   const root = realpathSync(directory);
   const checkouts = new Map();
   const repositories = [];
@@ -213,10 +289,9 @@ export function run(corpus, directory, outputPrefix) {
     const inside = relative(root, checkout);
     if (!inside || isAbsolute(inside) || inside === '..' || inside.startsWith(`..${sep}`)) throw new Error('checkout must be within clone directory');
     try {
-      if (realpathSync(git(checkout, 'rev-parse', '--show-toplevel').trim()) !== checkout ||
-          git(checkout, 'rev-parse', 'HEAD').trim() !== row.revision ||
-          git(checkout, 'status', '--porcelain', '--untracked-files=all').trim()) continue;
-    } catch {
+      assertFullWorktree(checkout, row.revision);
+    } catch (error) {
+      console.error(`skipping ${row.repo}: ${error.message}`);
       continue;
     }
     checkouts.set(repoKey(row.repo), checkout);
@@ -233,6 +308,11 @@ export function run(corpus, directory, outputPrefix) {
     }
     const org = repositories.length ? JSON.parse(readFileSync(scanPath, 'utf8')).org : { repos: [], edges: [] };
     const report = checkOrg(corpus, org, checkouts);
+    if (corpus.scope === 'acceptance') {
+      report.acceptanceProblems = report.relations.some(row => row.match === 'org' || row.match === 'upstream')
+        ? [] : ['No non-exact match was verified in the frozen acceptance corpus.'];
+      report.passed &&= report.acceptanceProblems.length === 0;
+    }
     writeFileSync(`${outputPrefix}.json`, JSON.stringify(report, null, 2) + '\n');
     writeFileSync(`${outputPrefix}.md`, markdown(report));
     return report.passed ? 0 : 1;
@@ -244,9 +324,12 @@ export function run(corpus, directory, outputPrefix) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
     const [dataset, cloneDirectory, outputPrefix, ...extra] = process.argv.slice(2);
-    if (!dataset || !cloneDirectory || !outputPrefix || extra.length) throw new Error(
-      'usage: node scripts/golden-regression/check-org.mjs <corpus.json> <clone-directory> <output-prefix>');
-    process.exitCode = run(JSON.parse(readFileSync(dataset, 'utf8')), cloneDirectory, outputPrefix);
+    if (!dataset || !cloneDirectory || !outputPrefix ||
+        (extra.length && (extra.length !== 2 || extra[0] !== '--expected-membership'))) throw new Error(
+      'usage: node scripts/golden-regression/check-org.mjs <corpus.json> <clone-directory> <output-prefix> [--expected-membership <file.json>]');
+    const corpus = JSON.parse(readFileSync(dataset, 'utf8'));
+    const expected = extra.length ? JSON.parse(readFileSync(extra[1], 'utf8')) : undefined;
+    process.exitCode = run(corpus, cloneDirectory, outputPrefix, expected);
   } catch (error) {
     console.error(error.message);
     process.exitCode = 2;

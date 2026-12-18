@@ -98,19 +98,23 @@ function verifySites(path, commit, edges) {
   }
 }
 
-// Only a literal root module declaration establishes a publisher here. Nested
-// modules can be fixtures, tools, or separately released packages.
-function readPublisher(path, commit, repo, file, ecosystem) {
-  const row = localGit(path, ["ls-tree", commit, "--", file]).toString();
+// Ownership comes from the pinned tree, never the working filesystem.
+function readManifest(path, commit, file) {
+  const row = localGit(path, ["ls-tree", commit, "--", ":(literal)" + file]).toString();
   const oid = /^100(?:644|755) blob ([a-f0-9]{40}|[a-f0-9]{64})\t/.exec(row)?.[1];
   if (!oid || Number(localGit(path, ["cat-file", "-s", oid])) > 2 * 1024 * 1024) return null;
   const bytes = localGit(path, ["cat-file", "blob", oid]);
-  if (!isUtf8(bytes)) return null;
+  return isUtf8(bytes) ? { oid, document: bytes.toString() } : null;
+}
+
+function readPublisher(path, commit, repo, file, ecosystem, manifest = readManifest(path, commit, file)) {
+  if (!manifest) return null;
+  const { oid, document } = manifest;
   if (ecosystem !== "go") {
-    const source = staticPublisher(bytes.toString(), ecosystem);
+    const source = staticPublisher(document, ecosystem);
     return source ? { repo, file, ecosystem, revision: commit, blob: oid, ...source } : null;
   }
-  const rows = bytes.toString().split(/\r?\n/);
+  const rows = document.split(/\r?\n/);
   const directives = rows.map((text, i) => ({ text, line: i + 1 }))
     .filter(({ text }) => /^\s*module\b/.test(text));
   if (directives.length !== 1) return null;
@@ -120,6 +124,63 @@ function readPublisher(path, commit, repo, file, ecosystem) {
 }
 
 
+// Support the common literal and trailing /* or /** workspace selectors.
+// Unknown selector syntax (especially exclusions) is not ownership evidence.
+function workspaceSelectors(document) {
+  let object;
+  try { object = JSON.parse(document); } catch { return []; }
+  const entries = npmFields(document, new Set(["workspaces"]));
+  if (!entries?.has("workspaces")) return [];
+  const raw = object?.workspaces;
+  const selectors = Array.isArray(raw) ? raw : raw?.packages;
+  if (!Array.isArray(selectors)) return [];
+  const patterns = [];
+  for (const pattern of selectors) {
+    if (typeof pattern !== "string") return [];
+    const segments = pattern.replace(/^\.\//, "").replace(/\/$/, "").split("/");
+    const last = segments.at(-1);
+    const wildcard = last === "*" || last === "**" ? segments.pop() : null;
+    if (!segments.length || segments.some(part => !/^[\w@.-]+$/.test(part) || part === "." || part === "..")) return [];
+    patterns.push({ folder: segments.join("/"), wildcard });
+  }
+  return patterns;
+}
+
+function workspacePublishers(path, commit, repo, root) {
+  const selectors = root ? workspaceSelectors(root.document) : [];
+  if (!selectors.length) return [];
+  const tree = localGit(path, ["ls-tree", "-rz", "--name-only", "--full-tree", commit]);
+  const files = isUtf8(tree) ? tree.toString().split("\0") : [];
+  return files.flatMap(file => {
+    if (file === "package.json" || !file.endsWith("/package.json")) return [];
+    const folder = file.slice(0, -"/package.json".length);
+    const exact = selectors.some(selector => !selector.wildcard && selector.folder === folder);
+    const incidental = /(?:^|\/)(?:node_modules|vendor|vendors|third_party|third-party|examples?|samples?|fixtures?|testdata)(?:\/|$)/i;
+    if (incidental.test(folder) || (!exact && !selectors.some(({ folder: prefix, wildcard }) => {
+      if (!wildcard || !folder.startsWith(prefix + "/")) return false;
+      return wildcard === "**" || !folder.slice(prefix.length + 1).includes("/");
+    }))) return [];
+    const publisher = readPublisher(path, commit, repo, file, "npm");
+    return publisher ? [{ ...publisher, workspace: { file: "package.json", blob: root.oid } }] : [];
+  });
+}
+
+function npmFields(document, keys) {
+  const fields = new Map();
+  let depth = 0;
+  for (const m of document.matchAll(/"(?:\\[\s\S]|[^"\\])*"|[{}\[\]]/g)) {
+    if ("{[".includes(m[0])) depth++;
+    else if ("}]".includes(m[0])) depth--;
+    else if (depth === 1 && /^\s*:/.test(document.slice(m.index + m[0].length))) {
+      const key = JSON.parse(m[0]);
+      if (!keys.has(key)) continue;
+      if (fields.has(key)) return null;
+      fields.set(key, m);
+    }
+  }
+  return fields;
+}
+
 function staticPublisher(document, ecosystem) {
   const rows = document.split(/\r?\n/);
   if (ecosystem === "npm") {
@@ -127,22 +188,9 @@ function staticPublisher(document, ecosystem) {
     try { object = JSON.parse(document); } catch { return null; }
     if (object?.private !== undefined && object.private !== false) return null;
     if (typeof object?.name !== "string" || !/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(object.name)) return null;
-    const seen = new Set();
-    let depth = 0, line;
-    for (const m of document.matchAll(/"(?:\\[\s\S]|[^"\\])*"|[{}\[\]]/g)) {
-      if ("{[".includes(m[0])) depth++;
-      else if ("}]".includes(m[0])) depth--;
-      else if (depth === 1 && /^\s*:/.test(document.slice(m.index + m[0].length))) {
-        const key = JSON.parse(m[0]);
-        if (!["name", "private"].includes(key)) continue;
-        if (seen.has(key)) return null;
-        seen.add(key);
-        if (key === "name") {
-          if (!/^[ \t]*:[ \t]*"/.test(document.slice(m.index + m[0].length))) return null;
-          line = document.slice(0, m.index).split("\n").length;
-        }
-      }
-    }
+    const key = npmFields(document, new Set(["name", "private"]))?.get("name");
+    const line = key && /^[ \t]*:[ \t]*"/.test(document.slice(key.index + key[0].length))
+      ? document.slice(0, key.index).split("\n").length : null;
     return line ? { name: object.name, line, text: rows[line - 1] } : null;
   }
   if (/["']{3}/.test(document)) return null;
@@ -202,9 +250,9 @@ function projection(org, includeNonArchitecture) {
   const ids = new Map(repos.map((repo, index) => [repo.id, "org_repo_" + index]));
   // The topology intentionally shows the joined graph, not hundreds of unresolved
   // or external names. External evidence stays visible in the Studio ledger.
-  const edges = org.edges.filter(edge => edge.inSet).flatMap(edge => {
-    const sites = includeNonArchitecture ? edge.sites : edge.sites.filter(site =>
-      site.dependencyClass === "library" || site.dependencyClass === "source");
+  const edges = org.edges.filter(edge => edge.joined).flatMap(edge => {
+    const sites = edge.sites.filter(site => site.identityVerified && (includeNonArchitecture ||
+      site.dependencyClass === "library" || site.dependencyClass === "source"));
     if (!sites.length) return [];
     const hasLine = site => Number.isSafeInteger(site.line) && site.line > 0;
     // A repository-wide edge should prefer its root manifest to a benchmark
@@ -311,10 +359,15 @@ export function scanOrganization(inventory, baseDir, { scan = scanRepository, in
       if (localGit(path, ["rev-parse", "--verify", "HEAD^{commit}"]).toString().trim() !== commitSha) {
         throw Error("Checkout HEAD changed or differs from the scanned revision.");
       }
-      const published = [["go.mod", "go"], ["package.json", "npm"], ["Cargo.toml", "cargo"], ["pyproject.toml", "python"]]
-        .map(([file, ecosystem]) => readPublisher(path, commitSha, entry.id, file, ecosystem)).filter(Boolean);
+      // Go, Cargo and Python retain root-only ownership. npm members must be
+      // named by the root workspace; a nested manifest alone proves nothing.
+      const npmRoot = readManifest(path, commitSha, "package.json");
+      const published = [["go.mod", "go"], ["Cargo.toml", "cargo"], ["pyproject.toml", "python"]]
+        .map(([file, ecosystem]) => readPublisher(path, commitSha, entry.id, file, ecosystem))
+        .concat(readPublisher(path, commitSha, entry.id, "package.json", "npm", npmRoot),
+          workspacePublishers(path, commitSha, entry.id, npmRoot)).filter(Boolean);
       checkoutPaths.add(path);
-      scanned.set(entry.id, { published, repo: { id: entry.id, path: entry.path, commitSha, scannedAt }, deps: spec.dependencies });
+      scanned.set(entry.id, { published, repo: { id: entry.id, path: entry.path, commitSha, scannedAt, observedManifests: spec.dependencies.observedManifests ?? [] }, deps: spec.dependencies });
     } catch (error) {
       unmatched.push({ from: entry.id, reason: "scan-failed", detail: error.message });
     }
@@ -350,10 +403,17 @@ export function scanOrganization(inventory, baseDir, { scan = scanRepository, in
         ...Object.fromEntries(["url", "ref", "tag", "rev", "packageName", "egg", "eggMismatch"]
           .filter(field => Object.hasOwn(edge, field)).map(field => [field, edge[field]])),
       };
+      // Runtime requirements identify a runtime/version, not its source checkout.
+      // The conventional Node repository mapping remains useful as raw context.
+      const hasIdentitySource = typeof identity?.source === "string" && identity.source !== "unresolved";
+      const conventionalRuntimePin = edge.kind === "version_pin" && edge.versionScheme === "node-semver" &&
+        identity?.source === "operator-map";
+      const identityVerified = Boolean(to) && edge.identity_ok !== false &&
+        (edge.identity_ok === true || (hasIdentitySource && !conventionalRuntimePin));
       const sites = (edge.sites ?? []).map(site => ({
         ...site, dependencyClass: edge.dependencyClass ?? dependencyClass(edge), scope: edge.scope, revision: repo.commitSha, declared: edge.declared, version: edge.version,
         versionScheme: edge.versionScheme, pin: edge.revision, path: edge.path,
-        branch: edge.branch, hasWorkingTree: edge.hasWorkingTree, identity, ...constraints,
+        branch: edge.branch, hasWorkingTree: edge.hasWorkingTree, identity, identityVerified, ...constraints,
       }));
       if (!to) {
         unmatched.push({ from: repo.id, kind: edge.kind, declared: edge.declared,
@@ -379,6 +439,10 @@ export function scanOrganization(inventory, baseDir, { scan = scanRepository, in
   const edges = [...edgesByKey.values()].sort((a, b) => compare(key(a.from, a.to, a.kind), key(b.from, b.to, b.kind)));
   for (const edge of edges) {
     edge.dependencyClasses = [...new Set(edge.sites.map(site => site.dependencyClass))].sort(compare);
+    // Keep checkout membership distinct from a verified cross-repo join.
+    edge.joinStatus = edge.from === edge.to ? "self" : !edge.inSet ? "destination-not-scanned" :
+      edge.sites.some(site => site.identityVerified) ? "joined" : "identity-unverified";
+    edge.joined = edge.joinStatus === "joined";
     edge.dependencyClass = edge.dependencyClasses.length === 1 ? edge.dependencyClasses[0] : "mixed";
     const matches = new Set(edge.sites.map(site => site.identity?.match).filter(Boolean));
     if (matches.size === 1) edge.match = [...matches][0];

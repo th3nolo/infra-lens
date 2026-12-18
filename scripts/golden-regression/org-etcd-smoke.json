@@ -51,7 +51,8 @@
     {
       "id": "no-declared-chromium",
       "from": "etcd-io/etcd",
-      "to": "chromium/chromium"
+      "to": "chromium/chromium",
+      "pending": "No pinned Chromium checkout in this smoke test."
     }
   ]
 }

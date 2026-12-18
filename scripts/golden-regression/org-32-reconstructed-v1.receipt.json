@@ -1,0 +1,456 @@
+{
+  "passed": true,
+  "corpus": {
+    "id": "org-32-reconstructed-v1",
+    "version": 1,
+    "scope": "acceptance"
+  },
+  "replay": {
+    "scanner": "631f088e9828cee4be6d8516aa3b4f7d9288955b",
+    "contract": "28203ba0a72b9a33133d72a256396133dd213a63bf04f012be3224e35ba7061d",
+    "mode": "full-worktree scans in batches; global join and pinned Git evidence replay",
+    "receipts": 32
+  },
+  "summary": {
+    "measurable": 11,
+    "detected": 11,
+    "pending": 5,
+    "negatives": 7,
+    "negativeHits": 0,
+    "invalidEvidence": 0,
+    "extraEdges": 1181
+  },
+  "repositories": [
+    {
+      "repo": "torvalds/linux",
+      "revision": "adc218676eef25575469234709c2d87185ca223a",
+      "status": "verified"
+    },
+    {
+      "repo": "chromium/chromium",
+      "revision": "76fa3c1782406c63308c70b54f228fd39c7aaa71",
+      "status": "verified"
+    },
+    {
+      "repo": "mozilla-firefox/firefox",
+      "revision": "2300983ce3db17171ce897da69650fd11543a51a",
+      "status": "verified"
+    },
+    {
+      "repo": "odoo/odoo",
+      "revision": "33c21e0d021619d4c8fa6faf2cd1e523d77acaf8",
+      "status": "verified"
+    },
+    {
+      "repo": "gcc-mirror/gcc",
+      "revision": "d419dbb8165c107921748d9b0e118a43bbf44a00",
+      "status": "verified"
+    },
+    {
+      "repo": "freebsd/freebsd-src",
+      "revision": "3c8046f1b9ae31d270db139f81af1deaeda9d6be",
+      "status": "verified"
+    },
+    {
+      "repo": "vercel/next.js",
+      "revision": "d9ec4a4b573994c492a25497fdca4364e5fd5ee8",
+      "status": "verified"
+    },
+    {
+      "repo": "microsoft/TypeScript",
+      "revision": "68cead182cc24afdc3f1ce7c8ff5853aba14b65a",
+      "status": "verified"
+    },
+    {
+      "repo": "plotly/plotly.js",
+      "revision": "b924bc0e995f7311538f7bfdf90fc11ee2171c78",
+      "status": "verified"
+    },
+    {
+      "repo": "nodejs/node",
+      "revision": "b009466555c360513b8012ce549f716501090ee5",
+      "status": "verified"
+    },
+    {
+      "repo": "DefinitelyTyped/DefinitelyTyped",
+      "revision": "60625e5d1a157afc001a3e24f8b2a497ba141f3c",
+      "status": "verified"
+    },
+    {
+      "repo": "llvm/llvm-project",
+      "revision": "5af4b01a375a0968c986e4e671e50a29132a642f",
+      "status": "verified"
+    },
+    {
+      "repo": "openjdk/jdk",
+      "revision": "a5b4b92ceb69b62a4b5697d5a5286f17bacbb276",
+      "status": "verified"
+    },
+    {
+      "repo": "BabylonJS/Babylon.js",
+      "revision": "c9f9da124eee15d0c87918cbe0d8cce3a9d7e11f",
+      "status": "verified"
+    },
+    {
+      "repo": "arangodb/arangodb",
+      "revision": "e564448e7b632b792dda0a10a6c72d9a73c20a52",
+      "status": "verified"
+    },
+    {
+      "repo": "elastic/kibana",
+      "revision": "328d1ad037e5a8b8ed30703e94cc66f2523c21dc",
+      "status": "verified"
+    },
+    {
+      "repo": "tensorflow/tensorflow",
+      "revision": "138cf5a3b54f6dfebf022facf6e9a035363de2b6",
+      "status": "verified"
+    },
+    {
+      "repo": "microsoft/vscode",
+      "revision": "3891537b021d5c6a59756f56890455883d341398",
+      "status": "verified"
+    },
+    {
+      "repo": "godotengine/godot",
+      "revision": "d7d1032fc6fa5c47be38441704dcbcc6fbad22fc",
+      "status": "verified"
+    },
+    {
+      "repo": "rust-lang/rust",
+      "revision": "17067e9ac6d7ecb70e50f92c1944e545188d2359",
+      "status": "verified"
+    },
+    {
+      "repo": "pytorch/pytorch",
+      "revision": "05d41f0ac5b0d111204657d72b4f328ab83481bb",
+      "status": "verified"
+    },
+    {
+      "repo": "ollama/ollama",
+      "revision": "24ed293117bcd7f38404b8ad4d9db3fdc35febe2",
+      "status": "verified"
+    },
+    {
+      "repo": "huggingface/transformers",
+      "revision": "260ff4cbf5dffd77e001d4fd5f09fea2bd662dd7",
+      "status": "verified"
+    },
+    {
+      "repo": "ggml-org/llama.cpp",
+      "revision": "0c93da0d76cbbb62489684e048407cfeff73bd31",
+      "status": "verified"
+    },
+    {
+      "repo": "ray-project/ray",
+      "revision": "a0071ff30b49bb916c627112a7f65464b5b84fec",
+      "status": "verified"
+    },
+    {
+      "repo": "vllm-project/vllm",
+      "revision": "0baddc70506291acb8871dd02b444fe83e13fa4f",
+      "status": "verified"
+    },
+    {
+      "repo": "redis/redis",
+      "revision": "d64e92bbbdbec2ece0dec6af983bfa206945f1fd",
+      "status": "verified"
+    },
+    {
+      "repo": "etcd-io/etcd",
+      "revision": "f5d605a93abe2fdfa13880aab0f1f3a4203628dd",
+      "status": "verified"
+    },
+    {
+      "repo": "ClickHouse/ClickHouse",
+      "revision": "93375931c794d2eafa0f8441bd97efcde8c297b7",
+      "status": "verified"
+    },
+    {
+      "repo": "duckdb/duckdb",
+      "revision": "2c18d08032c5793f85b187bf04d257cb8122547a",
+      "status": "verified"
+    },
+    {
+      "repo": "pingcap/tidb",
+      "revision": "780ee75f72ade7ae0e236d10188d4f163880596c",
+      "status": "verified"
+    },
+    {
+      "repo": "cockroachdb/cockroach",
+      "revision": "11147ab57483aac4cbd8bf18193ff0492f409db6",
+      "status": "verified"
+    }
+  ],
+  "relations": [
+    {
+      "id": "vllm-build-torch",
+      "from": "vllm-project/vllm",
+      "to": "pytorch/pytorch",
+      "kind": "manifest",
+      "expectedMatch": "exact",
+      "status": "detected",
+      "match": "exact",
+      "evidence": {
+        "file": "pyproject.toml",
+        "line": 10,
+        "text": "    \"torch == 2.14.0\","
+      }
+    },
+    {
+      "id": "vllm-transformers",
+      "from": "vllm-project/vllm",
+      "to": "huggingface/transformers",
+      "kind": "manifest",
+      "expectedMatch": "exact",
+      "status": "detected",
+      "match": "exact",
+      "evidence": {
+        "file": "requirements/common.txt",
+        "line": 11,
+        "text": "transformers >= 5.18.0, < 5.28.0"
+      }
+    },
+    {
+      "id": "transformers-torch",
+      "from": "huggingface/transformers",
+      "to": "pytorch/pytorch",
+      "kind": "manifest",
+      "expectedMatch": "exact",
+      "status": "detected",
+      "match": "exact",
+      "evidence": {
+        "file": "setup.py",
+        "line": 143,
+        "text": "    \"torch>=2.6\","
+      }
+    },
+    {
+      "id": "tidb-pebble",
+      "from": "pingcap/tidb",
+      "to": "cockroachdb/pebble",
+      "kind": "manifest",
+      "expectedMatch": "exact",
+      "status": "detected",
+      "match": "exact",
+      "evidence": {
+        "file": "go.mod",
+        "line": 44,
+        "text": "\tgithub.com/cockroachdb/pebble v1.1.4-0.20250120151818-5dd133a1e6fb"
+      }
+    },
+    {
+      "id": "cockroach-pebble",
+      "from": "cockroachdb/cockroach",
+      "to": "cockroachdb/pebble",
+      "kind": "manifest",
+      "expectedMatch": "exact",
+      "status": "detected",
+      "match": "exact",
+      "evidence": {
+        "file": "go.mod",
+        "line": 142,
+        "text": "\tgithub.com/cockroachdb/pebble v0.0.0-20260601224826-7be9edb17aee"
+      }
+    },
+    {
+      "id": "etcd-bbolt",
+      "from": "etcd-io/etcd",
+      "to": "etcd-io/bbolt",
+      "kind": "manifest",
+      "expectedMatch": "exact",
+      "status": "detected",
+      "match": "exact",
+      "evidence": {
+        "file": "server/go.mod",
+        "line": 28,
+        "text": "\tgo.etcd.io/bbolt v1.4.0"
+      }
+    },
+    {
+      "id": "etcd-raft",
+      "from": "etcd-io/etcd",
+      "to": "etcd-io/raft",
+      "kind": "manifest",
+      "expectedMatch": "exact",
+      "status": "detected",
+      "match": "exact",
+      "evidence": {
+        "file": "server/go.mod",
+        "line": 33,
+        "text": "\tgo.etcd.io/raft/v3 v3.6.0"
+      }
+    },
+    {
+      "id": "rust-llvm-upstream",
+      "from": "rust-lang/rust",
+      "to": "llvm/llvm-project",
+      "kind": "submodule",
+      "expectedMatch": "upstream",
+      "status": "detected",
+      "match": "upstream",
+      "matchedRepo": "rust-lang/llvm-project",
+      "mode": "upstream-attribution",
+      "joined": false,
+      "evidence": {
+        "file": ".gitmodules",
+        "line": 31,
+        "text": "\turl = https://github.com/rust-lang/llvm-project.git"
+      }
+    },
+    {
+      "id": "clickhouse-llvm-upstream",
+      "from": "ClickHouse/ClickHouse",
+      "to": "llvm/llvm-project",
+      "kind": "submodule",
+      "expectedMatch": "upstream",
+      "status": "detected",
+      "match": "upstream",
+      "matchedRepo": "clickhouse/llvm-project",
+      "mode": "upstream-attribution",
+      "joined": false,
+      "evidence": {
+        "file": ".gitmodules",
+        "line": 151,
+        "text": "\turl = https://github.com/ClickHouse/llvm-project"
+      }
+    },
+    {
+      "id": "freebsd-vendored-llvm",
+      "from": "freebsd/freebsd-src",
+      "to": "llvm/llvm-project",
+      "kind": "vendored",
+      "expectedMatch": "exact",
+      "status": "pending",
+      "reason": "Vendored tree and build manifest verified in source; scoped checkout does not exercise the vendored tree.",
+      "revision": "3c8046f1b9ae31d270db139f81af1deaeda9d6be"
+    },
+    {
+      "id": "chromium-v8",
+      "from": "chromium/chromium",
+      "to": "v8/v8",
+      "kind": "source",
+      "expectedMatch": "exact",
+      "status": "pending",
+      "reason": "DEPS pin verified through the separate browser Golden; not a manifest scan-org relation.",
+      "revision": "76fa3c1782406c63308c70b54f228fd39c7aaa71"
+    },
+    {
+      "id": "chromium-angle",
+      "from": "chromium/chromium",
+      "to": "google/angle",
+      "kind": "source",
+      "expectedMatch": "exact",
+      "status": "pending",
+      "reason": "DEPS source and pin independently verified; no ANGLE join measured here.",
+      "revision": "76fa3c1782406c63308c70b54f228fd39c7aaa71"
+    },
+    {
+      "id": "firefox-vendored-webrtc",
+      "from": "mozilla-firefox/firefox",
+      "to": "webrtc-mirror/webrtc",
+      "kind": "vendored",
+      "expectedMatch": "exact",
+      "status": "pending",
+      "reason": "Separate browser Golden verifies an internal source call; the vendor base is not an immutable external checkout.",
+      "revision": "2300983ce3db17171ce897da69650fd11543a51a"
+    },
+    {
+      "id": "ollama-llama-cpp",
+      "from": "ollama/ollama",
+      "to": "ggml-org/llama.cpp",
+      "kind": "version_pin",
+      "expectedMatch": "exact",
+      "status": "pending",
+      "reason": "Declared tag verified in source; the roster llama.cpp checkout is not the tag's downstream pin. Separate Ollama Golden covers that exact pair.",
+      "revision": "24ed293117bcd7f38404b8ad4d9db3fdc35febe2"
+    },
+    {
+      "id": "plotly-typescript",
+      "from": "plotly/plotly.js",
+      "to": "microsoft/TypeScript",
+      "kind": "manifest",
+      "expectedMatch": "exact",
+      "status": "detected",
+      "match": "exact",
+      "evidence": {
+        "file": "package.json",
+        "line": 174,
+        "text": "    \"typescript\": \"^7.0.2\","
+      }
+    },
+    {
+      "id": "next-typescript",
+      "from": "vercel/next.js",
+      "to": "microsoft/TypeScript",
+      "kind": "manifest",
+      "expectedMatch": "exact",
+      "status": "detected",
+      "match": "exact",
+      "evidence": {
+        "file": "package.json",
+        "line": 266,
+        "text": "    \"typescript\": \"5.8.2\","
+      }
+    }
+  ],
+  "negatives": [
+    {
+      "id": "typescript-to-plotly-root",
+      "from": "microsoft/TypeScript",
+      "to": "plotly/plotly.js",
+      "file": "package.json",
+      "status": "clear",
+      "hits": 0
+    },
+    {
+      "id": "typescript-to-next-root",
+      "from": "microsoft/TypeScript",
+      "to": "vercel/next.js",
+      "file": "package.json",
+      "status": "clear",
+      "hits": 0
+    },
+    {
+      "id": "etcd-to-tidb-root",
+      "from": "etcd-io/etcd",
+      "to": "pingcap/tidb",
+      "file": "go.mod",
+      "status": "clear",
+      "hits": 0
+    },
+    {
+      "id": "cockroach-to-tidb-root",
+      "from": "cockroachdb/cockroach",
+      "to": "pingcap/tidb",
+      "file": "go.mod",
+      "status": "clear",
+      "hits": 0
+    },
+    {
+      "id": "plotly-to-next-root",
+      "from": "plotly/plotly.js",
+      "to": "vercel/next.js",
+      "file": "package.json",
+      "status": "clear",
+      "hits": 0
+    },
+    {
+      "id": "next-to-plotly-root",
+      "from": "vercel/next.js",
+      "to": "plotly/plotly.js",
+      "file": "package.json",
+      "status": "clear",
+      "hits": 0
+    },
+    {
+      "id": "tidb-to-cockroach-root",
+      "from": "pingcap/tidb",
+      "to": "cockroachdb/cockroach",
+      "file": "go.mod",
+      "status": "clear",
+      "hits": 0
+    }
+  ],
+  "unscanned": []
+}

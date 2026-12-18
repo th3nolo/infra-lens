@@ -64,7 +64,7 @@ jobs:
         run: node scripts/verify-coverage.mjs
 
       - name: Verify dependency evidence, organization joins and acceptance checks
-        run: node --test infra-lens/test/dependency-evidence.test.mjs infra-lens/test/org-scan.test.mjs scripts/golden-regression/check-org.test.mjs
+        run: node --test infra-lens/test/dependency-evidence.test.mjs infra-lens/test/org-scan.test.mjs scripts/golden-regression/check-org.test.mjs scripts/golden-regression/check-org-membership.test.mjs
 
       - name: Test offline Chromium DEPS and pinned GN evidence
         run: |
