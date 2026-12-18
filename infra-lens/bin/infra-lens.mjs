@@ -49,6 +49,7 @@ import { goCallSnapshot } from "../src/go-call-snapshot.mjs";
 import { discoverRepository } from "../src/repo-discovery.mjs";
 import { validateEvidence } from "../src/evidence-integrity.mjs";
 
+import { scanOrganization } from "../src/org-scan.mjs";
 import { chromiumSpec } from "../src/chromium-spec.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -147,7 +148,7 @@ function parseCliArgs(argv) {
         flags[raw.slice(0, eqIdx)] = raw.slice(eqIdx + 1);
       } else {
         const next = argv[i + 1];
-        const scanSwitch = ["include-excerpts", "includeExcerpts", "include-vendored", "includeVendored"].includes(raw);
+        const scanSwitch = ["include-excerpts", "includeExcerpts", "include-vendored", "includeVendored", "include-dependencies", "includeDependencies"].includes(raw);
         if (!next || next.startsWith("--") || (scanSwitch && positionals.length === 1 && parseBoolFlag(next) === undefined)) {
           flags[raw] = true;
         } else {
@@ -257,7 +258,8 @@ function printHelp() {
     "  export-env          --env <envKey> [--out <env.json>]",
     "  tickets             [--format json|jira-csv|linear-csv|md] [--owner operator|maintainer|reviewer] [--scope deployment|upstream|review] [--work-type verification|hardening|defect|review] [--sev ...] [--repo ...] [--from|--fromEnv <A> --to|--toEnv <B>] [--out <file>]",
     "  self-hosted         Inspect self-hosted/bare-metal playbook & cloud graduation triggers",
-    `  scan [repoPath]     [--repoPath <dir>] [--name|--projectName <project>] [--org|--orgName <org>] [--kind ${VALID_REPO_KINDS.join("|")}] [--include-excerpts] [--include-vendored] [--save] [--state <dir>] [--since <prev.json>] [--out <spec.json>]`,
+    `  scan [repoPath]     [--repoPath <dir>] [--name|--projectName <project>] [--org|--orgName <org>] [--kind ${VALID_REPO_KINDS.join("|")}] [--include-excerpts] [--include-vendored] [--include-dependencies] [--dependency-map <trusted.json>] [--save] [--state <dir>] [--since <prev.json>] [--out <spec.json>]`,
+    "  scan-org           --inventory <file.json> [--out <spec.json>] Join static dependencies from local checkouts",
     "  scan <repoPath> --mode firefox-build --revision <commit> [--build-file <path> --build-target <path>] [--out <spec.json>] Pinned Firefox build slice",
     "  repo-discover <repoPath> [--revision <commit>] Inventory pinned build-file and workspace signals as JSON",
     `  go-resolve          (--catalog <file.json> | --inventory <file.json>) [--from <catalog-id>] [--to <versioned-id>] [--import <exact-go-package>] [--symbol <exported-func>] [--snapshot] [--out <report.json>]`,
@@ -665,6 +667,21 @@ try {
       break;
     }
 
+    case "scan-org": {
+      if (rest.length || typeof merged.inventory !== "string" || !merged.inventory) {
+        throw Error("Pass --inventory <file.json> with local Git checkouts.");
+      }
+      const location = resolve(merged.inventory);
+      const result = scanOrganization(JSON.parse(readFileSync(location, "utf8")), dirname(location));
+      const json = JSON.stringify(result, null, 2) + "\n";
+      if (merged.out) {
+        const output = resolve(merged.out);
+        mkdirSync(dirname(output), { recursive: true });
+        writeFileSync(output, json, "utf8");
+      } else process.stdout.write(json);
+      break;
+    }
+
     case "scan": {
       const target = merged.repoPath || rest[0] || ".";
       if (merged.mode === "discover") {
@@ -691,6 +708,8 @@ try {
         kind: merged.kind,
         includeExcerpts: parseBoolFlag(merged["include-excerpts"] ?? merged.includeExcerpts, false),
         includeVendored: parseBoolFlag(merged["include-vendored"] ?? merged.includeVendored, false),
+        includeDependencies: parseBoolFlag(merged["include-dependencies"] ?? merged.includeDependencies, false),
+        dependencyMap: merged["dependency-map"] ? JSON.parse(readFileSync(resolve(merged["dependency-map"]), "utf8")) : undefined,
       });
       const { coverage } = scanned.project;
       if (coverage.skipped.length) {

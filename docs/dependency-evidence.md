@@ -1,0 +1,47 @@
+# Repository dependency evidence
+
+Run an ordinary scan with the dependency layer enabled:
+
+    infra-lens scan /local/repo --include-dependencies --out snapshot.json
+
+This projection is opt-in. It does not alter the existing deployment graph, install packages, clone submodules, interpret semver, or resolve a runtime graph. It accepts an optional explicit host-managed map:
+
+    infra-lens scan /local/repo --include-dependencies --dependency-map /trusted/dependencies.map.json --out snapshot.json
+
+The supplied map replaces the bundled one. Infra Lens never reads a same-named file from the scanned repo as policy. The map is JSON with schemaVersion 1 and an entries object keyed by the declared string. Each entry supplies repo as owner/name and may supply upstream separately; a fork is not its upstream. A conflicting map cannot override a source-backed identity. The snapshot records the semantic map digest and the dependency evidence digest.
+
+The dependencies block contains nodes, edges, nameMatches, and gitlink availability. An edge targets the ID of a dependency node, with its declared string preserved. The actual scan origin is the repository supplied by the host, not a claim in the scanned manifest. Each edge names its kind: manifest, submodule, vendored, or version_pin. Source sites identify exact files and physical lines. Directory witnesses instead carry kind directory, working-tree origin, and no line number; an unpaired Git link has no declaration line. A basename alone is available for review as a medium-confidence name match, not a canonical repo join.
+
+Supported manifest declarations include JSON package dependency sections (and Composer require/require-dev), Go require, Cargo dependency tables, Pipfile packages, Python project/optional/build requirements and literal requirement lines. The evidence layer is a static reader for those forms, not a general TOML or Git config interpreter; unsupported/ambiguous forms stay unproven. A literal version is reported without evaluating it. Runtime pins include .nvmrc and package.json engines.node, plus the known Ollama LLAMA_CPP_VERSION root pin. A present declaration is not evidence that a dependency was installed, built, used or shipped.
+
+Submodule URLs and optional branches are read from the local .gitmodules file, not executed. Gitlink revisions are read from an already available local Git tree only after analyzed bytes can be associated with a commit. A dirty scan or source archive can describe the files actually read, but has no pinned gitlink claims. A repo path containing an empty submodule checkout still has a declaration. Relative/custom URLs remain unresolved unless explicitly mapped; unmatched gitlinks never acquire guessed URLs.
+
+The layer includes declaration quotes and does not export absolute checkout paths. Conventional credential-bearing URLs and lines with explicit credential fields are excluded from quotes. This is not a general secrets scrubber: review the output before sharing a private repo's snapshot.
+
+## Verified source excerpts
+
+The CLI was exercised on local copies of these publicly identified files; these are excerpt/source checks, not whole-repository or cross-repo acceptance runs:
+
+| Source | Commit | Expected and observed |
+| --- | --- | --- |
+| pingcap/tidb | 780ee75f72ade7ae0e236d10188d4f163880596c | go.mod:44 Pebble v1.1.4-0.20250120151818-5dd133a1e6fb; go.mod:145 etcd vanity module |
+| vllm-project/vllm | 0baddc70506291acb8871dd02b444fe83e13fa4f | pyproject.toml:10 torch == 2.14.0; requirements/common.txt:11 transformers >= 5.18.0, < 5.28.0 |
+| rust-lang/rust | 17067e9ac6d7ecb70e50f92c1944e545188d2359 | .gitmodules:6 cargo and .gitmodules:30 LLVM fork |
+| ClickHouse/ClickHouse | 93375931c794d2eafa0f8441bd97efcde8c297b7 | .gitmodules:150 LLVM fork |
+| freebsd/freebsd-src | 3c8046f1b9ae31d270db139f81af1deaeda9d6be | contrib/llvm-project directory observed via llvm/LICENSE.TXT, canonical repo provided by operator map |
+| elastic/kibana | 328d1ad037e5a8b8ed30703e94cc66f2523c21dc | package.json:76 Node 24.24.0 |
+| ollama/ollama | f15458bf676886a48e2d8792f8cf6735fae19794 | LLAMA_CPP_VERSION:1 b13448 |
+| microsoft/vscode | d7bb2240ca0ae9c22e12d45340180def0d7eed7e | .nvmrc:1 Node 24.23.0 |
+| vercel/next.js | f9319615037ba9fb54ae30cbbcf2b019125d113c | packages/next/package.json:389 Node >=20.9.0 |
+
+Synthetic Git fixtures independently exercise commit association, a gitlink with no working tree and an unpaired gitlink.
+
+A separate blobless Git tree check verified the exact .gitmodules blob and exercised the collector without populating the checkout:
+
+| Source | .gitmodules blob | Path | Gitlink |
+| --- | --- | --- | --- |
+| rust-lang/rust | 97a0c0c54cf9f46d561f03bdd9ca3cdb87d054d3 | src/llvm-project | acaea3d2bb8f351b740db7ebce7d7a40b9e21488 |
+| rust-lang/rust | 97a0c0c54cf9f46d561f03bdd9ca3cdb87d054d3 | src/tools/cargo | 99624be96e9d213b0e9b1e36451271f24e4a41d8 |
+| ClickHouse/ClickHouse | 5897f43c2798a41de98cc9e9c064ac6294ba5c73 | contrib/llvm-project | 3a1e9de8e616f921b9e22e9c94cd5318334469bf |
+
+All three records had hasWorkingTree false. The corresponding source commits appear in the excerpt table above.

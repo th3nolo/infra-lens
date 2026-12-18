@@ -1,0 +1,221 @@
+import { isUtf8 } from "node:buffer";
+import { execFileSync } from "node:child_process";
+import { realpathSync } from "node:fs";
+import { resolve } from "node:path";
+import { autoLayoutView } from "./layout.mjs";
+import { scanRepository } from "./scanner.mjs";
+
+const canonical = value => typeof value === "string" && /^[\w.-]+\/[\w.-]+$/.test(value) &&
+  !value.split("/").some(part => part === "." || part === "..") ? value.toLowerCase() : null;
+const isCommit = value => typeof value === "string" && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
+const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+const key = (from, to, kind) => JSON.stringify([from, to, kind]);
+const position = site => site.line == null ? site.file : site.file + ":" + site.line;
+
+function localGit(path, args, input) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)));
+  return execFileSync("git", ["--no-replace-objects", "-c", "core.fsmonitor=false", ...args], {
+    cwd: path, input, timeout: 30_000, maxBuffer: 128 * 1024 * 1024, windowsHide: true,
+    stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"],
+    env: { ...env, GIT_ALLOW_PROTOCOL: "", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" },
+  });
+}
+
+function assertRoot(path) {
+  const result = localGit(path, ["rev-parse", "--is-inside-work-tree", "--show-prefix"]);
+  if (result.toString().replace(/\r/g, "") !== "true\n\n") throw Error("Checkout is not a Git working-tree root.");
+}
+
+function verifySites(path, commit, edges) {
+  const needed = new Map();
+  for (const edge of edges) {
+    for (const site of edge.sites) {
+      const row = needed.get(site.file) ?? { sites: [], pins: [] };
+      row.sites.push(site);
+      needed.set(site.file, row);
+    }
+    if (edge.kind === "submodule" && edge.revision) {
+      const row = needed.get(edge.path) ?? { sites: [], pins: [] };
+      row.pins.push(edge.revision);
+      needed.set(edge.path, row);
+    }
+  }
+  if (!needed.size) return;
+
+  const tree = localGit(path, ["ls-tree", "-trz", "--full-tree", commit]);
+  const objects = new Map();
+  for (let offset = 0; offset < tree.length;) {
+    const end = tree.indexOf(0, offset);
+    const tab = tree.indexOf(9, offset);
+    if (end < 0 || tab < 0 || tab >= end) throw Error("Incomplete pinned Git tree.");
+    const nameBytes = tree.subarray(tab + 1, end);
+    const file = isUtf8(nameBytes) ? nameBytes.toString() : null;
+    if (needed.has(file)) {
+      const [mode, , oid] = tree.toString("ascii", offset, tab).split(" ");
+      objects.set(file, { mode, oid });
+    }
+    offset = end + 1;
+  }
+
+  const byOid = new Map();
+  for (const [file, { sites, pins }] of needed) {
+    const object = objects.get(file);
+    if (!object || (pins.length && (object.mode !== "160000" || pins.some(pin => object.oid !== pin)))) {
+      throw Error("No matching pinned Git object for dependency evidence: " + file);
+    }
+    if (object.mode === "040000" && sites.every(site => site.kind === "directory" && site.line == null && site.text === file)) continue;
+    if (!sites.length) continue;
+    if (!["100644", "100755"].includes(object.mode)) throw Error("Expected a regular source blob for dependency evidence: " + file);
+    const witnesses = byOid.get(object.oid) ?? [];
+    witnesses.push(...sites);
+    byOid.set(object.oid, witnesses);
+  }
+
+  // Resolve all witness lines from immutable Git blobs, not from working paths.
+  const oids = [...byOid.keys()];
+  for (let start = 0; start < oids.length; start += 16) {
+    const batch = oids.slice(start, start + 16);
+    const contents = localGit(path, ["cat-file", "--batch"], batch.join("\n") + "\n");
+    let offset = 0;
+    for (const oid of batch) {
+      const headerEnd = contents.indexOf(10, offset);
+      const [id, type, sizeText] = contents.toString("ascii", offset, headerEnd).split(" ");
+      const size = Number(sizeText), end = headerEnd + 1 + size;
+      if (headerEnd < 0 || id !== oid || type !== "blob" || !Number.isSafeInteger(size) ||
+          size < 0 || end >= contents.length || contents[end] !== 10) throw Error("Cannot read pinned dependency evidence blob.");
+      const bytes = contents.subarray(headerEnd + 1, end);
+      if (!isUtf8(bytes)) throw Error("Pinned dependency evidence is not UTF-8.");
+      const lines = bytes.toString().split(/\r?\n/);
+      for (const { file, line, text } of byOid.get(oid)) {
+        if (!Number.isSafeInteger(line) || line < 1 || typeof text !== "string" || !text || lines[line - 1] !== text) {
+          throw Error("Dependency evidence does not match pinned Git bytes: " + file + ":" + line);
+        }
+      }
+      offset = end + 1;
+    }
+    if (offset !== contents.length) throw Error("Trailing data in pinned dependency evidence batch.");
+  }
+}
+
+function parseInventory(inventory) {
+  if (inventory?.version !== 1 || !Array.isArray(inventory.repositories) || !inventory.repositories.length ||
+      (inventory.organization !== undefined && (typeof inventory.organization !== "string" || !inventory.organization.trim()))) {
+    throw Error("Expected a version 1 inventory with a non-empty repositories array.");
+  }
+  const ids = new Set();
+  return inventory.repositories.map(entry => {
+    const id = canonical(entry?.repo);
+    if (!id || typeof entry.checkout !== "string" || !entry.checkout.trim() ||
+        (entry.revision !== undefined && !isCommit(entry.revision))) {
+      throw Error("Each inventory row needs an owner/name repo, checkout path and optional full commit ID.");
+    }
+    if (ids.has(id)) throw Error("Duplicate repository identity: " + id);
+    ids.add(id);
+    return { id, path: entry.checkout, revision: entry.revision };
+  }).sort((a, b) => compare(a.id, b.id));
+}
+
+function projection(org) {
+  const repos = org.repos;
+  const ids = new Map(repos.map((repo, index) => [repo.id, "org_repo_" + index]));
+  // The topology intentionally shows the joined graph, not hundreds of unresolved
+  // or external names. External evidence stays visible in the Studio ledger.
+  const edges = org.edges.filter(edge => edge.inSet).map(edge => ({
+    from: ids.get(edge.from), to: ids.get(edge.to), kind: edge.kind,
+    label: edge.kind + (edge.sites[0] ? " · " + position(edge.sites[0]) : ""),
+    file: edge.sites.map(position).join(", "),
+  }));
+  const nodes = repos.map(repo => ({
+    id: ids.get(repo.id), repo: repo.id, label: repo.id, sub: repo.commitSha.slice(0, 12),
+    badge: "PINNED", role: "Scanned repository", notes: repo.id + " @ " + repo.commitSha,
+    status: "ok",
+  }));
+  return autoLayoutView({
+    name: "Joined repository dependencies", shortName: "Repositories", level: "L2",
+    bannerTone: "warning",
+    bannerText: "Static declarations only. A destination checkout does not prove that its commit satisfies a dependency pin.",
+    viewBox: "0 0 1200 560", nodes, edges, zones: [],
+  }, { force: true });
+}
+
+/** Scan host-authorized local checkouts and join only exact canonical repository IDs. */
+export function scanOrganization(inventory, baseDir, { scan = scanRepository } = {}) {
+  const entries = parseInventory(inventory);
+  const scanned = new Map();
+  const unmatched = [];
+  const organization = inventory.organization ?? "Repository inventory";
+  const checkoutPaths = new Set();
+  for (const entry of entries) {
+    try {
+      const path = realpathSync(resolve(baseDir, entry.path));
+      if (checkoutPaths.has(path)) throw Error("Checkout was already scanned under a different repository ID.");
+      assertRoot(path);
+      const spec = scan(path, entry.id, organization, {
+        includeDependencies: true, dependencyMap: inventory.dependencyMap,
+      });
+      const { commitSha, scannedAt } = spec.scanMeta ?? {};
+      if (!isCommit(commitSha) || (entry.revision && commitSha !== entry.revision)) {
+        throw Error("Analyzed files do not match the requested Git revision.");
+      }
+      if (!spec.dependencies || !Array.isArray(spec.dependencies.edges) || !Array.isArray(spec.dependencies.nodes)) {
+        throw Error("Dependency evidence unavailable.");
+      }
+      verifySites(path, commitSha, spec.dependencies.edges);
+      if (localGit(path, ["rev-parse", "--verify", "HEAD^{commit}"]).toString().trim() !== commitSha) {
+        throw Error("Checkout HEAD changed or differs from the scanned revision.");
+      }
+      checkoutPaths.add(path);
+      scanned.set(entry.id, { repo: { id: entry.id, path: entry.path, commitSha, scannedAt }, deps: spec.dependencies });
+    } catch (error) {
+      unmatched.push({ from: entry.id, reason: "scan-failed", detail: error.message });
+    }
+  }
+
+  const edgesByKey = new Map();
+  for (const { repo, deps } of scanned.values()) {
+    const nodes = new Map(deps.nodes.map(node => [node.id, node]));
+    for (const edge of deps.edges) {
+      const node = nodes.get(edge.to);
+      const to = canonical(node?.repo);
+      const sites = (edge.sites ?? []).map(site => ({
+        ...site, revision: repo.commitSha, declared: edge.declared, version: edge.version,
+        versionScheme: edge.versionScheme, pin: edge.revision, path: edge.path,
+        branch: edge.branch, hasWorkingTree: edge.hasWorkingTree, identity: edge.identity,
+      }));
+      if (!to) {
+        unmatched.push({ from: repo.id, kind: edge.kind, declared: edge.declared,
+          reason: "unresolved-destination", evidenceReason: edge.identity?.reason,
+          path: edge.path, pin: edge.revision, sites });
+        continue;
+      }
+      const edgeKey = key(repo.id, to, edge.kind);
+      let joined = edgesByKey.get(edgeKey);
+      if (!joined) {
+        joined = { from: repo.id, to, kind: edge.kind, sites: [],
+          inSet: scanned.has(to), upstream: canonical(node.upstream), match: "exact" };
+        edgesByKey.set(edgeKey, joined);
+      }
+      // Identity relation and declaration pin are retained per site. Joining
+      // never conflates an upstream with a fork or a revision with the scanned HEAD.
+      joined.sites.push(...sites);
+      if (joined.upstream !== canonical(node.upstream)) joined.upstream = null;
+    }
+  }
+  const edges = [...edgesByKey.values()].sort((a, b) => compare(key(a.from, a.to, a.kind), key(b.from, b.to, b.kind)));
+  for (const edge of edges) {
+    const matches = new Set(edge.sites.map(site => site.identity?.match).filter(Boolean));
+    if (matches.size === 1) edge.match = [...matches][0];
+  }
+  const repos = [...scanned.values()].map(row => row.repo);
+  const org = { repos, edges, unmatched };
+  return {
+    readOnly: true, schemaVersion: "2.3.0", specVersion: "2.3", locale: "en", org,
+    project: {
+      id: "organization-dependencies", name: organization, org: organization,
+      subtitle: "Static declarations across local repository checkouts",
+      repos: repos.map(repo => ({ name: repo.id, head: repo.commitSha })),
+    },
+    defaultEnv: "organization", defaultNode: repos.length ? "org_repo_0" : undefined, flowLabels: { all: "All" },
+    environments: { organization: projection(org) }, findings: [], checklist: [],
+  };
+}

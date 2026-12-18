@@ -163,6 +163,11 @@ To replay the [16-project regression suite](scripts/oss-regression/README.md) fr
 
 Use [`go-resolve`](docs/go-repo-resolver.md) with a local catalog of pinned Git checkouts. It links observed imports to exact declared release snapshots and cites both sides. It reports unresolved edges separately and does not claim a verified build dependency or runtime call.
 
+For a static graph across pinned local checkouts, use [`scan-org`](docs/org-scan.md).
+It joins exact repository identities, preserves declaration sites and reports
+unresolved names separately. A declaration is not proof of the resolved build
+version or runtime traffic.
+
 ### Query, simulate, and export
 
 Set `INFRA_LENS_SPEC` once (or pass `--spec <path>`) to keep pipelines short:

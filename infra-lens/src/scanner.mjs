@@ -1,3 +1,5 @@
+import { isUtf8 } from "node:buffer";
+import { dependencyCollector } from "./dependency-evidence.mjs";
 import { basename, posix, resolve } from "node:path";
 import { describeCoverage, isWorkflowPath, scanInputs, sourceGlobs, sourceLanguage } from "./scan-inputs.mjs";
 import { odooGraph, odooManifest } from "./odoo-addons.mjs";
@@ -9,7 +11,7 @@ import { controlPattern, createControls, describeControls, inspectControls } fro
 import { inspectGo, listenerRank } from "./go-evidence.mjs";
 import { inspectEntry, scopeControls } from "./scoped-controls.mjs";
 import { ciComposeCandidate, collectCI } from "./ci-coverage.mjs";
-import { identifyScan, sourceRecord } from "./snapshot-identity.mjs";
+import { identifyScan, sha256, sourceRecord } from "./snapshot-identity.mjs";
 import { assessObservation, assessmentChecklist } from "./assessment.mjs";
 import { beginRevision, captureExcerpts, scanMetadata } from "./scan-provenance.mjs";
 import { contactResolver } from "./ownership.mjs";
@@ -502,7 +504,7 @@ function findServer(path, text) {
   return sourceSignal(path, text, serverLangChecks.find(({ ext }) => ext.test(path))?.re);
 }
 
-function collectEvidence(root, name, revision, includeExcerpts, includeVendored) {
+function collectEvidence(root, name, revision, includeExcerpts, includeVendored, dependencyInputs = null) {
   const excerpts = new Map();
   const ownerFiles = new Map();
   const dataDeclarations = new Map();
@@ -576,6 +578,7 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
     if (!replay) {
       revision?.check(path, bytes);
       sourceInventory[path] = sourceRecord(bytes);
+      if (types.has("dependency") && isUtf8(bytes)) dependencyInputs?.inspect(path, text, vendor);
     }
     if (vendor) {
       if (includeVendored && NATIVE_LANGUAGES.has(language) && language !== "Assembly") {
@@ -786,7 +789,7 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored)
       }
     }
   }
-  const coverage = scanInputs(root, analyze, { included: explicitlyIncluded, includes, vendorTrees: vendored.trees, includeVendored });
+  const coverage = scanInputs(root, analyze, { included: explicitlyIncluded, includes, vendorTrees: vendored.trees, includeVendored, includeDependencies: Boolean(dependencyInputs) });
   const ciComposeBuilders = ci.composeBuilders(new Set(deferredCompose.keys()));
   for (const [path, input] of deferredCompose) if (!ciComposeBuilders.has(path)) analyze(input, true);
   // An uncorroborated candidate keeps its original precedence among product Compose files.
@@ -1062,12 +1065,13 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   const revision = beginRevision(root);
   const includeExcerpts = opts?.includeExcerpts === true;
   const includeVendored = opts?.includeVendored === true;
+  const dependencyInputs = opts?.includeDependencies === true ? dependencyCollector(root, opts.dependencyMap) : null;
   const {
     vendored, goFiles, odooAddons, sourceInventory,
     coverage, excerpts, sourceFiles, nativeSources, nativeFindings, builds, manifests, workspaces, signals, signalFiles, controls, entries, ci, ciComposeBuilders,
     versionedMakefile, sourceCounts, byType, dataFiles, searched, checkedNativeSources, servers, utilities, dataDeclarations, ownerFiles, rootNamesHaveMcp,
     goListeners, embeddedStores, requestBounds, goLimiters, transportSites, isolatedTransports, nextDevWiring, nextHandlers,
-  } = collectEvidence(root, name, revision, includeExcerpts, includeVendored);
+  } = collectEvidence(root, name, revision, includeExcerpts, includeVendored, dependencyInputs);
   const contact = contactResolver(ownerFiles);
   const coverageText = describeCoverage(coverage);
   const {
@@ -1725,12 +1729,18 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
     summary.push(`- **Packages and modules**${note} ${sample}`);
   }
 
+  const meta = scanMetadata(revision, repoKind, overrideKind, coverage, appliedRules, rules, includeExcerpts, includeVendored);
+  const dependencies = dependencyInputs?.finish(vendored.trees, meta.commitSha);
+  if (dependencies) meta.config.dependencies = {schemaVersion: dependencies.schemaVersion,
+    mapSha256: dependencies.mapSha256, evidenceSha256: sha256(JSON.stringify(dependencies))};
+  const scanMeta = identifyScan(meta, sourceInventory, findings, evidence, coverage);
   return {
     readOnly: true,
     schemaVersion: "2.3.0",
     specVersion: "2.3",
     locale: "en",
-    scanMeta: identifyScan(scanMetadata(revision, repoKind, overrideKind, coverage, appliedRules, rules, includeExcerpts, includeVendored), sourceInventory, findings, evidence, coverage),
+    scanMeta,
+    ...(dependencies ? {dependencies} : {}),
     vendored,
     project: {
       id: slugify(name), name, org, kind: repoKind, kindSignal, appliedRules,

@@ -1,0 +1,167 @@
+// This is declaration evidence, not package resolution or runtime analysis.
+export const manifestPath = /(?:^|\/)(?:package\.json|composer\.json|pyproject\.toml|Cargo\.toml|Pipfile|go\.mod|requirements[^/]*\.txt|requirements\/[^/]+\.txt)$/i;
+export const pinPath = /(?:^|\/)\.nvmrc$|^LLAMA_CPP_VERSION$/;
+const pkg = /^[\w@./+-]+$/;
+const rowLines = text => text.split(/\r?\n/u);
+const site = (file, line, text) => ({file, line, text});
+
+function jsonDeclarations(path, text, emit) {
+  // Decode JSON normally first; the lexical pass only obtains section/key locations.
+  try { JSON.parse(text); } catch { return; }
+  const rootSections = path.endsWith("composer.json")
+    ? new Set(["require", "require-dev"])
+    : new Set(["dependencies", "devDependencies", "peerDependencies", "optionalDependencies", "engines"]);
+  const token = /"(?:\\[\s\S]|[^"\\])*"|[{}\[\]:,]/gu;
+  let depth = 0, section, previousKey, line = 1, offset = 0;
+  const output = [], seen = new Set();
+  for (const m of text.matchAll(token)) {
+    const value = m[0];
+    for (let j = offset; j < m.index; j++) if (text[j] === "\n") line++;
+    offset = m.index;
+    if (value === "{" || value === "[") {
+      depth++;
+      if (depth === 2) section = value === "{" && rootSections.has(previousKey) ? previousKey : null;
+      continue;
+    }
+    if (value === "}" || value === "]") {
+      if (depth === 2) section = null;
+      depth--;
+      previousKey = null;
+      continue;
+    }
+    if (value === ",") { previousKey = null; continue; }
+    if (value === ":" || !value.startsWith('"')) continue;
+    const at = m.index + value.length;
+    let cursor = at;
+    while (/\s/u.test(text[cursor] || "x")) cursor++;
+    if (text[cursor] !== ":") continue;
+    const key = JSON.parse(value);
+    if (depth === 1) {
+      if (rootSections.has(key)) {
+        if (seen.has(key)) return;
+        seen.add(key);
+      }
+      previousKey = key;
+    }
+    if (depth !== 2 || !section || (section === "engines" && key !== "node")) continue;
+    const id = section + "\0" + key;
+    if (seen.has(id)) return;
+    seen.add(id);
+    cursor++;
+    while (/\s/u.test(text[cursor] || "x")) cursor++;
+    const quoted = /^"(?:\\[\s\S]|[^"\\])*"/u.exec(text.slice(cursor));
+    if (quoted && pkg.test(key)) output.push({declared: section === "engines" ? "node" : key,
+      version: JSON.parse(quoted[0]), kind: section === "engines" ? "version_pin" : "manifest",
+      ...(section === "engines" ? {versionScheme: "node-semver"} : {}), scope: section, line,
+      valueLine: line + (text.slice(m.index, cursor).match(/\n/gu) || []).length});
+  }
+  for (const item of output) emit(item);
+}
+
+function pep(requirement) {
+  const m = /^([a-z\d][\w.-]*)(?:\[[\w. ,-]+\])?[ \t]*(.*)$/iu.exec(requirement);
+  if (!m || (m[2] && !/^(?:[<>=!~;@]|\()/u.test(m[2]))) return null;
+  return {declared: m[1], version: m[2] || null};
+}
+
+function stripTomlComment(row) {
+  let quote = null;
+  for (let i = 0; i < row.length; i++) {
+    if (quote === '"' && row[i] === "\\") i++;
+    else if (quote && row[i] === quote) quote = null;
+    else if (!quote && /["']/u.test(row[i])) quote = row[i];
+    else if (!quote && row[i] === "#") return row.slice(0, i);
+  }
+  return row;
+}
+
+function tomlDeclarations(path, rows, emit) {
+  let section = "", arrayScope = null, multiline = null;
+  const cargo = path.endsWith("Cargo.toml"), pip = path.endsWith("Pipfile");
+  const quoted = /"((?:\\.|[^"\\])*)"|'([^']*)'/gu;
+  rows.forEach((row, i) => {
+    const line = i + 1;
+    const code = stripTomlComment(row).trim();
+    // Skip multiline string bodies, never confuse quoted examples with tables.
+    if (multiline) {
+      if (row.includes(multiline)) multiline = null;
+      return;
+    }
+    const multi = /=\s*("""|''')/u.exec(code);
+    if (multi) {
+      if (!code.slice(multi.index + multi[0].length).includes(multi[1])) multiline = multi[1];
+      return;
+    }
+    const table = /^\[([^\[\]]+)\]$/u.exec(code);
+    if (table) { section = table[1]; arrayScope = null; return; }
+    if (code.startsWith("[[")) { section = ""; arrayScope = null; return; }
+    const assignment = /^["']?([\w.-]+)["']?\s*=\s*(.*)$/u.exec(code);
+    if (cargo || pip || section === "tool.poetry.dependencies") {
+      const accepted = cargo
+        ? /^(?:(?:target\..+|workspace)\.)?(?:dev-|build-)?dependencies$/u.test(section)
+        : pip ? /^(?:dev-)?packages$/u.test(section) : section === "tool.poetry.dependencies";
+      if (!accepted || !assignment || (section === "tool.poetry.dependencies" && assignment[1] === "python")) return;
+      const val = assignment[2];
+      const literal = /^(?:"([^"]*)"|'([^']*)')$/u.exec(val);
+      const objectVersion = /^\{.*?\bversion\s*=\s*["']([^"']+)["'].*\}$/u.exec(val);
+      // Path/workspace/git dependencies still have a declaration site, but
+      // their version is unknown unless it is explicitly written.
+      if (!literal && !/^\{.*\}$/u.test(val)) return;
+      emit({declared: assignment[1], version: literal ? (literal[1] ?? literal[2]) : objectVersion?.[1] ?? null, scope: section, line});
+      return;
+    }
+    if (!arrayScope && assignment && (
+      (section === "project" && assignment[1] === "dependencies") ||
+      (section === "build-system" && assignment[1] === "requires") ||
+      section === "project.optional-dependencies" || section === "dependency-groups"
+    ) && assignment[2].startsWith("[")) arrayScope = section + "." + assignment[1];
+    if (!arrayScope) return;
+    const list = assignment && assignment[2].startsWith("[") ? assignment[2].slice(1) : code;
+    // Strip complete quoted members before looking for a bracket, so package
+    // extras and quoted marker text do not close the array.
+    const punctuation = list.replace(quoted, "");
+    if (/^[\s,\]]*$/u.test(punctuation)) {
+      for (const match of list.matchAll(quoted)) {
+        const parsed = pep(match[1] ?? match[2]);
+        if (parsed) emit({...parsed, scope: arrayScope, line});
+      }
+    }
+    if (punctuation.includes("]")) arrayScope = null;
+  });
+}
+
+function goDeclarations(rows, emit) {
+  let group = "";
+  rows.forEach((row, i) => {
+    const code = row.replace(/\s+\/\/.*$/u, "").trim();
+    if (/^[a-z]+\s*\($/u.test(code)) { group = code.split(/\s|\(/u)[0]; return; }
+    if (code === ")") { group = ""; return; }
+    const m = group === "require" ? /^([^\s]+)\s+(v[\w.+-]+)$/u.exec(code)
+      : !group ? /^require\s+([^\s]+)\s+(v[\w.+-]+)$/u.exec(code) : null;
+    if (m && pkg.test(m[1])) emit({declared: m[1], version: m[2], scope: "require", line: i + 1});
+  });
+}
+
+export function readDependencyDeclarations(path, text) {
+  const rows = rowLines(text), declarations = [];
+  const emit = ({line, valueLine = line, kind = "manifest", ...rest}) => {
+    const sites = [...new Set([line, valueLine])].map(at => site(path, at, rows[at - 1]));
+    declarations.push({kind, ...rest, sites});
+  };
+  if (/\.json$/u.test(path)) jsonDeclarations(path, text, emit);
+  else if (/(?:\.toml|Pipfile)$/u.test(path)) tomlDeclarations(path, rows, emit);
+  else if (path.endsWith("go.mod")) goDeclarations(rows, emit);
+  else if (pinPath.test(path)) {
+    const declared = path === "LLAMA_CPP_VERSION" ? path : "node";
+    const values = rows.map((row, idx) => [row.trim(), idx]).filter(([value]) => value && !value.startsWith("#"));
+    if (values.length === 1 && /^[\w*.+-]+$/u.test(values[0][0])) {
+      const [[version, idx]] = values;
+      emit({kind: "version_pin", declared, version,
+        versionScheme: declared === "node" ? "node-semver" : "upstream-revision", line: idx + 1});
+    }
+  } else if (manifestPath.test(path)) rows.forEach((row, i) => {
+    const parsed = pep(row.trim().replace(/\s+#.*$/u, ""));
+    if (parsed) emit({...parsed, scope: "requirements", line: i + 1});
+  });
+  return declarations;
+}
