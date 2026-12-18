@@ -24,6 +24,16 @@
     {
       "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
       "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "chromium/chromium",
+      "revision": "ba9ff633ffb27ac713f0401d1213e450a34a70f9",
+      "edgeCount": 366,
+      "observedManifestCount": 12,
+      "coverage": null,
+      "focus": []
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
       "repo": "duckdb/duckdb",
       "revision": "46adb83bcac200f2d102308d008a9d89a049ea9e",
       "edgeCount": 10,
