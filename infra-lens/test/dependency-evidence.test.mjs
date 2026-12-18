@@ -158,3 +158,39 @@ test("malformed input and misleading lookalikes do not mint dependency identitie
   assert.ok(deps.edges.every(x => !x.revision && !x.hasWorkingTree));
   assert.doesNotMatch(JSON.stringify(deps), /secret|bogus|fake\/target/u);
 });
+
+test("setup.py contributes only static requirements wired to setuptools", t => {
+  const root = fixture(t, {"setup.py": [
+    "from setuptools import setup",
+    "import re",
+    'open("not-executed", "w").write("unexpected")',
+    '_deps = ["torch>=2.6", "not-used>=1"]',
+    'deps = {b: a for a, b in (re.findall(r"^(([^!=<>~ ]+)(?:[!=<>~ ].*)?$)", x)[0] for x in _deps)}',
+    "def deps_list(*pkgs):",
+    "    return [deps[pkg] for pkg in pkgs]",
+    "extras = {}",
+    'extras["torch"] = deps_list("torch")',
+    'extras["dynamic"] = deps_list("not-used") if flag else []',
+    'if __name__ == "__main__":',
+    '    setup(install_requires=["literal==1"], extras_require=extras)',
+    "",
+  ].join("\n")});
+  const scan = () => JSON.parse(execFileSync(process.execPath, [cli, "scan", "--include-dependencies", root],
+    {encoding: "utf8", stdio: ["ignore", "pipe", "pipe"]})).dependencies;
+  const deps = scan();
+  const torch = deps.edges.find(edge => edge.declared === "torch");
+  assert.equal(torch?.version, ">=2.6");
+  assert.equal(dest(deps, torch)?.repo, "pytorch/pytorch");
+  assert.equal(torch.sites[0].line, 4);
+  assert.ok(deps.edges.some(edge => edge.declared === "literal"));
+  assert.ok(!deps.edges.some(edge => edge.declared === "not-used"));
+  assert.throws(() => readFileSync(join(root, "not-executed")), {code: "ENOENT"});
+  cites(root, deps.edges);
+  const original = readFileSync(join(root, "setup.py"), "utf8");
+  writeFileSync(join(root, "setup.py"), original.replace('    setup(', '    another_setup('));
+  assert.equal(scan().edges.length, 0);
+  writeFileSync(join(root, "setup.py"), original.replace('extras["dynamic"]', 'extras["torch"]'));
+  assert.ok(!scan().edges.some(edge => edge.declared === "torch"));
+  writeFileSync(join(root, "setup.py"), original.replace("extras = {}", '_deps.append("mutated==1")\nextras = {}'));
+  assert.ok(!scan().edges.some(edge => edge.declared === "torch"));
+});

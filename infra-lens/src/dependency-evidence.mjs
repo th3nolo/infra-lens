@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { isUtf8 } from "node:buffer";
-import { pinPath, manifestPath, readDependencyDeclarations } from "./dependency-inputs.mjs";
+import { pinPath, manifestPath, isSetupDeclaration, readDependencyDeclarations } from "./dependency-inputs.mjs";
 
 const repoId = /^[\w-]+\/[\w.-]+$/u;
 const gitOid = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
@@ -140,7 +140,7 @@ export function dependencyCollector(root, map) {
       }
       return;
     }
-    if (manifestPath.test(path) || pinPath.test(path)) {
+    if (manifestPath.test(path) || pinPath.test(path) || isSetupDeclaration(path)) {
       for (const record of readDependencyDeclarations(path, text)) {
         if (!record.sites.some(site => !safeQuote(site.text))) declarations.push(record);
       }

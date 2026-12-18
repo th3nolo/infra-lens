@@ -1,4 +1,4 @@
-import { manifestPath as dependencyManifestPath, pinPath as dependencyPinPath } from "./dependency-inputs.mjs";
+import { manifestPath as dependencyManifestPath, pinPath as dependencyPinPath, isSetupDeclaration } from "./dependency-inputs.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { extname, join, posix } from "node:path";
@@ -243,7 +243,7 @@ export function scanInputs(root, analyze, { included = () => false, includes = [
     const candidateMarker = includeDependencies && /(?:^|\/)(?:contrib|third[_-]?party|deps|vendor)\/[^/]+$/i.test(posix.dirname(path)) &&
       /^(?:README|LICENSE)(?:\.[\w.-]+)?$/i.test(posix.basename(path));
     if (includeDependencies && (vendorMarker || candidateMarker || path === ".gitmodules" ||
-        dependencyManifestPath.test(path) || dependencyPinPath.test(path))) types.add("dependency");
+        dependencyManifestPath.test(path) || dependencyPinPath.test(path) || isSetupDeclaration(path))) types.add("dependency");
     const native = types.has("build") || /\.(c|h|cc|cpp|cxx|hpp|hxx|hh|inl|s|asm|m)$/i.test(path);
     const helper = UTILITY.test(path);
     const explicit = fragment || (goBuild && tracked !== false) || ((ambiguous || helper) && included(path, native, tracked === false));
