@@ -1,0 +1,142 @@
+{
+  "group": "web",
+  "scope": "Focused full-worktree scan at inferred date pins, not original HEAD or full acceptance.",
+  "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+  "repositories": [
+    {
+      "repo": "vercel/next.js",
+      "revision": "f9319615037ba9fb54ae30cbbcf2b019125d113c"
+    },
+    {
+      "repo": "microsoft/TypeScript",
+      "revision": "936387e23bdb49cda89ab1bd81b8e04b2a7eb077"
+    },
+    {
+      "repo": "nodejs/node",
+      "revision": "735aee69e1ed06f5a705dbb11de8ec565025d724"
+    },
+    {
+      "repo": "DefinitelyTyped/DefinitelyTyped",
+      "revision": "6276189bd86d3c2df2e8000c5af0b33e264f2496"
+    },
+    {
+      "repo": "microsoft/vscode",
+      "revision": "9842236b86387b28ea0aef9d13bddeecc2154f07"
+    }
+  ],
+  "observedOriginalLabels": [
+    {
+      "from": "vercel/next.js",
+      "to": "nodejs/node",
+      "originalType": "runtime_dependency",
+      "sourceWitness": {
+        "file": "package.json",
+        "blob": "3bb56a32c47578a4fbbd01646946c621c5e0e7e7",
+        "lines": [
+          325
+        ],
+        "literalObserved": true
+      },
+      "observed": [
+        {
+          "to": "nodejs/node",
+          "kind": "version_pin",
+          "joined": false,
+          "identityVerified": false,
+          "version": ">=20.9.0",
+          "evidence": {
+            "file": "package.json",
+            "line": 325,
+            "blob": "3bb56a32c47578a4fbbd01646946c621c5e0e7e7"
+          },
+          "match": "exact-name"
+        }
+      ]
+    },
+    {
+      "from": "DefinitelyTyped/DefinitelyTyped",
+      "to": "microsoft/TypeScript",
+      "originalType": "build_dependency",
+      "sourceWitness": {
+        "file": "package.json",
+        "blob": "bf60d09babe3eb65b8bd3d39e4632bdfbb034c6d",
+        "lines": [
+          42
+        ],
+        "literalObserved": true
+      },
+      "observed": [
+        {
+          "to": "microsoft/typescript",
+          "kind": "manifest",
+          "joined": true,
+          "identityVerified": true,
+          "version": "<7",
+          "evidence": {
+            "file": "package.json",
+            "line": 42,
+            "blob": "bf60d09babe3eb65b8bd3d39e4632bdfbb034c6d"
+          },
+          "match": "exact-name"
+        }
+      ]
+    },
+    {
+      "from": "microsoft/vscode",
+      "to": "microsoft/TypeScript",
+      "originalType": "build_dependency",
+      "sourceWitness": {
+        "file": "package.json",
+        "blob": "238813e903ffec3e6e355d1bf8e2a0db44f90457",
+        "lines": [
+          268
+        ],
+        "literalObserved": true
+      },
+      "observed": [
+        {
+          "to": "microsoft/typescript",
+          "kind": "manifest",
+          "joined": true,
+          "identityVerified": true,
+          "version": "npm:@typescript/typescript6@^6.0.2",
+          "evidence": {
+            "file": "package.json",
+            "line": 268,
+            "blob": "238813e903ffec3e6e355d1bf8e2a0db44f90457"
+          },
+          "match": "exact-name"
+        }
+      ]
+    },
+    {
+      "from": "microsoft/vscode",
+      "to": "nodejs/node",
+      "originalType": "build_dependency",
+      "sourceWitness": {
+        "file": ".nvmrc",
+        "blob": "d24adf64a0e5f07d9ad88170b671f4cf8313039e",
+        "lines": [
+          1
+        ],
+        "literalObserved": true
+      },
+      "observed": [
+        {
+          "to": "nodejs/node",
+          "kind": "version_pin",
+          "joined": false,
+          "identityVerified": false,
+          "version": "24.23.0",
+          "evidence": {
+            "file": ".nvmrc",
+            "line": 1,
+            "blob": "d24adf64a0e5f07d9ad88170b671f4cf8313039e"
+          },
+          "match": "exact-name"
+        }
+      ]
+    }
+  ],
+  "negativeProbes": []
+}
