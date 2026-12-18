@@ -37,6 +37,20 @@ export function assertFullWorktree(root, revision) {
 const safeRelative = (s) => typeof s === 'string' && s !== '' && !s.includes('\\') && !s.includes('\0') &&
   !isAbsolute(s) && s.replace(/\/$/, '').split('/').every((part) => part && part !== '.' && part !== '..' && part !== '.git');
 
+export function validateAcceptanceInput(corpus, expectedMembership) {
+  // Establish enough shape for useful membership errors before checking graph cross-references.
+  if (corpus?.version === 1 &&
+      Array.isArray(corpus.repositories) && corpus.repositories.every(row => typeof row?.repo === 'string') &&
+      [corpus.relations, corpus.negatives].every(rows => Array.isArray(rows) && rows.every(row =>
+        typeof row?.id === 'string' && typeof row.from === 'string' && typeof row.to === 'string'))) {
+    validateMembership(corpus, expectedMembership);
+    return validateCorpus(corpus);
+  }
+  return validateCorpus(corpus);
+}
+
+export const scannableRepositories = corpus => corpus.repositories.filter(row => row.referenceOnly !== true);
+
 export function validateCorpus(corpus) {
   if (corpus?.version !== 1 || !Array.isArray(corpus.repositories) || !Array.isArray(corpus.relations) ||
       !Array.isArray(corpus.negatives) || !corpus.relations.some((row) => row && !row.pending)) {
@@ -44,7 +58,8 @@ export function validateCorpus(corpus) {
   }
   const pins = new Map();
   const references = new Set();
-  for (const { repo, revision, checkout, referenceOnly } of corpus.repositories) {
+  for (const row of corpus.repositories) {
+    const { repo, revision, checkout, referenceOnly } = row ?? {};
     if (typeof repo !== 'string' || !repoId.test(repo) || !safeRelative(repo) || !sha.test(revision) ||
         (checkout !== undefined && !safeRelative(checkout)) ||
         (referenceOnly !== undefined && typeof referenceOnly !== 'boolean') || pins.has(repoKey(repo))) {
@@ -55,9 +70,9 @@ export function validateCorpus(corpus) {
   }
   const ids = new Set();
   for (const row of [...corpus.relations, ...corpus.negatives]) {
-    if (typeof row.id !== 'string' || !row.id || ids.has(row.id) || !pins.has(repoKey(row.from)) ||
+    if (typeof row?.id !== 'string' || !row.id || ids.has(row.id) || !pins.has(repoKey(row.from)) ||
         typeof row.to !== 'string' || !row.to || /[\r\n\0]/.test(row.to)) {
-      throw new Error(`invalid or duplicate corpus case: ${row.id}`);
+      throw new Error(`invalid or duplicate corpus case: ${row?.id ?? '<missing ID>'}`);
     }
     ids.add(row.id);
   }
@@ -144,7 +159,7 @@ export function checkOrg(corpus, org, checkouts) {
     return pins.has(to) ? [repoKey(row.from), to] : [repoKey(row.from)];
   }));
   if (corpus.scope === 'acceptance') {
-    for (const row of corpus.repositories) if (!row.referenceOnly) needed.add(repoKey(row.repo));
+    for (const row of scannableRepositories(corpus)) needed.add(repoKey(row.repo));
   }
   const unscanned = [...needed].filter(id => !atPin(id));
   const verify = evidenceReader(checkouts);
@@ -235,15 +250,25 @@ export function checkOrg(corpus, org, checkouts) {
   });
   const extraEdges = org.edges.filter((edge, index) => !matched.has(index) && !negativeEdges.has(edge) &&
     edge.sites?.length && edge.sites.every((site) => siteIsValid.get(site))).map(({ from, to, kind, match, sites }) => ({ from, to, kind, match, sites }));
+  const repositories = corpus.repositories.map(row => ({
+    repo: row.repo, revision: row.revision,
+    status: row.referenceOnly ? 'reference-only' : atPin(repoKey(row.repo)) ? 'verified' : 'not verified',
+  }));
+  const coverage = {
+    repositories: repositories.length,
+    verified: repositories.filter(row => row.status === 'verified').length,
+    referenceOnly: repositories.filter(row => row.status === 'reference-only').length,
+    negativesClear: negatives.filter(row => row.status === 'clear').length,
+    negativesPending: negatives.filter(row => row.status === 'pending').length,
+    negativesNotEvaluated: negatives.filter(row => row.status === 'not evaluated').length,
+  };
   return {
     passed: unscanned.length === 0 && invalidEvidence.length === 0 &&
       !relations.some((row) => row.status === 'missed') && !negatives.some((row) => row.status === 'hit' || row.status === 'not evaluated'),
     ...(typeof corpus.id === 'string' ? { corpus: { id: corpus.id, version: corpus.version,
       ...(corpus.scope ? { scope: corpus.scope } : {}) } } : {}),
-    repositories: corpus.repositories.map(row => ({
-      repo: row.repo, revision: row.revision,
-      status: row.referenceOnly ? 'reference-only' : atPin(repoKey(row.repo)) ? 'verified' : 'not verified',
-    })),
+    repositories,
+    ...(corpus.scope === 'acceptance' ? { coverage } : {}),
     summary: {
       measurable: relations.filter((row) => row.status !== 'pending').length,
       detected: relations.filter((row) => row.status === 'detected').length,
@@ -265,6 +290,11 @@ function markdown(report) {
   return [`# Organization dependency ${title}`, '',
     ...(report.acceptanceProblems ?? []).map(problem => `- ${flat(problem)}`),
     `**${report.passed ? 'PASS' : 'FAIL'}** · ${s.detected}/${s.measurable} measurable · ${s.pending} pending · ${s.negativeHits}/${s.negatives - (s.negativeUnevaluated ?? 0)} negative hits${s.negativeUnevaluated ? ` · ${s.negativeUnevaluated} negatives not evaluated` : ''} · ${s.invalidEvidence} invalid citations · ${s.extraEdges} extra edges`, '',
+    ...(report.coverage ? [
+      `Repositories: ${report.coverage.verified}/${report.coverage.repositories} verified (${report.coverage.referenceOnly} reference-only)`,
+      `Negative controls: ${report.coverage.negativesClear} clear · ${report.coverage.negativesPending} pending · ${report.coverage.negativesNotEvaluated} not evaluated · ${s.negativeHits} hits`,
+      '',
+    ] : []),
     '| Case | From → To | Result | Match | Evidence |',
     '| --- | --- | --- | --- | --- |',
     ...[...report.relations, ...report.negatives].map((row) => `| ${flat(row.id)} | ${flat(row.from)} → ${flat(row.to)} | ${row.status} | ${row.match ?? row.expectedMatch ?? ''} | ${flat(row.evidence ? `${row.evidence.file}${row.evidence.line ? `:${row.evidence.line}` : ''}` : row.reason)} |`),
@@ -276,13 +306,11 @@ function markdown(report) {
 }
 
 export function run(corpus, directory, outputPrefix, expectedMembership) {
-  validateCorpus(corpus);
-  validateMembership(corpus, expectedMembership);
+  validateAcceptanceInput(corpus, expectedMembership);
   const root = realpathSync(directory);
   const checkouts = new Map();
   const repositories = [];
-  for (const row of corpus.repositories) {
-    if (row.referenceOnly) continue;
+  for (const row of scannableRepositories(corpus)) {
     const candidate = resolve(root, row.checkout ?? row.repo);
     if (!existsSync(candidate)) continue;
     const checkout = realpathSync(candidate);

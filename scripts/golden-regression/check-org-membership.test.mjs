@@ -1,10 +1,13 @@
 import { strict as assert } from 'node:assert';
+import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+
+import { validateAcceptanceInput } from './check-org.mjs';
 
 const script = fileURLToPath(new URL('./check-org.mjs', import.meta.url));
 function setup(t, includeForks = false) {
@@ -176,4 +179,58 @@ test('acceptance fails when an otherwise unreferenced inventory checkout is abse
   assert.equal(invoke().status, 1);
   const report = JSON.parse(readFileSync(out + '.json', 'utf8'));
   assert.deepEqual(report.unscanned, ['demo/unobserved']);
+});
+
+// Independent release values published in #145; changing both input files must
+// not silently change the acceptance contract even when their membership agrees.
+const released = {
+  'golden-32-v2.json': '4e3829a5525abc2066e3b4f1b2d4d8d7bb30aee3b5ac08bb3cc7cb3572365107',
+  'golden-32-v2.membership.json': '45177958cd6e2feebd256eb4615158b2aa4db69b142c995ccbffd5edd61d37d0',
+  'golden-32-v2.md': 'd88403496d83a30572bd5e846ada5b6b3ef181a6d5c7907f90174bc05d6ed178',
+};
+const v2Bytes = name => readFileSync(new URL(name, import.meta.url));
+const v2Inputs = () => [JSON.parse(v2Bytes('golden-32-v2.json')),
+  JSON.parse(v2Bytes('golden-32-v2.membership.json'))];
+
+test('released v2 pair is frozen against independently published hashes and denominators', () => {
+  for (const [name, hash] of Object.entries(released)) {
+    assert.equal(createHash('sha256').update(v2Bytes(name)).digest('hex'), hash, name);
+  }
+  const [corpus, frozen] = v2Inputs();
+  validateAcceptanceInput(corpus, frozen);
+  assert.equal(corpus.repositories.length, 32);
+  assert.deepEqual(corpus.repositories.filter(row => row.referenceOnly).map(row => row.repo), ['chromium/chromium']);
+  const measured = corpus.relations.filter(row => !row.pending);
+  assert.equal(measured.length, 18);
+  assert.equal(corpus.relations.filter(row => row.pending).length, 9);
+  assert.deepEqual(measured.filter(row => (row.match ?? 'exact') !== 'exact').map(({ id, match }) => [id, match]),
+    [['tidb-to-cockroachdb-org', 'org']]);
+  assert.equal(corpus.negatives.filter(row => !row.pending).length, 8);
+  assert.equal(corpus.negatives.filter(row => row.pending).length, 5);
+});
+
+test('v2 CLI names missing or changed frozen members before dangling-relation validation', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'infra-org-v2-membership-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const manifest = join(dir, 'corpus.json');
+  const membership = join(dir, 'frozen.json');
+  const base = v2Inputs();
+  writeFileSync(membership, JSON.stringify(base[1]));
+  const cases = [
+    [c => { c.repositories = c.repositories.filter(row => row.repo !== 'pingcap/tidb'); }, /missing repositories: pingcap\/tidb/],
+    [c => { c.relations = c.relations.filter(row => row.id !== 'tidb-to-cockroachdb-org'); }, /missing relations: tidb-to-cockroachdb-org/],
+    [c => { c.negatives = c.negatives.filter(row => row.id !== 'no-etcd-to-tidb'); }, /missing negatives: no-etcd-to-tidb/],
+    [c => { c.relations.find(row => row.id === 'tidb-to-cockroachdb-org').match = 'exact'; }, /changed relations: tidb-to-cockroachdb-org/],
+    [c => { c.repositories[0] = null; }, /invalid.*repository pin/i],
+    [c => { c.negatives[0] = null; }, /invalid or duplicate corpus case: <missing ID>/],
+  ];
+  for (const [mutate, message] of cases) {
+    const corpus = structuredClone(base[0]);
+    mutate(corpus);
+    writeFileSync(manifest, JSON.stringify(corpus));
+    const result = spawnSync(process.execPath,
+      [script, manifest, dir, join(dir, 'out'), '--expected-membership', membership], { encoding: 'utf8' });
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, message);
+  }
 });

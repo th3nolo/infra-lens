@@ -321,6 +321,11 @@ test('batched replay rejects a sparse recovery and ignores receipts predating th
   const { dir, checkout, corpus } = fixture(t);
   corpus.scope = 'acceptance';
   corpus.id = 'batched-fixture';
+  // Keep only the one eligible recovery fixture; this test must never fetch.
+  corpus.repositories = corpus.repositories.filter(row => row.repo === 'demo/service');
+  corpus.relations = corpus.relations.filter(row => row.from === 'demo/service');
+  corpus.negatives[0].pending = 'no target checkout in this fixture';
+  corpus.repositories.push({ repo: 'chromium/chromium', revision: 'a'.repeat(40), referenceOnly: true });
   const scripts = join(dir, 'scripts/golden-regression');
   const full = join(dir, 'active-full-fixture');
   renameSync(checkout, full);
@@ -329,17 +334,21 @@ test('batched replay rejects a sparse recovery and ignores receipts predating th
   for (const name of ['check-org.mjs', 'org-membership.mjs', 'replay-org-batched.mjs']) {
     copyFileSync(new URL(name, import.meta.url), join(scripts, name));
   }
-  writeFileSync(join(scripts, 'org-32-reconstructed-v1.json'), JSON.stringify(corpus));
-  writeFileSync(join(scripts, 'org-32-reconstructed-v1.membership.json'),
+  writeFileSync(join(scripts, 'golden-32-v2.json'), JSON.stringify(corpus));
+  writeFileSync(join(scripts, 'golden-32-v2.membership.json'),
     JSON.stringify({ ...corpus, corpusId: corpus.id }));
   git(dir, 'init', '-q');
   git(dir, 'add', '--', 'infra-lens');
   git(dir, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'scanner witness');
   const replay = (args, env = {}) => spawnSync(process.execPath,
     [join(scripts, 'replay-org-batched.mjs'), dir, ...args],
-    { cwd: dir, encoding: 'utf8', env: { ...process.env, ...env } });
+    { cwd: dir, encoding: 'utf8', env: { ...process.env, ...env,
+      GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'protocol.https.allow', GIT_CONFIG_VALUE_0: 'never' } });
   git(full, 'sparse-checkout', 'set', '--no-cone', '/go.mod');
-  const sparse = replay(['demo/service'],
+  const explicit = replay(['chromium/chromium']);
+  assert.equal(explicit.status, 1, explicit.stderr);
+  assert.match(explicit.stderr, /reference-only repository cannot be scanned: chromium\/chromium/);
+  const sparse = replay([],
     { INFRA_GOLDEN_RECOVER_REPO: 'demo/service', INFRA_GOLDEN_RECOVER_ROOT: full });
   assert.equal(sparse.status, 1, sparse.stderr);
   assert.match(sparse.stderr, /failed demo\/service: Golden requires a full worktree/);
@@ -347,8 +356,13 @@ test('batched replay rejects a sparse recovery and ignores receipts predating th
   assert.ok(!existsSync(receipt));
   assert.ok(existsSync(full));
   writeFileSync(receipt, '{}');
+  writeFileSync(join(dir, 'receipts', 'chromium__chromium.json'), 'invalid JSON that must not be read');
   const legacy = replay(['--replay-only']);
   assert.equal(legacy.status, 1, legacy.stderr);
   assert.match(legacy.stderr, /rescan required for legacy receipt: demo\/service/);
-  assert.equal(JSON.parse(readFileSync(join(dir, 'report.json'))).replay.receipts, 0);
+  const report = JSON.parse(readFileSync(join(dir, 'report.json')));
+  assert.equal(report.replay.receipts, 0);
+  assert.equal(report.repositories.find(row => row.repo === 'chromium/chromium').status, 'reference-only');
+  assert.ok(!report.unscanned.includes('chromium/chromium'));
+  assert.doesNotMatch(sparse.stderr, /failed chromium/);
 });

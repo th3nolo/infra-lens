@@ -6,18 +6,23 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameS
 import { basename, dirname, resolve } from 'node:path';
 import { scanRepository } from '../../infra-lens/src/scanner.mjs';
 import { scanOrganization } from '../../infra-lens/src/org-scan.mjs';
-import { assertFullWorktree, checkOrg, fullWorktreeCheckVersion, validateCorpus } from './check-org.mjs';
-import { validateMembership } from './org-membership.mjs';
+import { assertFullWorktree, checkOrg, fullWorktreeCheckVersion, scannableRepositories, validateAcceptanceInput } from './check-org.mjs';
 
 const [work, ...args] = process.argv.slice(2);
 const onlyReplay = args.includes("--replay-only");
 const requested = args.filter(arg => arg !== "--replay-only");
 assert.ok(work, 'Usage: node replay-org-batched.mjs WORKDIR [owner/repo ...]');
-const bytes = readFileSync(new URL('./org-32-reconstructed-v1.json', import.meta.url));
+const bytes = readFileSync(new URL('./golden-32-v2.json', import.meta.url));
 const corpus = JSON.parse(bytes);
-const frozen = JSON.parse(readFileSync(new URL('./org-32-reconstructed-v1.membership.json', import.meta.url)));
-validateCorpus(corpus);
-validateMembership(corpus, frozen);
+const frozen = JSON.parse(readFileSync(new URL('./golden-32-v2.membership.json', import.meta.url)));
+validateAcceptanceInput(corpus, frozen);
+const scanRows = scannableRepositories(corpus);
+const scanByRepo = new Map(scanRows.map(r => [r.repo, r]));
+const selection = requested.length ? requested.map(k => {
+  assert.ok(scanByRepo.has(k), corpus.repositories.some(r => r.repo === k)
+    ? 'reference-only repository cannot be scanned: ' + k : 'unknown repository: ' + k);
+  return scanByRepo.get(k);
+}) : scanRows;
 const sha256 = x => createHash('sha256').update(x).digest('hex');
 mkdirSync(resolve(work), { recursive: true });
 const root = realpathSync(work);
@@ -33,7 +38,7 @@ assert.equal(git(process.cwd(), ['status', '--porcelain', '--untracked-files=all
 const scanner = git(process.cwd(), ['rev-parse', 'HEAD:infra-lens']);
 const contract = sha256(bytes);
 const sourceFiles = new Set(['package.json', 'go.mod', 'Cargo.toml', 'pyproject.toml', '.gitmodules', 'DEPS', 'LLAMA_CPP_VERSION', '.nvmrc']);
-const descendants = entry => corpus.relations.filter(r => r.from === entry.repo).map(r => r.file);
+const descendants = entry => [...corpus.relations, ...corpus.negatives].filter(r => r.from === entry.repo).map(r => r.file);
 function acquire(dir, entry, patterns, localSource) {
   mkdirSync(dir, { recursive: true });
   git(dir, ['init', '-q']);
@@ -106,16 +111,11 @@ function record(r) {
     if ((!reuse || recorded) && existsSync(full)) rmSync(full, { recursive: true, force: true });
   }
 }
-const byRepo = new Map(corpus.repositories.map(r => [r.repo, r]));
-const selection = requested.length ? requested.map(k => {
-  assert.ok(byRepo.has(k), 'unknown repository: ' + k);
-  return byRepo.get(k);
-}) : corpus.repositories;
 for (const r of onlyReplay ? [] : selection) {
   try { record(r); } catch (e) { console.error('failed ' + r.repo + ': ' + String(e.message).slice(0, 500)); }
 }
 const checkouts = new Map(), scans = new Map();
-const inventory = corpus.repositories.flatMap(r => {
+const inventory = scanRows.flatMap(r => {
   if (!existsSync(receipt(r))) return [];
   const v = JSON.parse(readFileSync(receipt(r), 'utf8'));
   if (v.fullWorktreeCheck !== fullWorktreeCheckVersion) {
@@ -141,5 +141,5 @@ report.replay = { scanner, contract, fullWorktreeCheck: fullWorktreeCheckVersion
 const temporaryReport = resolve(root, 'report.' + process.pid + '.tmp');
 writeFileSync(temporaryReport, JSON.stringify(report, null, 2) + '\n');
 renameSync(temporaryReport, resolve(root, 'report.json'));
-console.log(JSON.stringify({ passed: report.passed, summary: report.summary, unscanned: report.unscanned, replay: report.replay }));
+console.log(JSON.stringify({ passed: report.passed, summary: report.summary, coverage: report.coverage, unscanned: report.unscanned, replay: report.replay }));
 process.exitCode = report.passed ? 0 : 1;

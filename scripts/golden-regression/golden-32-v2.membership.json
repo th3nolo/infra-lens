@@ -1,0 +1,487 @@
+{
+  "version": 1,
+  "corpusId": "golden-32-v2",
+  "repositories": [
+    {
+      "repo": "torvalds/linux",
+      "revision": "93204efc930bd7e1d6c4ac323e77b7d1bd856023"
+    },
+    {
+      "repo": "chromium/chromium",
+      "revision": "0e373515f153550e0fecece02c3d7a90e01ad019",
+      "referenceOnly": true
+    },
+    {
+      "repo": "mozilla-firefox/firefox",
+      "revision": "47997181c4cabc6703721eaf06da073daf0ac37f"
+    },
+    {
+      "repo": "odoo/odoo",
+      "revision": "584274055470c2b7c068658e8ac4aaef51cce558"
+    },
+    {
+      "repo": "gcc-mirror/gcc",
+      "revision": "4002adbb3147c3a83fe957591d23c26aba67419c"
+    },
+    {
+      "repo": "freebsd/freebsd-src",
+      "revision": "4311b71f93bc83834e08281c4915206ae2790960"
+    },
+    {
+      "repo": "vercel/next.js",
+      "revision": "e15fac06a6bab6c205f49178219eedfce690d95e"
+    },
+    {
+      "repo": "microsoft/TypeScript",
+      "revision": "936387e23bdb49cda89ab1bd81b8e04b2a7eb077"
+    },
+    {
+      "repo": "plotly/plotly.js",
+      "revision": "3e00ab777bb93e56d1e084a64e13b83e07c57695"
+    },
+    {
+      "repo": "nodejs/node",
+      "revision": "b9f9078f0dc20ea375797c2a82d7f13a79212b8c"
+    },
+    {
+      "repo": "DefinitelyTyped/DefinitelyTyped",
+      "revision": "f69ec70a48a008efb881f5de0dfae460d1272e94"
+    },
+    {
+      "repo": "llvm/llvm-project",
+      "revision": "e1a7df163b113b3e5d485785db7cf9089e27e596"
+    },
+    {
+      "repo": "openjdk/jdk",
+      "revision": "b6ed510087ed840d4915b85e0d6c2e160f3a863c"
+    },
+    {
+      "repo": "BabylonJS/Babylon.js",
+      "revision": "4d9162c5723a4cc3c7bedcc1b0c1a3a6854122d6"
+    },
+    {
+      "repo": "arangodb/arangodb",
+      "revision": "5f06cc179f39aece2ba45bd31be2812f87d7b95a"
+    },
+    {
+      "repo": "elastic/kibana",
+      "revision": "008ef8ba0ab82027b6517472842767b4b62b0e6e"
+    },
+    {
+      "repo": "tensorflow/tensorflow",
+      "revision": "9c2290da7c37b49c48ac9bd1e70c245a6b88406b"
+    },
+    {
+      "repo": "microsoft/vscode",
+      "revision": "452dc041c7cd2b976dd702f11b39de7a005c0703"
+    },
+    {
+      "repo": "godotengine/godot",
+      "revision": "a7f39f70ebe0a8a03018e136473c2d10f0d344a7"
+    },
+    {
+      "repo": "rust-lang/rust",
+      "revision": "70768175a70da999036e6f8fbdcc5b5aeba79822"
+    },
+    {
+      "repo": "pytorch/pytorch",
+      "revision": "27a9873dd2f21bc6c311559e60a22b1cdb01f3a1"
+    },
+    {
+      "repo": "ollama/ollama",
+      "revision": "f15458bf676886a48e2d8792f8cf6735fae19794"
+    },
+    {
+      "repo": "huggingface/transformers",
+      "revision": "009fb874db3ee167e97c06a00507de05bd156938"
+    },
+    {
+      "repo": "ggml-org/llama.cpp",
+      "revision": "e5d71b5898c758d9eb3f5a1ab464c41848afb9e7"
+    },
+    {
+      "repo": "ray-project/ray",
+      "revision": "a41ed9016f85b0bc05810c0898438d7ec381ba75"
+    },
+    {
+      "repo": "vllm-project/vllm",
+      "revision": "e35ab41175cb6e8d11b00fa041bc8e0118a00a04"
+    },
+    {
+      "repo": "redis/redis",
+      "revision": "41eb2cb372fb7b90b72004f4fe455a0195823f59"
+    },
+    {
+      "repo": "etcd-io/etcd",
+      "revision": "2288f7472b9cc2380ca54c5f57b0aa3635e4bdb1"
+    },
+    {
+      "repo": "ClickHouse/ClickHouse",
+      "revision": "5fd3ae8e7842ac57a72c9a187de2026fa0e71db0"
+    },
+    {
+      "repo": "duckdb/duckdb",
+      "revision": "7a68f047540d2ffe0d48695daedbecb4da108a69"
+    },
+    {
+      "repo": "pingcap/tidb",
+      "revision": "e237fcccf7655fd365a7bc23e17953fb7b64c7b4"
+    },
+    {
+      "repo": "cockroachdb/cockroach",
+      "revision": "11147ab57483aac4cbd8bf18193ff0492f409db6"
+    }
+  ],
+  "relations": [
+    {
+      "id": "freebsd-to-llvm",
+      "from": "freebsd/freebsd-src",
+      "to": "llvm/llvm-project",
+      "kind": "vendored",
+      "file": "contrib/llvm-project"
+    },
+    {
+      "id": "definitelytyped-to-typescript",
+      "from": "DefinitelyTyped/DefinitelyTyped",
+      "to": "microsoft/TypeScript",
+      "kind": "manifest",
+      "file": "package.json",
+      "line": 42,
+      "text": "\"typescript\": \"<7\""
+    },
+    {
+      "id": "vscode-to-typescript",
+      "from": "microsoft/vscode",
+      "to": "microsoft/TypeScript",
+      "kind": "manifest",
+      "file": "package.json",
+      "line": 268,
+      "text": "\"typescript\": \"npm:@typescript/typescript6@^6.0.2\","
+    },
+    {
+      "id": "rust-to-llvm-fork",
+      "from": "rust-lang/rust",
+      "to": "rust-lang/llvm-project",
+      "kind": "submodule",
+      "file": ".gitmodules",
+      "line": 26,
+      "text": "path = src/llvm-project"
+    },
+    {
+      "id": "rust-to-gcc-fork",
+      "from": "rust-lang/rust",
+      "to": "rust-lang/gcc",
+      "kind": "submodule",
+      "file": ".gitmodules",
+      "line": 47,
+      "text": "path = src/gcc"
+    },
+    {
+      "id": "clickhouse-to-llvm-fork",
+      "from": "ClickHouse/ClickHouse",
+      "to": "ClickHouse/llvm-project",
+      "kind": "submodule",
+      "file": ".gitmodules",
+      "line": 147,
+      "text": "path = contrib/llvm-project"
+    },
+    {
+      "id": "ollama-to-llamacpp",
+      "from": "ollama/ollama",
+      "to": "ggml-org/llama.cpp",
+      "kind": "version_pin",
+      "file": "LLAMA_CPP_VERSION",
+      "line": 1,
+      "text": "b13448"
+    },
+    {
+      "id": "transformers-to-pytorch",
+      "from": "huggingface/transformers",
+      "to": "pytorch/pytorch",
+      "kind": "manifest",
+      "file": "setup.py",
+      "line": 143,
+      "text": "\"torch>=2.6\","
+    },
+    {
+      "id": "vllm-to-pytorch",
+      "from": "vllm-project/vllm",
+      "to": "pytorch/pytorch",
+      "kind": "manifest",
+      "file": "pyproject.toml",
+      "line": 10,
+      "text": "\"torch == 2.14.0\","
+    },
+    {
+      "id": "vllm-to-transformers",
+      "from": "vllm-project/vllm",
+      "to": "huggingface/transformers",
+      "kind": "manifest",
+      "file": "requirements/common.txt",
+      "line": 11,
+      "text": "transformers >= 5.18.0, < 5.28.0"
+    },
+    {
+      "id": "tidb-to-cockroachdb-org",
+      "from": "pingcap/tidb",
+      "to": "cockroachdb",
+      "kind": "manifest",
+      "match": "org",
+      "file": "go.mod",
+      "line": 43,
+      "text": "github.com/cockroachdb/errors v1.11.3"
+    },
+    {
+      "id": "tidb-to-etcd",
+      "from": "pingcap/tidb",
+      "to": "etcd-io/etcd",
+      "kind": "manifest",
+      "file": "go.mod",
+      "line": 145,
+      "text": "go.etcd.io/etcd/client/v3 v3.5.15"
+    },
+    {
+      "id": "tidb-to-pebble",
+      "from": "pingcap/tidb",
+      "to": "cockroachdb/pebble",
+      "kind": "manifest",
+      "file": "go.mod",
+      "line": 44,
+      "text": "github.com/cockroachdb/pebble "
+    },
+    {
+      "id": "cockroach-to-pebble",
+      "from": "cockroachdb/cockroach",
+      "to": "cockroachdb/pebble",
+      "kind": "manifest",
+      "file": "go.mod",
+      "line": 142,
+      "text": "github.com/cockroachdb/pebble "
+    },
+    {
+      "id": "etcd-to-bbolt",
+      "from": "etcd-io/etcd",
+      "to": "etcd-io/bbolt",
+      "kind": "manifest",
+      "file": "server/go.mod",
+      "line": 25,
+      "text": "go.etcd.io/bbolt "
+    },
+    {
+      "id": "etcd-to-raft",
+      "from": "etcd-io/etcd",
+      "to": "etcd-io/raft",
+      "kind": "manifest",
+      "file": "server/go.mod",
+      "line": 30,
+      "text": "go.etcd.io/raft/v3 "
+    },
+    {
+      "id": "plotly-to-typescript",
+      "from": "plotly/plotly.js",
+      "to": "microsoft/TypeScript",
+      "kind": "manifest",
+      "file": "package.json",
+      "line": 174,
+      "text": "\"typescript\": \"^7.0.2\","
+    },
+    {
+      "id": "next-to-typescript",
+      "from": "vercel/next.js",
+      "to": "microsoft/TypeScript",
+      "kind": "manifest",
+      "file": "package.json",
+      "line": 309,
+      "text": "\"typescript\": \"npm:@typescript/typescript6@6.0.2\","
+    },
+    {
+      "id": "nextjs-to-node",
+      "from": "vercel/next.js",
+      "to": "nodejs/node",
+      "pending": "Declared at package.json:325 (engines.node \">=20.9.0\"). check-org at 794eea4 cannot measure it: a node-semver runtime pin resolved only by the operator map is identityVerified=false (org-scan.mjs conventionalRuntimePin), so it never joins and would be reported missed. Real relation (dataset v2 runtime_dependency), not scanner-measurable."
+    },
+    {
+      "id": "kibana-to-node",
+      "from": "elastic/kibana",
+      "to": "nodejs/node",
+      "pending": "Declared at package.json:76 (engines.node 24.24.0) and .nvmrc:1. Same reason as nextjs-to-node: node-semver pin, operator-map identity only, identityVerified=false at 794eea4."
+    },
+    {
+      "id": "vscode-to-node",
+      "from": "microsoft/vscode",
+      "to": "nodejs/node",
+      "pending": "Declared at .nvmrc:1 (24.23.0). Same reason as nextjs-to-node: node-semver pin, operator-map identity only, identityVerified=false at 794eea4."
+    },
+    {
+      "id": "tensorflow-to-llvm",
+      "from": "tensorflow/tensorflow",
+      "to": "llvm/llvm-project",
+      "pending": "The only declaration is a Bazel tf_http_archive in third_party/llvm_openmp/workspace.bzl:21-27 (llvmorg-10.0.1 openmp source, sha256-pinned). The scanner has no Bazel reader and the directory carries no upstream README marker, so no edge is emitted. Needs a Bazel .bzl reader before it can be measured."
+    },
+    {
+      "id": "chromium-to-llvm",
+      "from": "chromium/chromium",
+      "to": "llvm/llvm-project",
+      "pending": "referenceOnly: a full chromium checkout is out of scope for the organization replay. The declaration is DEPS:1429-1432 (third_party/libc++/src checked out from llvm/llvm-project/libcxx.git at Var('libcxx_revision')) and the pin is DEPS:582 libcxx_revision = 96ad55c7c7b51eba932416c8cd286771a9c33a3e; prebuilt clang, libclang and libc source are DEPS:954, 1167 and 1441. Verified to resolve at the pinned chromium revision."
+    },
+    {
+      "id": "chromium-to-node",
+      "from": "chromium/chromium",
+      "to": "nodejs/node",
+      "pending": "referenceOnly: same reason as chromium-to-llvm. The declaration is DEPS:864-867 (src/third_party/node/linux with dep_type gcs and bucket chromium-nodejs) under the comment at DEPS:860; the other three platform blocks are DEPS:882, 896 and 910. Verified to resolve at the pinned chromium revision."
+    },
+    {
+      "id": "chromium-to-v8",
+      "from": "chromium/chromium",
+      "to": "v8/v8",
+      "pending": "referenceOnly: chromium is not scanned. DEPS:3380 checks out v8/v8 from chromium_git at Var('v8_revision'). Source-verified at the pinned chromium revision; destination is outside the roster."
+    },
+    {
+      "id": "chromium-to-angle",
+      "from": "chromium/chromium",
+      "to": "google/angle",
+      "pending": "referenceOnly: chromium is not scanned. DEPS:2096-2097 (src/third_party/angle from angle/angle.git at Var('angle_revision'), pin at DEPS:348). Source-verified at the pinned chromium revision; destination is outside the roster."
+    },
+    {
+      "id": "firefox-to-webrtc",
+      "from": "mozilla-firefox/firefox",
+      "to": "webrtc-mirror/webrtc",
+      "kind": "vendored",
+      "pending": "Vendored tree third_party/libwebrtc/ is a vendor base that is not an immutable external checkout, so there is no pinned destination to join. Source-level only.",
+      "file": "third_party/libwebrtc/"
+    }
+  ],
+  "negatives": [
+    {
+      "id": "no-typescript-to-plotly",
+      "from": "microsoft/TypeScript",
+      "to": "plotly/plotly.js",
+      "kind": "manifest",
+      "file": "package.json"
+    },
+    {
+      "id": "no-typescript-to-next",
+      "from": "microsoft/TypeScript",
+      "to": "vercel/next.js",
+      "kind": "manifest",
+      "file": "package.json"
+    },
+    {
+      "id": "no-etcd-to-tidb",
+      "from": "etcd-io/etcd",
+      "to": "pingcap/tidb",
+      "kind": "manifest",
+      "file": "go.mod"
+    },
+    {
+      "id": "no-cockroach-to-tidb",
+      "from": "cockroachdb/cockroach",
+      "to": "pingcap/tidb",
+      "kind": "manifest",
+      "file": "go.mod"
+    },
+    {
+      "id": "no-plotly-to-next",
+      "from": "plotly/plotly.js",
+      "to": "vercel/next.js",
+      "kind": "manifest",
+      "file": "package.json"
+    },
+    {
+      "id": "no-next-to-plotly",
+      "from": "vercel/next.js",
+      "to": "plotly/plotly.js",
+      "kind": "manifest",
+      "file": "package.json"
+    },
+    {
+      "id": "no-tidb-to-cockroach",
+      "from": "pingcap/tidb",
+      "to": "cockroachdb/cockroach",
+      "kind": "manifest",
+      "file": "go.mod"
+    },
+    {
+      "id": "no-cockroach-to-etcd",
+      "from": "cockroachdb/cockroach",
+      "to": "etcd-io/etcd",
+      "kind": "manifest",
+      "file": "go.mod"
+    },
+    {
+      "id": "no-gcc-to-llvm",
+      "from": "gcc-mirror/gcc",
+      "to": "llvm/llvm-project",
+      "kind": "vendored",
+      "pending": "Dataset finding: independent compiler codebases, no shared or vendored source (status not_fully_verified: no full tree audit of either repo). At the pin gcc-mirror/gcc has no .gitmodules. Not evaluable by check-org today: gcc has no dependency manifest and negatives are only scored on manifests."
+    },
+    {
+      "id": "no-duckdb-to-clickhouse",
+      "from": "duckdb/duckdb",
+      "to": "ClickHouse/ClickHouse",
+      "kind": "vendored",
+      "pending": "Dataset finding: duckdb third_party/ (29 entries) and ClickHouse contrib/ do not contain each other (status verified_no_relation). Not evaluable by check-org today: the claim is about vendored trees, negatives are only scored on manifests."
+    },
+    {
+      "id": "no-pytorch-to-tensorflow",
+      "from": "pytorch/pytorch",
+      "to": "tensorflow/tensorflow",
+      "kind": "submodule",
+      "pending": "Dataset finding: no vendoring in either direction; .gitmodules and third_party trees list unrelated upstreams (status verified_no_relation). Not evaluable by check-org today: the claim covers submodules and vendored trees."
+    },
+    {
+      "id": "no-godot-to-llvm",
+      "from": "godotengine/godot",
+      "to": "llvm/llvm-project",
+      "kind": "vendored",
+      "pending": "The dataset finding covers every one of the 32 repos (godot thirdparty/README.md catalogues vendored upstreams and none of the 32 appear). The corpus records the single strongest pair: llvm/llvm-project is the most vendored target in the set (four relations). At the pin godotengine/godot has no .gitmodules. Not evaluable by check-org today: vendored claim, godot has no dependency manifest."
+    },
+    {
+      "id": "no-linux-to-llvm",
+      "from": "torvalds/linux",
+      "to": "llvm/llvm-project",
+      "kind": "vendored",
+      "pending": "The dataset finding covers every one of the 32 repos (no submodules, no in-tree import found; status not_fully_verified for the in-tree case). Recorded as the llvm/llvm-project pair for the same reason as no-godot-to-llvm. At the pin torvalds/linux has no .gitmodules and no root manifest. Not evaluable by check-org today: submodule/vendored claim, linux has no dependency manifest."
+    }
+  ],
+  "dependencyMap": {
+    "schemaVersion": 1,
+    "entries": {
+      "go.etcd.io/etcd/client/v3": {
+        "repo": "etcd-io/etcd"
+      },
+      "rust-lang/llvm-project": {
+        "repo": "rust-lang/llvm-project",
+        "upstream": "llvm/llvm-project"
+      },
+      "ClickHouse/llvm-project": {
+        "repo": "ClickHouse/llvm-project",
+        "upstream": "llvm/llvm-project"
+      },
+      "contrib/llvm-project": {
+        "repo": "llvm/llvm-project"
+      },
+      "LLAMA_CPP_VERSION": {
+        "repo": "ggml-org/llama.cpp"
+      },
+      "node": {
+        "repo": "nodejs/node"
+      },
+      "torch": {
+        "repo": "pytorch/pytorch"
+      },
+      "transformers": {
+        "repo": "huggingface/transformers"
+      },
+      "typescript": {
+        "repo": "microsoft/TypeScript"
+      },
+      "go.etcd.io/bbolt": {
+        "repo": "etcd-io/bbolt"
+      },
+      "go.etcd.io/raft/v3": {
+        "repo": "etcd-io/raft"
+      }
+    }
+  }
+}
