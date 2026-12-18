@@ -61,21 +61,19 @@ function record(r) {
     const recovered = JSON.parse(readFileSync(saved, 'utf8'));
     if (recovered.scanner === scanner && recovered.contract === contract && recovered.revision === r.revision && existsSync(compact(r))) return;
   }
+  const reuse = process.env.INFRA_GOLDEN_RECOVER_REPO === r.repo && process.env.INFRA_GOLDEN_RECOVER_ROOT;
   const capacity = statfsSync(root);
-  assert.ok(capacity.bavail * capacity.bsize >= 2 * 1024 ** 3, 'less than 2 GiB available for a full checkout');
-  const full = mkdtempSync(resolve(root, 'active-full-'));
-  try {
-    const reuse = process.env.INFRA_GOLDEN_RECOVER_REPO === r.repo && process.env.INFRA_GOLDEN_RECOVER_ROOT;
-    if (reuse) {
+  assert.ok(capacity.bavail * capacity.bsize >= (reuse ? 256 * 1024 ** 2 : 2 * 1024 ** 3),
+    'insufficient free disk for checkout or local evidence retention');
+  const full = reuse ? realpathSync(reuse) : mkdtempSync(resolve(root, 'active-full-'));
+  if (reuse) {
       // A recovery path must be a disposable checkout created by this runner.
-      const candidate = realpathSync(reuse);
-      assert.ok(candidate.startsWith(root + '/active-full-') &&
-        git(candidate, ['rev-parse', 'HEAD']) === r.revision &&
-        git(candidate, ['status', '--porcelain', '--untracked-files=all']) === '');
-      git(candidate, ['config', 'uploadpack.allowFilter', 'true']);
-      git(candidate, ['config', 'uploadpack.allowAnySHA1InWant', 'true']);
-      acquire(full, r, undefined, candidate);
-    } else acquire(full, r);
+    assert.ok(full.startsWith(root + '/active-full-') &&
+      git(full, ['rev-parse', 'HEAD']) === r.revision &&
+      git(full, ['status', '--porcelain', '--untracked-files=all']) === '');
+  }
+  try {
+    if (!reuse) acquire(full, r);
     const s = scanRepository(full, r.repo.toLowerCase(), 'Golden corpus', { includeDependencies: true, dependencyMap: corpus.dependencyMap });
     assert.equal(s.scanMeta?.commitSha, r.revision, 'full worktree did not produce pinned scan metadata');
     assert.ok(s.dependencies?.edges && s.dependencies?.nodes, 'no dependency result');
@@ -99,7 +97,7 @@ function record(r) {
     renameSync(saved + '.tmp', saved);
     console.error('recorded ' + r.repo);
   } finally {
-    if (existsSync(full)) rmSync(full, { recursive: true, force: true });
+    if ((!reuse || existsSync(saved)) && existsSync(full)) rmSync(full, { recursive: true, force: true });
   }
 }
 const byRepo = new Map(corpus.repositories.map(r => [r.repo, r]));

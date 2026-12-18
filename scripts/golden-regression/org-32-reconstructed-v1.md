@@ -65,3 +65,31 @@ Studio files to CRLF, so the scanner correctly declines their pinned
 provenance. This preparation does not weaken byte verification or change
 global Git settings. Compact evidence objects are transferred from the local
 full clone before it is removed, not downloaded a second time.
+
+For a large checkout whose single Git request times out, use the optional
+Python standard-library helper on a dedicated disposable directory. It resumes
+from already fetched pinned objects, retries transient requests, narrows
+failed batches, and checks out **offline** only after every tracked blob is
+present. It does not reduce the input surface:
+
+```sh
+python3 scripts/golden-regression/hydrate-org-checkout.py \
+  SCRATCH/active-full-chromium chromium/chromium 76fa3c1782406c63308c70b54f228fd39c7aaa71
+INFRA_GOLDEN_RECOVER_REPO=chromium/chromium \
+INFRA_GOLDEN_RECOVER_ROOT=SCRATCH/active-full-chromium \
+  node scripts/golden-regression/replay-org-batched.mjs SCRATCH chromium/chromium
+```
+
+If worktree materialization would not fit, set
+`INFRA_HYDRATE_OBJECTS_ONLY=1` during downloads and perform the exact offline
+checkout after freeing space. An object-only directory is not a validated
+scan. The recovery option accepts only a clean, pinned disposable worktree
+under the runner's scratch directory.
+
+## Verified replay
+
+The December 18 replay [receipt](org-32-reconstructed-v1.receipt.json) records
+32/32 pinned repositories, 11/11 measured relations, 7/7 clear scoped controls,
+zero invalid citations, and five explicitly pending cases. The 1,181 extra
+edges are unscored. This verifies the reconstructed benchmark, not the
+original historical acceptance set.
