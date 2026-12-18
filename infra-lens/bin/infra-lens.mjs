@@ -49,7 +49,7 @@ import { goCallSnapshot } from "../src/go-call-snapshot.mjs";
 import { discoverRepository } from "../src/repo-discovery.mjs";
 import { validateEvidence } from "../src/evidence-integrity.mjs";
 
-import { scanOrganization } from "../src/org-scan.mjs";
+import { formatUnmatchedSummary, scanOrganization } from "../src/org-scan.mjs";
 import { chromiumSpec } from "../src/chromium-spec.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -148,7 +148,7 @@ function parseCliArgs(argv) {
         flags[raw.slice(0, eqIdx)] = raw.slice(eqIdx + 1);
       } else {
         const next = argv[i + 1];
-        const scanSwitch = ["include-excerpts", "includeExcerpts", "include-vendored", "includeVendored", "include-dependencies", "includeDependencies"].includes(raw);
+        const scanSwitch = ["include-excerpts", "includeExcerpts", "include-vendored", "includeVendored", "include-dependencies", "includeDependencies", "include-non-architecture"].includes(raw);
         if (!next || next.startsWith("--") || (scanSwitch && positionals.length === 1 && parseBoolFlag(next) === undefined)) {
           flags[raw] = true;
         } else {
@@ -259,7 +259,7 @@ function printHelp() {
     "  tickets             [--format json|jira-csv|linear-csv|md] [--owner operator|maintainer|reviewer] [--scope deployment|upstream|review] [--work-type verification|hardening|defect|review] [--sev ...] [--repo ...] [--from|--fromEnv <A> --to|--toEnv <B>] [--out <file>]",
     "  self-hosted         Inspect self-hosted/bare-metal playbook & cloud graduation triggers",
     `  scan [repoPath]     [--repoPath <dir>] [--name|--projectName <project>] [--org|--orgName <org>] [--kind ${VALID_REPO_KINDS.join("|")}] [--include-excerpts] [--include-vendored] [--include-dependencies] [--dependency-map <trusted.json>] [--save] [--state <dir>] [--since <prev.json>] [--out <spec.json>]`,
-    "  scan-org           --inventory <file.json> [--out <spec.json>] Join static dependencies from local checkouts",
+    "  scan-org           --inventory <file.json> [--include-non-architecture] [--out <spec.json>] Join static dependencies from local checkouts",
     "  scan <repoPath> --mode firefox-build --revision <commit> [--build-file <path> --build-target <path>] [--out <spec.json>] Pinned Firefox build slice",
     "  repo-discover <repoPath> [--revision <commit>] Inventory pinned build-file and workspace signals as JSON",
     `  go-resolve          (--catalog <file.json> | --inventory <file.json>) [--from <catalog-id>] [--to <versioned-id>] [--import <exact-go-package>] [--symbol <exported-func>] [--snapshot] [--out <report.json>]`,
@@ -672,8 +672,11 @@ try {
         throw Error("Pass --inventory <file.json> with local Git checkouts.");
       }
       const location = resolve(merged.inventory);
-      const result = scanOrganization(JSON.parse(readFileSync(location, "utf8")), dirname(location));
-      const json = JSON.stringify(result, null, 2) + "\n";
+      const result = scanOrganization(JSON.parse(readFileSync(location, "utf8")), dirname(location), {
+        includeNonArchitecture: parseBoolFlag(merged["include-non-architecture"], false),
+      });
+      if (!merged.json && !merged.ndjson) process.stderr.write(formatUnmatchedSummary(result.org.unmatchedSummary));
+      const json = JSON.stringify(result, null, merged.ndjson ? 0 : 2) + "\n";
       if (merged.out) {
         const output = resolve(merged.out);
         mkdirSync(dirname(output), { recursive: true });

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { isUtf8 } from "node:buffer";
-import { pinPath, manifestPath, isSetupDeclaration, readDependencyDeclarations } from "./dependency-inputs.mjs";
+import { pinPath, manifestPath, isSetupDeclaration, vendorModulesPath, readDependencyDeclarations } from "./dependency-inputs.mjs";
 
 const repoId = /^[\w-]+\/[\w.-]+$/u;
 const gitOid = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
@@ -31,6 +31,30 @@ function githubRepo(value, module = false) {
     : /^(?:(?:https?|git):\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)([\w-]+\/[\w.-]+)\/?$/iu.exec(value);
   const repo = match?.[1].replace(/\.git$/u, "");
   return validRepo(repo) ? repo : null;
+}
+
+const safeRef = value => typeof value === "string" && value.length <= 160 &&
+  /^[\w.-]+(?:\/[\w.-]+)*$/u.test(value) && !value.includes("..") &&
+  value.split("/").every(part => !part.startsWith(".") && !part.endsWith(".") && !part.endsWith(".lock"));
+
+function directGitEvidence(record) {
+  const {source, url, invalid, ref, branch, tag, rev} = record.directGit;
+  // Never emit raw URL userinfo or query strings, including from decoded JSON values.
+  if (!safeQuote(url) || url.includes("?") ||
+      /^(?!git@github\.com:)[^/\s@]+@[^/\s:]+:/iu.test(url) ||
+      /#(?!egg=[\w.-]+$)[^#]*=/u.test(url)) return null;
+  const pip = source === "pip-vcs" || source === "pep508-direct";
+  const matched = pip ? /^(git\+(?:(?:https?|git):\/\/|ssh:\/\/git@)[^/@#]+\/[^/@#]+\/[^/@#]+)(?:@([^#]+))?(?:#(.*))?$/u.exec(url) : null;
+  const egg = /^egg=([\w.-]+)$/u.exec(matched?.[3] ?? "")?.[1];
+  const requestedRef = pip ? matched?.[2] : ref;
+  const supported = !invalid && (!pip || matched && (!matched[3] || egg)) &&
+    (requestedRef === undefined || safeRef(requestedRef));
+  const explicitRepo = supported ? githubRepo(pip ? matched[1].slice(4) : url) : null;
+  const repoName = explicitRepo?.split("/")[1];
+  return {explicitRepo, evidenceSource: source, missingReason: "unsupported-direct-git-reference",
+    ...(safeRef(requestedRef) ? {ref: requestedRef} : {}),
+    ...(safeRef(branch) ? {branch} : {}), ...(safeRef(tag) ? {tag} : {}), ...(safeRef(rev) ? {rev} : {}),
+    ...(egg ? {egg, ...(repoName && egg.toLowerCase() !== repoName.toLowerCase() ? {eggMismatch: true} : {})} : {})};
 }
 
 function prepareMap(map) {
@@ -62,6 +86,28 @@ function directoryExists(root, path) {
     }
     return readdirSync(current).some(name => name !== ".git");
   } catch { return false; }
+}
+
+function originRepo(root) {
+  try {
+    const git = args => execFileSync("git", ["--no-replace-objects", "-c", "core.fsmonitor=false", "-C", root, ...args], {
+      timeout: 3000, maxBuffer: 8192, windowsHide: true, stdio: ["ignore", "pipe", "ignore"],
+      encoding: "utf8", env: {...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/iu.test(key))),
+        GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0"},
+    });
+    if (git(["rev-parse", "--is-inside-work-tree", "--show-prefix"]) !== "true\n\n") return null;
+    const [url, trailing, ...rest] = git(["config", "--local", "--no-includes", "--null", "--get-all", "remote.origin.url"]).split("\0");
+    return trailing === "" && !rest.length ? githubRepo(/^github\.com\/[\w-]+\/[\w.-]+\/?$/iu.test(url) ? "https://" + url : url) : null;
+  } catch { return null; }
+}
+
+function githubSibling(origin, url) {
+  if (!origin || !url) return null;
+  // Git treats the remote repo name as the last directory component:
+  // ../x is a sibling, whereas ./x is below the repository, not the owner.
+  const m = /^\.\.\/([\w.-]+)\/?$/u.exec(url);
+  const repo = m && origin.split("/")[0] + "/" + m[1].replace(/\.git$/u, "");
+  return validRepo(repo) ? repo : null;
 }
 
 function gitlinks(root, commit) {
@@ -124,6 +170,17 @@ export function dependencyCollector(root, map) {
   function inspect(path, text, vendor) {
     if (text.length > 2 * 1024 * 1024) return;
     if (path === ".gitmodules") { submodules = readSubmodules(text); return; }
+    if (path === vendorModulesPath) {
+      for (const record of readDependencyDeclarations(path, text)) {
+        if (record.sites.every(site => safeQuote(site.text))) {
+          declarations.push({...record,
+            explicitRepo: record.vendorReplacements ? null : githubRepo(record.declared, true),
+            evidenceSource: "vendor-modules-txt",
+            missingReason: record.vendorReplacements ? "vendor-module-replacement-unresolved" : undefined});
+        }
+      }
+      return;
+    }
     const dir = path.slice(0, path.lastIndexOf("/"));
     if (vendor || (directVendorPath.test(dir) && /^(?:README|LICENSE)(?:\.[\w.-]+)?$/iu.test(basename(path)))) {
       if (directVendorPath.test(dir) || vendor?.path === dir && vendorPath.test(dir)) {
@@ -142,14 +199,20 @@ export function dependencyCollector(root, map) {
     }
     if (manifestPath.test(path) || pinPath.test(path) || isSetupDeclaration(path)) {
       for (const record of readDependencyDeclarations(path, text)) {
-        if (!record.sites.some(site => !safeQuote(site.text))) declarations.push(record);
+        if (record.sites.some(site => !safeQuote(site.text))) continue;
+        if (record.directGit) {
+          const proof = directGitEvidence(record);
+          if (!proof) continue;
+          declarations.push({...record, ...proof});
+        } else declarations.push(record);
       }
     }
   }
 
-  function finish(trees, commit) {
+  function finish(trees, commit, skipped = []) {
     const {links, status} = gitlinks(root, commit);
     const results = [...declarations];
+    let origin;
     for (const path of [...new Set([...submodules.keys(), ...links.keys()])].sort(compare)) {
       const fields = submodules.get(path);
       const urlField = fields?.get("url");
@@ -159,10 +222,13 @@ export function dependencyCollector(root, map) {
       const branchField = fields?.get("branch");
       const branch = branchField && safeQuote(branchField.site.text) ? branchField.value : null;
       const sites = [pathSite, url ? urlField.site : null, branch ? branchField.site : null].filter(Boolean);
-      const explicitRepo = githubRepo(url);
+      const absoluteRepo = githubRepo(url);
+      const derivedRepo = !absoluteRepo && url?.startsWith("../") ? githubSibling(origin ??= originRepo(root) ?? false, url) : null;
+      const explicitRepo = absoluteRepo || derivedRepo;
       results.push({kind: "submodule", declared: url ?? path, path, url: explicitRepo ? `https://github.com/${explicitRepo}` : url,
         branch, revision: links.get(path) ?? null,
         hasWorkingTree: directoryExists(root, path), explicitRepo, sites,
+        ...(derivedRepo ? {evidenceSource: "gitmodules-relative", originRepo: origin} : {}),
         missingReason: fields ? (url ? "unsupported-submodule-url" : "no-safe-submodule-url")
           : submodules.has(path) ? "ambiguous-gitmodules-entry" : "gitlink-without-gitmodules-entry"});
     }
@@ -176,19 +242,20 @@ export function dependencyCollector(root, map) {
       const doc = new Set(docMarkers.map(marker => marker.repo.toLowerCase())).size === 1 ? docMarkers[0] : null;
       results.push({kind: "vendored", declared: path, path,
         explicitRepo: submodule?.explicitRepo || doc?.repo,
-        evidenceSource: submodule?.explicitRepo ? "gitmodules" : doc?.repo ? "upstream-documentation" : undefined,
+        evidenceSource: submodule?.explicitRepo ? submodule.evidenceSource ?? "gitmodules" : doc?.repo ? "upstream-documentation" : undefined,
         sites: [ ...(submodule?.explicitRepo ? submodule.sites : doc ? [doc.site] : []),
           {file: path, line: null, text: path, kind: "directory", origin: "working-tree"}], hasWorkingTree: true});
     }
 
     const nodesById = new Map(), edges = [], nameMatches = [];
     for (const record of results) {
-      const {explicitRepo, evidenceSource, missingReason, hasWorkingTree, ...edge} = record;
+      const {explicitRepo, evidenceSource, missingReason, hasWorkingTree, directGit, ...edge} = record;
       const evidenceRepo = record.override ? githubRepo(record.override.target, true) : explicitRepo || (record.kind === "manifest" && record.scope === "require" &&
         record.sites[0].file.endsWith("go.mod") ? githubRepo(record.declared, true) : null);
       const mapKey = [evidenceRepo, record.declared].find(key => mapping.has(key));
       // An unpaired gitlink is unresolved, even if an unrelated map key happens to match its path.
-      const allowedMap = !record.override && (record.kind !== "submodule" || Boolean(record.url));
+      const allowedMap = record.scope !== "vendor-modules-txt" && !record.override &&
+        (!directGit || Boolean(evidenceRepo)) && (record.kind !== "submodule" || Boolean(record.url));
       const mapped = allowedMap ? mapping.get(mapKey) : null;
       const compatible = !evidenceRepo || (mapped && mapped.repo.toLowerCase() === evidenceRepo.toLowerCase());
       const repo = evidenceRepo || mapped?.repo || null;
@@ -202,7 +269,7 @@ export function dependencyCollector(root, map) {
       } : {source: "unresolved", confidence: "none", match: null, reason: record.override?.ambiguous ? "go-mod-ambiguous-replacement" : record.override?.local ? "go-mod-local-override"
         : record.override ? "go-mod-unsupported-replacement" : missingReason || "no-supported-canonical-identity"};
       // A basename can be useful for review, but cannot establish canonical identity.
-      if (!repo && record.kind === "vendored") {
+      if (!repo && record.kind === "vendored" && record.scope !== "vendor-modules-txt") {
         nameMatches.push({path: record.path, name: basename(record.path), confidence: "medium"});
       }
       const key = repo ? ["repo", repo.toLowerCase()] : ["unresolved", record.declared, ...(record.override ? [record.override] : [])];
@@ -215,9 +282,16 @@ export function dependencyCollector(root, map) {
         if (node.upstream) node.upstreamDisputed = true;
         node.upstream = node.upstreamDisputed ? null : upstream;
       }
-      edges.push({...edge, to: id, identity, ...(hasWorkingTree !== undefined ? {hasWorkingTree} : {})});
+      edges.push({...edge, dependencyClass: dependencyClass({...edge, directGit}), to: id, identity, ...(hasWorkingTree !== undefined ? {hasWorkingTree} : {})});
     }
-    return {schemaVersion: 1, mapSha256: createHash("sha256").update(JSON.stringify([...mapping]
+    const nestedGitmodules = skipped.filter(x => x.reason === "nested-gitmodules-not-owner").map(item => {
+      const ownerPath = [...links.keys()].filter(path => item.path.startsWith(path + "/"))
+        .sort((a,b) => b.length - a.length)[0];
+      const owner = ownerPath ? submoduleByPath.get(ownerPath) : null;
+      return {path: item.path, reason: item.reason,
+        ...(ownerPath ? {ownerPath, ownerRepo: owner?.explicitRepo ?? null, ownerRevision: links.get(ownerPath)} : {})};
+    });
+    return {schemaVersion: 1, ...(nestedGitmodules.length ? {nestedGitmodules} : {}), mapSha256: createHash("sha256").update(JSON.stringify([...mapping]
       .sort(([a], [b]) => compare(a,b)).map(([key, {repo, upstream}]) => [key, repo, upstream ?? null]))).digest("hex"), nodes: [...nodesById.values()].sort((a,b) => compare(a.id,b.id)),
       edges: edges.sort((a,b) => compare(a.sites[0]?.file ?? "", b.sites[0]?.file ?? "") ||
         (a.sites[0]?.line ?? 0) - (b.sites[0]?.line ?? 0) || compare(a.declared,b.declared)), nameMatches, gitlinks: status};
@@ -227,4 +301,19 @@ export function dependencyCollector(root, map) {
 
 function conflict(repo, mapped) {
   return Boolean(repo && mapped && mapped.repo.toLowerCase() !== repo.toLowerCase());
+}
+
+/** Classify what the declaration says, not what actually runs. */
+export function dependencyClass({ kind, scope, versionScheme, version, directGit }) {
+  if (kind === "submodule" || kind === "vendored" ||
+      (kind === "version_pin" && versionScheme === "upstream-revision")) return "source";
+  if (kind === "version_pin" && versionScheme === "node-semver") return "runtime-pin";
+  if (kind !== "manifest") return "unknown";
+  if (/^(?:optionalDependencies|project\.optional-dependencies\.|setup\.extras_require\.)/.test(scope ?? "")) return "optional";
+  if (/^(?:devDependencies|peerDependencies|require-dev|dev-packages|build-system\.requires|dependency-groups\.|(?:.*\.)?(?:dev|build)-dependencies$)/.test(scope ?? "")) return "build-tool";
+  if (directGit) return "source";
+  if (/^(?:dependencies|require|packages|requirements|project\.dependencies|tool\.poetry\.dependencies|setup\.install_requires)$/.test(scope ?? "")) {
+    return typeof version === "string" && /^(?:@\s*)?(?:git\+(?:https?|ssh)|git):/.test(version) ? "source" : "library";
+  }
+  return "unknown";
 }

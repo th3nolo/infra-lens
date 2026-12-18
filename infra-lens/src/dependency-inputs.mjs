@@ -56,10 +56,16 @@ function jsonDeclarations(path, text, emit) {
     cursor++;
     while (/\s/u.test(text[cursor] || "x")) cursor++;
     const quoted = /^"(?:\\[\s\S]|[^"\\])*"/u.exec(text.slice(cursor));
-    if (quoted && pkg.test(key)) output.push({declared: section === "engines" ? "node" : key,
-      version: JSON.parse(quoted[0]), kind: section === "engines" ? "version_pin" : "manifest",
-      ...(section === "engines" ? {versionScheme: "node-semver"} : {}), scope: section, line,
-      valueLine: line + (text.slice(m.index, cursor).match(/\n/gu) || []).length});
+    if (!quoted || !pkg.test(key)) continue;
+    const version = JSON.parse(quoted[0]);
+    const direct = path.endsWith("package.json") && section !== "engines"
+      ? /^(?:github:)?([\w-]+\/[\w.-]+)(?:#([^\s]+))?$/u.exec(version) : null;
+    output.push({declared: direct ? version : section === "engines" ? "node" : key,
+      version, kind: section === "engines" ? "version_pin" : "manifest",
+      ...(section === "engines" ? {versionScheme: "node-semver"} : {}),
+      ...(direct ? {directGit: {source: "npm-github-shorthand", url: "https://github.com/" + direct[1], ref: direct[2]},
+        packageName: key} : {}),
+      scope: section, line, valueLine: line + (text.slice(m.index, cursor).match(/\n/gu) || []).length});
   }
   for (const item of output) emit(item);
 }
@@ -67,6 +73,9 @@ function jsonDeclarations(path, text, emit) {
 function pep(requirement) {
   const m = /^([a-z\d][\w.-]*)(?:\[[\w. ,-]+\])?[ \t]*(.*)$/iu.exec(requirement);
   if (!m || (m[2] && !/^(?:[<>=!~;@]|\()/u.test(m[2]))) return null;
+  const git = /^@\s+(git\+[^\s;]+)(?:\s+;.*)?$/u.exec(m[2]);
+  if (git) return {declared: git[1], version: m[2], packageName: m[1],
+    directGit: {source: "pep508-direct", url: git[1]}};
   return {declared: m[1], version: m[2] || null};
 }
 
@@ -79,6 +88,23 @@ function stripTomlComment(row) {
     else if (!quote && row[i] === "#") return row.slice(0, i);
   }
   return row;
+}
+
+// Intentionally accept only unambiguous, flat inline tables for direct Git evidence.
+function cargoInline(value) {
+  const body = /^\{(.*)\}$/u.exec(value)?.[1];
+  if (body === undefined) return null;
+  const fields = new Map();
+  const field = /\s*([\w-]+)\s*=\s*(?:"([^"\\]*)"|'([^']*)'|(?:true|false)|\[(?:\s*["'][\w/-]+["']\s*,?)*\])\s*(,|$)/uy;
+  for (let at = 0; at < body.length;) {
+    if (!body.slice(at).trim()) break;
+    field.lastIndex = at;
+    const m = field.exec(body);
+    if (!m || fields.has(m[1])) return null;
+    fields.set(m[1], m[2] ?? m[3] ?? null);
+    at = field.lastIndex;
+  }
+  return fields;
 }
 
 function tomlDeclarations(path, rows, emit) {
@@ -113,6 +139,15 @@ function tomlDeclarations(path, rows, emit) {
       // Path/workspace/git dependencies still have a declaration site, but
       // their version is unknown unless it is explicitly written.
       if (!literal && !/^\{.*\}$/u.test(val)) return;
+      const fields = cargo ? cargoInline(val) : null;
+      if (fields?.has("path") && !fields.has("git")) return;
+      const git = fields?.get("git");
+      if (git) {
+        emit({declared: git, packageName: assignment[1], version: fields.get("version") ?? null,
+          directGit: {source: "cargo-git", url: git, invalid: fields.has("path"),
+            branch: fields.get("branch"), tag: fields.get("tag"), rev: fields.get("rev")}, scope: section, line});
+        return;
+      }
       emit({declared: assignment[1], version: literal ? (literal[1] ?? literal[2]) : objectVersion?.[1] ?? null, scope: section, line});
       return;
     }
@@ -183,13 +218,50 @@ function goDeclarations(rows, emit) {
   }
 }
 
+export const vendorModulesPath = "vendor/modules.txt";
+
+function vendorModules(rows, emit) {
+  const headers = [], tail = new Map();
+  let current;
+  for (const [i, row] of rows.entries()) {
+    const line = i + 1;
+    const m = /^#\s+(\S+)(?:\s+(v[\w.+-]+))?(?:\s+=>\s+(.+))?\s*$/u.exec(row);
+    if (m && pkg.test(m[1]) && (m[2] || m[3])) {
+      const replacement = m[3] ? {declared: m[3].trim(), line} : null;
+      current = m[2] ? {declared: m[1], version: m[2], line, replacement, metadata: []} : null;
+      if (current) headers.push(current);
+      else {
+        const entries = tail.get(m[1]) ?? [];
+        entries.push(replacement);
+        tail.set(m[1], entries);
+      }
+    } else if (row.startsWith("# ")) {
+      current = null;
+    } else if (current && /^##\s+explicit(?:;|$)/u.test(row)) {
+      current.metadata.push(line);
+    }
+  }
+  const modulesWithVersions = new Set(headers.map(x => x.declared));
+  for (const {declared, version, line, replacement, metadata} of headers) {
+    const replacements = [...(replacement ? [replacement] : []), ...(tail.get(declared) ?? [])];
+    emit({declared, version, line, kind: "vendored", scope: "vendor-modules-txt",
+      explicit: Boolean(metadata.length), ...(replacements.length ? {vendorReplacements: replacements} : {}),
+      relatedLines: [...metadata, ...replacements.map(x => x.line)]});
+  }
+  for (const [declared, replacements] of tail) if (!modulesWithVersions.has(declared)) {
+    emit({declared, version: null, line: replacements[0].line, kind: "vendored", scope: "vendor-modules-txt",
+      explicit: false, vendorReplacements: replacements, relatedLines: replacements.map(x => x.line)});
+  }
+}
+
 export function readDependencyDeclarations(path, text) {
   const rows = rowLines(text), declarations = [];
   const emit = ({line, valueLine = line, relatedLines = [], kind = "manifest", ...rest}) => {
     const sites = [...new Set([line, valueLine, ...relatedLines])].map(at => site(path, at, rows[at - 1]));
     declarations.push({kind, ...rest, sites});
   };
-  if (isSetupDeclaration(path)) {
+  if (path === vendorModulesPath) vendorModules(rows, emit);
+  else if (isSetupDeclaration(path)) {
     if (Buffer.byteLength(text) > 64 * 1024) return declarations;
     const result = spawnSync("python3", ["-I", "-B", setupReader], {
       input: text, cwd: tmpdir(), encoding: "utf8", timeout: 2000,
@@ -212,7 +284,14 @@ export function readDependencyDeclarations(path, text) {
         versionScheme: declared === "node" ? "node-semver" : "upstream-revision", line: idx + 1});
     }
   } else if (manifestPath.test(path)) rows.forEach((row, i) => {
-    const parsed = pep(row.trim().replace(/\s+#.*$/u, ""));
+    const requirement = row.trim().replace(/\s+#.*$/u, "");
+    const vcs = /^(?:(?:-e|--editable)\s+)?(git\+[^\s]+)$/u.exec(requirement);
+    if (vcs) {
+      emit({declared: vcs[1], version: null, directGit: {source: "pip-vcs", url: vcs[1]},
+        scope: "requirements", line: i + 1});
+      return;
+    }
+    const parsed = pep(requirement);
     if (parsed) emit({...parsed, scope: "requirements", line: i + 1});
   });
   return declarations;

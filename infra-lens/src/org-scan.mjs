@@ -1,3 +1,4 @@
+import { dependencyClass } from "./dependency-evidence.mjs";
 import { isUtf8 } from "node:buffer";
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
@@ -196,15 +197,19 @@ function parseInventory(inventory) {
   }).sort((a, b) => compare(a.id, b.id));
 }
 
-function projection(org) {
+function projection(org, includeNonArchitecture) {
   const repos = org.repos;
   const ids = new Map(repos.map((repo, index) => [repo.id, "org_repo_" + index]));
   // The topology intentionally shows the joined graph, not hundreds of unresolved
   // or external names. External evidence stays visible in the Studio ledger.
-  const edges = org.edges.filter(edge => edge.inSet).map(edge => {
-    const first = edge.sites[0];
-    const citedLine = edge.sites.find(site => Number.isSafeInteger(site.line) && site.line > 0);
-    return {
+  const edges = org.edges.filter(edge => edge.inSet).flatMap(edge => {
+    const sites = includeNonArchitecture ? edge.sites : edge.sites.filter(site =>
+      site.dependencyClass === "library" || site.dependencyClass === "source");
+    if (!sites.length) return [];
+    const first = sites[0];
+    const citedLine = sites.find(site => Number.isSafeInteger(site.line) && site.line > 0);
+    return [{
+      dependencyClasses: [...new Set(sites.map(site => site.dependencyClass))].sort(compare),
       from: ids.get(edge.from), to: ids.get(edge.to), kind: edge.kind,
       label: edge.kind + (first ? " · " + position(first) : ""),
       ...(citedLine ? { file: position(citedLine), evidence: {
@@ -213,7 +218,7 @@ function projection(org) {
         ...(citedLine.identity?.publisher ? { publisher: citedLine.identity.publisher } : {}),
       } } : first ? { evidence: { kind: "directory", file: first.file, revision: first.revision },
         reason: "Pinned directory witness. No source line or runtime relationship was evaluated." } : {}),
-    };
+    }];
   });
   const nodes = repos.map(repo => ({
     id: ids.get(repo.id), repo: repo.id, label: repo.id, sub: repo.commitSha.slice(0, 12),
@@ -228,8 +233,56 @@ function projection(org) {
   }, { force: true });
 }
 
+function summarizeUnmatched(unmatched, edges, inventoryIds) {
+  const grouped = new Map();
+  const candidates = [];
+  let failedScans = 0, inventoryCandidates = 0, unknownDestination = 0, otherRows = 0;
+  for (const [index, row] of unmatched.entries()) {
+    const evidenceReason = row.evidenceReason ?? null;
+    const key = JSON.stringify([row.reason, evidenceReason]);
+    const bucket = grouped.get(key) ?? { reason: row.reason, evidenceReason, count: 0 };
+    bucket.count++;
+    grouped.set(key, bucket);
+    if (row.reason === "scan-failed") { failedScans++; continue; }
+    if (row.reason !== "unresolved-destination") { otherRows++; continue; }
+    // Only cite inventory destinations supported by independent manifest evidence.
+    const publishers = [...new Set((row.publishers ?? []).map(p => canonical(p.repo)).filter(id => inventoryIds.has(id)))];
+    if (!publishers.length) { unknownDestination++; continue; }
+    inventoryCandidates++;
+    if (candidates.length < 50) candidates.push({ index, from: row.from, declared: row.declared, publishers });
+  }
+  const external = { edges: 0, sites: 0 }, inventoryNotScanned = { edges: 0, sites: 0 };
+  for (const edge of edges) {
+    if (edge.inSet) continue;
+    const bucket = inventoryIds.has(edge.to) ? inventoryNotScanned : external;
+    bucket.edges++;
+    bucket.sites += edge.sites.length;
+  }
+  return {
+    version: 1, total: unmatched.length,
+    byReason: [...grouped.values()].sort((a, b) => compare(a.reason, b.reason) ||
+      compare(a.evidenceReason ?? "", b.evidenceReason ?? "")),
+    failedScans, inventoryCandidates, unknownDestination, otherRows, candidates,
+    omittedCandidates: inventoryCandidates - candidates.length,
+    external, inventoryNotScanned,
+  };
+}
+
+export function formatUnmatchedSummary(summary) {
+  return [
+    `infra-lens: unmatched rows: ${summary.total}`,
+    ...summary.byReason.map(row => `  ${row.reason} / ${row.evidenceReason ?? "no evidence reason"}: ${row.count}`),
+    `  failed scans: ${summary.failedScans}`,
+    `  unresolved with inventory publisher evidence: ${summary.inventoryCandidates}`,
+    `  unresolved with unknown destination: ${summary.unknownDestination}`,
+    `  other unmatched rows: ${summary.otherRows}`,
+    `  known external destinations: ${summary.external.edges} edges / ${summary.external.sites} sites`,
+    `  known inventory destinations not scanned: ${summary.inventoryNotScanned.edges} edges / ${summary.inventoryNotScanned.sites} sites`,
+  ].join("\n") + "\n";
+}
+
 /** Scan host-authorized local checkouts and join only exact canonical repository IDs. */
-export function scanOrganization(inventory, baseDir, { scan = scanRepository } = {}) {
+export function scanOrganization(inventory, baseDir, { scan = scanRepository, includeNonArchitecture = false } = {}) {
   const entries = parseInventory(inventory);
   const scanned = new Map();
   const unmatched = [];
@@ -285,16 +338,22 @@ export function scanOrganization(inventory, baseDir, { scan = scanRepository } =
         source: "publisher-manifest", confidence: "declared", match: "exact", publisher,
       } : edge.identity;
       const constraints = {
+        ...(edge.scope === "vendor-modules-txt" ? { explicit: edge.explicit } : {}),
+        ...(edge.vendorReplacements?.length ? { vendorReplacements: edge.vendorReplacements } : {}),
         ...(edge.override ? { override: edge.override } : {}),
         ...(edge.exclusions?.length ? { exclusions: edge.exclusions } : {}),
+        ...(edge.originRepo ? { originRepo: edge.originRepo } : {}),
+        ...Object.fromEntries(["url", "ref", "tag", "rev", "packageName", "egg", "eggMismatch"]
+          .filter(field => Object.hasOwn(edge, field)).map(field => [field, edge[field]])),
       };
       const sites = (edge.sites ?? []).map(site => ({
-        ...site, revision: repo.commitSha, declared: edge.declared, version: edge.version,
+        ...site, dependencyClass: edge.dependencyClass ?? dependencyClass(edge), scope: edge.scope, revision: repo.commitSha, declared: edge.declared, version: edge.version,
         versionScheme: edge.versionScheme, pin: edge.revision, path: edge.path,
         branch: edge.branch, hasWorkingTree: edge.hasWorkingTree, identity, ...constraints,
       }));
       if (!to) {
         unmatched.push({ from: repo.id, kind: edge.kind, declared: edge.declared,
+          dependencyClass: edge.dependencyClass ?? dependencyClass(edge),
           reason: "unresolved-destination", evidenceReason: candidates.length > 1 ? "ambiguous-publisher-manifest" : edge.identity?.reason,
           ...(candidates.length > 1 ? { publishers: candidates } : {}),
           path: edge.path, pin: edge.revision, sites, ...constraints });
@@ -315,11 +374,14 @@ export function scanOrganization(inventory, baseDir, { scan = scanRepository } =
   }
   const edges = [...edgesByKey.values()].sort((a, b) => compare(key(a.from, a.to, a.kind), key(b.from, b.to, b.kind)));
   for (const edge of edges) {
+    edge.dependencyClasses = [...new Set(edge.sites.map(site => site.dependencyClass))].sort(compare);
+    edge.dependencyClass = edge.dependencyClasses.length === 1 ? edge.dependencyClasses[0] : "mixed";
     const matches = new Set(edge.sites.map(site => site.identity?.match).filter(Boolean));
     if (matches.size === 1) edge.match = [...matches][0];
   }
   const repos = [...scanned.values()].map(row => row.repo);
-  const org = { repos, edges, unmatched };
+  const unmatchedSummary = summarizeUnmatched(unmatched, edges, new Set(entries.map(entry => entry.id)));
+  const org = { repos, edges, unmatched, unmatchedSummary };
   return {
     readOnly: true, schemaVersion: "2.3.0", specVersion: "2.3", locale: "en", org,
     project: {
@@ -328,6 +390,6 @@ export function scanOrganization(inventory, baseDir, { scan = scanRepository } =
       repos: repos.map(repo => ({ name: repo.id, head: repo.commitSha })),
     },
     defaultEnv: "organization", defaultNode: repos.length ? "org_repo_0" : undefined, flowLabels: { all: "All" },
-    environments: { organization: projection(org) }, findings: [], checklist: [],
+    environments: { organization: projection(org, includeNonArchitecture) }, findings: [], checklist: [],
   };
 }

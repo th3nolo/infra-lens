@@ -1730,7 +1730,7 @@ export function scanRepository(repoPath, projectName, orgName, opts = {}) {
   }
 
   const meta = scanMetadata(revision, repoKind, overrideKind, coverage, appliedRules, rules, includeExcerpts, includeVendored);
-  const dependencies = dependencyInputs?.finish(vendored.trees, meta.commitSha);
+  const dependencies = dependencyInputs?.finish(vendored.trees, meta.commitSha, coverage.skipped);
   if (dependencies) meta.config.dependencies = {schemaVersion: dependencies.schemaVersion,
     mapSha256: dependencies.mapSha256, evidenceSha256: sha256(JSON.stringify(dependencies))};
   const scanMeta = identifyScan(meta, sourceInventory, findings, evidence, coverage);

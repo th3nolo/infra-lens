@@ -66,3 +66,35 @@ version equals the required version. Local, unsupported and ambiguous
 replacements do not resolve back to the declared upstream. This projection
 reports what the file declares; it does not evaluate go.work, build selection,
 or the result of Go's module graph resolution.
+
+### Relative and nested submodules
+
+The [Git submodule manual](https://git-scm.com/docs/git-submodule) explains that
+a sibling remote uses `../name`, not `./name`. Infra Lens resolves only sibling
+GitHub repositories here, using the checkout's single local `remote.origin.url`
+(no config includes, remote requests, or URL rewrites). The declared URL remains
+unchanged; the edge identifies the derived origin separately and uses
+`identity.source = "gitmodules-relative"`. Unlike the Git tree and gitlink, the
+local origin configuration is mutable and is not certified by the commit.
+Other hosts, parent traversal beyond the owner, and unsupported layouts stay
+unresolved unless the operator provides a separate explicit mapping.
+
+Nested `.gitmodules` files are recorded but are not opened or interpreted as
+part of their superproject. If a nested file is below a verified gitlink,
+the skipped-evidence entry identifies the gitlink and its destination when
+known. Scan that checkout independently to see its own submodules.
+
+An opt-in scan reads the exact checkout-root `vendor/modules.txt` path as Go
+vendoring evidence. It records each literal module/version header, its line,
+and any explicit metadata. An accompanying replacement (including a
+replacement-only trailer) is preserved but does not establish a canonical
+destination. Non-GitHub module declarations remain unresolved. The file is
+evidence of the vendoring declaration, not proof that all vendor bytes are
+present, authentic, or linked by a build.
+
+Manifest entries using a literal Cargo Git URL, npm GitHub shorthand, Python
+PEP 508 Git reference, or pip Git requirement can cite an explicit repository
+without a registry or checkout. Ref fields are recorded as declarations, not
+verified checkout commits. Local Cargo paths are not repository links; unsupported
+hosts stay unresolved. Git URLs with credentials or unsafe parameters are not
+quoted or exported.

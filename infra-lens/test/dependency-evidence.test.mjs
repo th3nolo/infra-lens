@@ -241,3 +241,119 @@ test("Go replacement precedence and excludes retain source evidence and fail clo
   assert.equal(org.unmatched.find(item => item.declared.endsWith("/local")).override.target, "../local");
   cites(root, deps.edges);
 });
+
+test("GitHub-only sibling resolution and nested gitmodules attribution", t => {
+  const module = (path, url) => '[submodule "' + path + '"]\n path = ' + path + '\n url = ' + url + '\n';
+  const root = fixture(t, {
+    ".gitmodules": module("backend", "../backend.git") + module("frontend", "../frontend") +
+      module("too-far", "../../outside.git") + module("below", "./child") +
+      module("absolute", "https://github.com/other-owner/absolute.git"),
+    "aaa/.gitmodules": module("invented", "https://github.com/malicious/invented"),
+    "zzz/.gitmodules": module("invented", "https://github.com/malicious/invented"),
+  });
+  git(root, "init", "--quiet");
+  git(root, "add", ".gitmodules", "aaa/.gitmodules", "zzz/.gitmodules");
+  git(root, "update-index", "--add", "--cacheinfo", "160000," + full + ",backend");
+  git(root, "commit", "--quiet", "-m", "Record submodule declarations");
+  mkdirSync(join(root, "backend"));
+  writeFileSync(join(root, "backend/.gitmodules"), module("inner", "../inner.git"));
+  const scan = () => JSON.parse(execFileSync(process.execPath, [cli, "scan", root, "--include-dependencies"],
+    {encoding: "utf8", stdio: ["ignore", "pipe", "pipe"]}));
+  for (const origin of [null, "https://other.invalid/owner/super.git", "https://token@github.com/owner/super.git",
+    "github.com/owner/super/extra", "https://github.com/owner/super.git", "git@github.com:owner/super.git"]) {
+    if (origin) git(root, "config", "remote.origin.url", origin);
+    const spec = scan();
+    const {dependencies: deps} = spec;
+    const byPath = path => deps.edges.find(x => x.path === path);
+    const known = origin?.startsWith("https://github.com/") || origin?.startsWith("git@github.com:");
+    for (const path of ["backend", "frontend"]) {
+      assert.equal(dest(deps, byPath(path)).repo, known ? "owner/" + path : null);
+      assert.equal(byPath(path).identity.source, known ? "gitmodules-relative" : "unresolved");
+      assert.equal(byPath(path).declared, "../" + path + (path === "backend" ? ".git" : ""));
+    }
+    assert.equal(byPath("backend").revision, full);
+    assert.equal(byPath("backend").originRepo, known ? "owner/super" : undefined);
+    assert.equal(byPath("too-far").identity.reason, "unsupported-submodule-url");
+    assert.equal(byPath("below").identity.reason, "unsupported-submodule-url");
+    assert.equal(dest(deps, byPath("absolute")).repo, "other-owner/absolute");
+    assert.equal(byPath("absolute").identity.source, "gitmodules");
+    assert.equal(byPath("invented"), undefined);
+    assert.equal(byPath("inner"), undefined);
+    assert.deepEqual(deps.nestedGitmodules, [
+      {path:"aaa/.gitmodules",reason:"nested-gitmodules-not-owner"},
+      {path:"backend/.gitmodules",reason:"nested-gitmodules-not-owner",ownerPath:"backend",
+        ownerRepo:known ? "owner/backend" : null,ownerRevision:full},
+      {path:"zzz/.gitmodules",reason:"nested-gitmodules-not-owner"},
+    ]);
+  }
+});
+
+test("root vendor/modules.txt proves declared vendoring without guessing replacement destinations", t => {
+  const file = "vendor/modules.txt";
+  const root = fixture(t, {
+    "go.mod": "module example.invalid/main\n",
+    "vendor/github.com/acme/vendored/README.md": "Plain vendored files.\n",
+    "fake/vendor/modules.txt": "# github.com/acme/phantom v1.0.0\n",
+  });
+  const scan = () => JSON.parse(execFileSync(process.execPath, [cli, "scan", root, "--include-dependencies"],
+    {encoding: "utf8", stdio: ["ignore", "pipe", "pipe"]}));
+  assert.deepEqual(scan().dependencies.edges, []);
+  writeFileSync(join(root,file), [
+    "# github.com/acme/vendored v1.0.0", "## explicit; go 1.24", "github.com/acme/vendored/pkg",
+    "# vanity.example/mod v2.1.0", "# github.com/acme/local v1.0.0 => ../fork",
+    "## explicit", "# github.com/acme/local => ../fork", "# github.com/acme/replaced => github.com/fork/target v1.2.0", "",
+  ].join("\n"));
+  const {dependencies: deps, project} = scan();
+  assert.equal(deps.edges.length, 4);
+  assert.ok(project.coverage.analyzed.includes(file));
+  const find = suffix => deps.edges.find(edge => edge.declared.endsWith("/" + suffix));
+  const published = find("vendored");
+  assert.equal(dest(deps, published).repo, "acme/vendored");
+  assert.equal(published.identity.source, "vendor-modules-txt");
+  assert.equal(published.kind, "vendored");
+  assert.equal(published.version, "v1.0.0");
+  assert.equal(published.explicit, true);
+  assert.deepEqual(published.sites.map(site => [site.file,site.line]), [[file,1],[file,2]]);
+  assert.equal(dest(deps, find("mod")).repo, null);
+  for (const suffix of ["local", "replaced"]) {
+    assert.equal(dest(deps, find(suffix)).repo, null);
+    assert.equal(find(suffix).identity.reason, "vendor-module-replacement-unresolved");
+    assert.ok(find(suffix).vendorReplacements.length);
+  }
+  cites(root, deps.edges);
+});
+
+test("CLI preserves direct Git declarations without inferring package or registry identities", t => {
+  const root = fixture(t, {
+    "crates/a/Cargo.toml": '[package]\nname = "a"\n\n[dependencies]\n\nfoo = { git = "https://github.com/acme/foo", branch = "main", rev = "abcd", tag = "v1" }\nbar = { git = "https://gitlab.com/acme/bar" }\n',
+    "crates/b/Cargo.toml": '[dependencies]\na = { path = "../a" }\n',
+    "package.json": '{\n"dependencies": {\n"acme/tooling": "github:acme/tooling#main",\n"short": "acme/short",\n"ordinary": "~1.0.0",\n"bad": "github:acme/nope#../main"\n}\n}\n',
+    "pyproject.toml": '[project]\ndependencies = ["acme-pkg @ git+https://github.com/acme/acme-pkg.git@v2", "other @ git+https://gitlab.com/acme/other.git"]\n',
+    "requirements-dev.txt": '-e git+https://github.com/acme/dev-pkg.git#egg=something-else\ngit+https://github.com/acme/no-egg.git\n-e git+https://secret123@github.com/acme/private.git\ngit+https://github.com/acme/private.git?auth=secret456\n',
+  });
+  const {dependencies: deps} = JSON.parse(execFileSync(process.execPath, [cli, "scan", "--include-dependencies", root],
+    {encoding: "utf8", stdio: ["ignore", "pipe", "pipe"]}));
+  const edgeTo = repo => deps.edges.find(e => dest(deps, e).repo === repo);
+  const cargo = edgeTo("acme/foo");
+  assert.equal(cargo.declared, "https://github.com/acme/foo");
+  assert.equal(cargo.identity.source, "cargo-git");
+  assert.deepEqual([cargo.branch, cargo.rev, cargo.tag, cargo.sites[0].line], ["main", "abcd", "v1", 6]);
+  assert.equal(edgeTo("acme/tooling").identity.source, "npm-github-shorthand");
+  assert.equal(edgeTo("acme/tooling").ref, "main");
+  assert.equal(edgeTo("acme/short").identity.source, "npm-github-shorthand");
+  assert.equal(edgeTo("acme/acme-pkg").identity.source, "pep508-direct");
+  assert.equal(edgeTo("acme/acme-pkg").ref, "v2");
+  assert.equal(edgeTo("acme/dev-pkg").identity.source, "pip-vcs");
+  assert.equal(edgeTo("acme/dev-pkg").eggMismatch, true);
+  assert.equal(edgeTo("acme/no-egg").identity.source, "pip-vcs");
+  assert.equal(edgeTo("acme/no-egg").dependencyClass, "source");
+  assert.equal(edgeTo("acme/tooling").dependencyClass, "source");
+  assert.equal(edgeTo("acme/nope"), undefined);
+  assert.ok(!deps.edges.some(e => e.sites[0]?.file === "crates/b/Cargo.toml"));
+  const unresolved = deps.edges.filter(e => e.declared.includes("gitlab.com"));
+  assert.equal(unresolved.length, 2);
+  assert.ok(unresolved.every(e => dest(deps, e).repo === null));
+  assert.equal(deps.edges.find(e => e.declared === "ordinary").version, "~1.0.0");
+  assert.doesNotMatch(JSON.stringify(deps), /secret123|secret456/u);
+  cites(root, deps.edges);
+});
