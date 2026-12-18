@@ -114,6 +114,62 @@
       "observedManifestCount": 1,
       "coverage": null,
       "focus": []
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "rust-lang/rust",
+      "revision": "1aa90628963ce6cf7de65651468fcad05ef2a32c",
+      "edgeCount": 1103,
+      "observedManifestCount": 227,
+      "coverage": null,
+      "focus": [
+        {
+          "kind": "submodule",
+          "declared": "https://github.com/rust-lang/llvm-project.git",
+          "path": "src/llvm-project",
+          "url": "https://github.com/rust-lang/llvm-project",
+          "branch": "rustc/23.1-2026-07-22",
+          "revision": "92e03afdfa564c44fe05fac9cc43180df9a9859d",
+          "sites": [
+            {
+              "file": ".gitmodules",
+              "line": 26,
+              "text": "\tpath = src/llvm-project"
+            },
+            {
+              "file": ".gitmodules",
+              "line": 27,
+              "text": "\turl = https://github.com/rust-lang/llvm-project.git"
+            },
+            {
+              "file": ".gitmodules",
+              "line": 28,
+              "text": "\tbranch = rustc/23.1-2026-07-22"
+            }
+          ],
+          "dependencyClass": "source",
+          "to": "dependency-823f950028bb16eaa081",
+          "identity": {
+            "source": "gitmodules",
+            "confidence": "high",
+            "match": "exact",
+            "mapKey": "rust-lang/llvm-project",
+            "upstream": "llvm/llvm-project"
+          },
+          "hasWorkingTree": false
+        }
+      ]
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "tensorflow/tensorflow",
+      "revision": "963da7da19b22cbfb32610f2538bfce3dc89957d",
+      "edgeCount": 492,
+      "observedManifestCount": 10,
+      "coverage": null,
+      "focus": []
     }
   ]
 }
