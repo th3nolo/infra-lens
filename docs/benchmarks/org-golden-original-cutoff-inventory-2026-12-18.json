@@ -119,10 +119,30 @@
     {
       "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
       "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "gcc-mirror/gcc",
+      "revision": "40a5e7f61039a36681c830baa6ad876e2d619b7a",
+      "edgeCount": 63,
+      "observedManifestCount": 19,
+      "coverage": null,
+      "focus": []
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
       "repo": "godotengine/godot",
       "revision": "a7f39f70ebe0a8a03018e136473c2d10f0d344a7",
       "edgeCount": 9,
       "observedManifestCount": 1,
+      "coverage": null,
+      "focus": []
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "llvm/llvm-project",
+      "revision": "5aedaa6b5537eb41bbe660beb8f87f18a76154b1",
+      "edgeCount": 228,
+      "observedManifestCount": 28,
       "coverage": null,
       "focus": []
     },
