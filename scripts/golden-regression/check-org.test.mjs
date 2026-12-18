@@ -102,3 +102,41 @@ test('reject duplicate case IDs and empty measurable sets', (t) => {
   corpus.relations = [];
   assert.throws(() => validateCorpus(corpus), /nonempty/);
 });
+
+test('a pinned positive requires both endpoints and an actual in-set edge', (t) => {
+  const { dir, corpus, org, checkouts } = fixture(t);
+  const target = join(dir, 'upstream', 'module');
+  mkdirSync(target, { recursive: true });
+  git(target, 'init', '-q');
+  git(target, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+    '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-qm', 'publisher fixture');
+  const revision = git(target, 'rev-parse', 'HEAD');
+  corpus.repositories.push({ repo: 'upstream/module', revision });
+  checkouts.set('upstream/module', target);
+  const baseline = structuredClone(org);
+  baseline.repos.push({ id: 'upstream/module', commitSha: revision });
+  baseline.edges[0].inSet = true;
+  assert.equal(checkOrg(corpus, baseline, checkouts).passed, true);
+  for (const mutate of [
+    (graph) => { graph.repos.pop(); graph.edges[0].inSet = false; },
+    (graph) => { graph.repos.pop(); },
+    (graph) => { graph.repos[1].commitSha = '0'.repeat(40); },
+    (graph) => { graph.unmatched = [{ from: 'upstream/module', reason: 'scan-failed' }]; },
+    (graph) => { graph.edges[0].inSet = false; },
+  ]) {
+    const broken = structuredClone(baseline);
+    mutate(broken);
+    const report = checkOrg(corpus, broken, checkouts);
+    assert.equal(report.passed, false);
+    assert.equal(report.relations[0].status, 'missed');
+  }
+});
+
+test('a corpus-listed negative target with no verified scan is not clear', (t) => {
+  const { corpus, org, checkouts } = fixture(t);
+  corpus.negatives[0].to = 'demo/pending';
+  const report = checkOrg(corpus, org, checkouts);
+  assert.equal(report.passed, false);
+  assert.equal(report.negatives[0].status, 'not evaluated');
+  assert.deepEqual(report.unscanned, ['demo/pending']);
+});
