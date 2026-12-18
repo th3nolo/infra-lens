@@ -1,0 +1,119 @@
+{
+  "scope": "Individual verified full-worktree scans, not org-graph acceptance.",
+  "repositories": [
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "BabylonJS/Babylon.js",
+      "revision": "c5322d7b7adc0a7fac898dd34b1717a5d907cc97",
+      "edgeCount": 681,
+      "observedManifestCount": 101,
+      "coverage": null,
+      "focus": []
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "arangodb/arangodb",
+      "revision": "b72d213cda07364e468d2e88fbbdd6d0616eaecc",
+      "edgeCount": 119,
+      "observedManifestCount": 7,
+      "coverage": null,
+      "focus": []
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "duckdb/duckdb",
+      "revision": "46adb83bcac200f2d102308d008a9d89a049ea9e",
+      "edgeCount": 10,
+      "observedManifestCount": 1,
+      "coverage": null,
+      "focus": []
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "freebsd/freebsd-src",
+      "revision": "29943b5b283df4e41dc12879e88977e8759112fd",
+      "edgeCount": 18,
+      "observedManifestCount": 1,
+      "coverage": null,
+      "focus": [
+        {
+          "kind": "vendored",
+          "declared": "contrib/llvm-project",
+          "path": "contrib/llvm-project",
+          "sites": [
+            {
+              "file": "contrib/llvm-project",
+              "line": null,
+              "text": "contrib/llvm-project",
+              "kind": "directory",
+              "origin": "working-tree"
+            }
+          ],
+          "dependencyClass": "source",
+          "to": "dependency-7c9db97fc034f33d8a86",
+          "identity": {
+            "source": "operator-map",
+            "confidence": "declared",
+            "match": "exact",
+            "mapKey": "contrib/llvm-project"
+          },
+          "hasWorkingTree": true
+        }
+      ]
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "godotengine/godot",
+      "revision": "a7f39f70ebe0a8a03018e136473c2d10f0d344a7",
+      "edgeCount": 9,
+      "observedManifestCount": 1,
+      "coverage": null,
+      "focus": []
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "openjdk/jdk",
+      "revision": "89ca97abb603b0b6065ab385f3786bf16b5aedac",
+      "edgeCount": 0,
+      "observedManifestCount": 0,
+      "coverage": null,
+      "focus": []
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "plotly/plotly.js",
+      "revision": "3e00ab777bb93e56d1e084a64e13b83e07c57695",
+      "edgeCount": 136,
+      "observedManifestCount": 4,
+      "coverage": null,
+      "focus": []
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "ray-project/ray",
+      "revision": "3bb9a31bb276a75c10429c66b77f7f346b3c34c7",
+      "edgeCount": 2378,
+      "observedManifestCount": 27,
+      "coverage": null,
+      "focus": []
+    },
+    {
+      "scope": "Individual full-worktree inventory and declaration scan; does not establish a cross-repository join.",
+      "scannerCommit": "794eea49fb8802f27e00eae3d49f14b64a1c2bee",
+      "repo": "redis/redis",
+      "revision": "41eb2cb372fb7b90b72004f4fe455a0195823f59",
+      "edgeCount": 3,
+      "observedManifestCount": 1,
+      "coverage": null,
+      "focus": []
+    }
+  ]
+}
