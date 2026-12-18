@@ -2318,6 +2318,27 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
       render();
     }
 
+    function renderOrgDependencies() {
+      if (!SPEC.org?.edges || !SPEC.org?.unmatched) return "";
+      const { edges, unmatched } = SPEC.org;
+      const es = LOCALE === "es";
+      const cite = site => esc(site.file + (site.line == null ? "" : ":" + site.line) + " @ " + site.revision) +
+        (site.text ? " · " + esc(site.text) : "") +
+        (site.identity?.source ? " [" + esc(site.identity.source) + "]" : "");
+      const row = edge => '<li><strong>' + esc(edge.from) + " → " + esc(edge.to || edge.declared || "?") +
+        '</strong> · ' + esc(edge.kind || edge.reason) +
+        (edge.detail ? " · " + esc(edge.detail) : "") +
+        (edge.sites?.length ? '<ul>' + edge.sites.map(site => '<li><code>' + cite(site) + '</code></li>').join("") + '</ul>' : "") +
+        '</li>';
+      const section = (title, values, open = false) => '<details' + (open ? ' open' : '') + '><summary>' +
+        esc(title) + ' (' + values.length + ')</summary><ul>' + values.map(row).join("") + '</ul></details>';
+      return '<section id="org-dependency-evidence" class="card col"><strong>' +
+        (es ? "Evidencia entre repositorios" : "Repository dependency evidence") + '</strong>' +
+        section(es ? "Conectadas" : "Joined", edges.filter(edge => edge.inSet), true) +
+        section(es ? "Destinos no escaneados" : "Destinations not scanned", edges.filter(edge => !edge.inSet)) +
+        section(es ? "Sin resolver" : "Unresolved", unmatched) + '</section>';
+    }
+
     function renderTopologyTab() {
       if (!ENV_KEYS.length) return sectionOmissions("topology");
       const currentViewKey = state.activeViewId || state.env;
@@ -2963,7 +2984,7 @@ export function renderStudioHtml(spec, { compress = true, onLargeSpec } = {}) {
             '<span class="mono">' + esc(footerRight) + '</span></div>' +
           '</div>' +
           inspectorHtml +
-        '</div>' + scanChangesHtml;
+        '</div>' + scanChangesHtml + renderOrgDependencies();
     }
 
     function fmtUsd(v) {

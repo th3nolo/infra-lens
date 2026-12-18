@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "repositories": [
+    {
+      "repo": "etcd-io/etcd",
+      "revision": "f5d605a93abe2fdfa13880aab0f1f3a4203628dd"
+    },
+    {
+      "repo": "etcd-io/raft",
+      "revision": "f35a02212416d045c574e30aa59d4b07c4b8d732"
+    },
+    {
+      "repo": "etcd-io/bbolt",
+      "revision": "0d516858c4bad9ad7c7ccb637adc32bcd78ca8cb"
+    }
+  ],
+  "dependencyMap": {
+    "schemaVersion": 1,
+    "entries": {
+      "go.etcd.io/raft/v3": {
+        "repo": "etcd-io/raft"
+      },
+      "go.etcd.io/bbolt": {
+        "repo": "etcd-io/bbolt"
+      }
+    }
+  },
+  "relations": [
+    {
+      "id": "raft",
+      "from": "etcd-io/etcd",
+      "to": "etcd-io/raft",
+      "kind": "manifest",
+      "file": "server/go.mod",
+      "line": 33,
+      "text": "go.etcd.io/raft/v3",
+      "version": "v3.6.0"
+    },
+    {
+      "id": "bbolt",
+      "from": "etcd-io/etcd",
+      "to": "etcd-io/bbolt",
+      "kind": "manifest",
+      "file": "server/go.mod",
+      "line": 28,
+      "text": "go.etcd.io/bbolt",
+      "version": "v1.4.0"
+    }
+  ],
+  "negatives": [
+    {
+      "id": "no-declared-chromium",
+      "from": "etcd-io/etcd",
+      "to": "chromium/chromium"
+    }
+  ]
+}

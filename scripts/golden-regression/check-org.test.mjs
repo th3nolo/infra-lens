@@ -1,0 +1,104 @@
+import { strict as assert } from 'node:assert';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { checkOrg, validateCorpus } from './check-org.mjs';
+
+const git = (root, ...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim();
+function fixture(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'org-accept-test-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const checkout = join(dir, 'demo', 'service');
+  const put = (path, text) => {
+    mkdirSync(dirname(join(checkout, path)), { recursive: true });
+    writeFileSync(join(checkout, path), text);
+  };
+  put('go.mod', 'module example.org/demo\n\nrequire github.com/upstream/module v1.2.3\n');
+  put('vendor/other/source.txt', 'present\n');
+  git(checkout, 'init', '-q');
+  git(checkout, 'add', '.');
+  git(checkout, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'fixture');
+  const revision = git(checkout, 'rev-parse', 'HEAD');
+  const corpus = {
+    version: 1,
+    repositories: [{ repo: 'demo/service', revision }, { repo: 'demo/pending', revision }],
+    relations: [
+      { id: 'declared', from: 'demo/service', to: 'upstream/module', kind: 'manifest',
+        file: 'go.mod', line: 3, text: 'github.com/upstream/module', version: 'v1.2.3' },
+      { id: 'pending', from: 'demo/pending', to: 'upstream/deferred', pending: 'checkout too large' },
+    ],
+    negatives: [{ id: 'absent', from: 'demo/service', to: 'other/absent' }],
+  };
+  const manifest = {
+    from: 'demo/service', to: 'upstream/module', kind: 'manifest',
+    sites: [{ file: 'go.mod', line: 3, revision, version: 'v1.2.3', text: 'require github.com/upstream/module v1.2.3' }],
+  };
+  const vendored = {
+    from: 'demo/service', to: 'other/extra', kind: 'vendored',
+    sites: [{ file: 'vendor/other/', text: 'vendor/other/', revision, line: null }],
+  };
+  const org = { repos: [{ id: 'demo/service', commitSha: revision }], edges: [manifest, vendored] };
+  const checkouts = new Map([['demo/service', checkout]]);
+  return { dir, checkout, corpus, org, checkouts };
+}
+test('score actual pinned evidence and report pending and extra rows separately', (t) => {
+  const { corpus, org, checkouts } = fixture(t);
+  const report = checkOrg(corpus, org, checkouts);
+  assert.equal(report.passed, true);
+  assert.deepEqual(report.summary, { measurable: 1, detected: 1, pending: 1, negatives: 1, negativeHits: 0, invalidEvidence: 0, extraEdges: 1 });
+  assert.equal(report.relations[0].match, 'exact');
+  assert.equal(report.relations[0].evidence.line, 3);
+});
+test('a wrong citation, stale revision or path escape fails, even for extra edges', (t) => {
+  const { corpus, org, checkouts } = fixture(t);
+  for (const mutant of [{ line: 2 }, { revision: '0'.repeat(40) }, { file: '../go.mod' }, { text: 'wrong' }]) {
+    const copy = structuredClone(org);
+    Object.assign(copy.edges[0].sites[0], mutant);
+    const report = checkOrg(corpus, copy, checkouts);
+    assert.equal(report.passed, false);
+    assert.equal(report.summary.invalidEvidence, 1);
+    assert.equal(report.relations[0].status, 'missed');
+  }
+  org.edges[1].sites[0].file = 'vendor/no-such-folder/';
+  assert.equal(checkOrg(corpus, org, checkouts).summary.invalidEvidence, 1);
+});
+test('an unscanned negative is not considered a pass and a negative match fails', (t) => {
+  const { corpus, org, checkouts } = fixture(t);
+  corpus.negatives[0].from = 'demo/pending';
+  assert.deepEqual(checkOrg(corpus, org, checkouts).unscanned, ['demo/pending']);
+  assert.equal(checkOrg(corpus, org, checkouts).passed, false);
+  corpus.negatives[0].from = 'demo/service';
+  corpus.negatives[0].to = 'other/extra';
+  assert.equal(checkOrg(corpus, org, checkouts).summary.negativeHits, 1);
+  assert.equal(checkOrg(corpus, org, checkouts).passed, false);
+});
+test('upstream matching is permitted only where declared by corpus', (t) => {
+  const { corpus, org, checkouts } = fixture(t);
+  org.edges[0].to = 'fork/module';
+  org.edges[0].sites[0].identity = { upstream: 'upstream/module' };
+  assert.equal(checkOrg(corpus, org, checkouts).passed, false);
+  corpus.relations[0].match = 'upstream';
+  assert.equal(checkOrg(corpus, org, checkouts).relations[0].match, 'upstream');
+});
+test('CLI reports unavailable checkouts as failures in both formats', (t) => {
+  const { dir, corpus } = fixture(t);
+  corpus.repositories[0].revision = '0'.repeat(40);
+  const input = join(dir, 'corpus.json');
+  const output = join(dir, 'report');
+  writeFileSync(input, JSON.stringify(corpus));
+  const script = fileURLToPath(new URL('./check-org.mjs', import.meta.url));
+  const result = spawnSync(process.execPath, [script, input, dir, output], { encoding: 'utf8' });
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(JSON.parse(readFileSync(output + '.json')).passed, false);
+  assert.match(readFileSync(output + '.md', 'utf8'), /\*\*FAIL\*\*.*0\/1 measurable/);
+});
+test('reject duplicate case IDs and empty measurable sets', (t) => {
+  const { corpus } = fixture(t);
+  corpus.negatives[0].id = corpus.relations[0].id;
+  assert.throws(() => validateCorpus(corpus), /duplicate/);
+  corpus.relations = [];
+  assert.throws(() => validateCorpus(corpus), /nonempty/);
+});

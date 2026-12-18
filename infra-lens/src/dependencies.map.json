@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "entries": {
+    "go.etcd.io/etcd/client/v3": { "repo": "etcd-io/etcd" },
+    "rust-lang/llvm-project": { "repo": "rust-lang/llvm-project", "upstream": "llvm/llvm-project" },
+    "ClickHouse/llvm-project": { "repo": "ClickHouse/llvm-project", "upstream": "llvm/llvm-project" },
+    "contrib/llvm-project": { "repo": "llvm/llvm-project" },
+    "LLAMA_CPP_VERSION": { "repo": "ggml-org/llama.cpp" },
+    "node": { "repo": "nodejs/node" },
+    "torch": { "repo": "pytorch/pytorch" },
+    "transformers": { "repo": "huggingface/transformers" },
+    "typescript": { "repo": "microsoft/TypeScript" }
+  }
+}

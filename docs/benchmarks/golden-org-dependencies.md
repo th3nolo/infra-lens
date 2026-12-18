@@ -1,0 +1,47 @@
+# Golden organization dependency acceptance
+
+Run against existing **clean local Git worktrees**, at the exact revisions
+specified by the labeled corpus. This never fetches repos or installs packages.
+
+```sh
+node scripts/golden-regression/check-org.mjs corpus.json /path/to/clones /path/to/org-report
+```
+
+Outputs: `org-report.json` and `org-report.md`. Exit `0` means every
+measurable positive was found, no negatives were found and all emitted edge
+citations resolved at the pinned revision. Exit `1` is a failed check; exit
+`2` is an input or execution error. Unexpected edges with valid citations are
+listed for review, not declared correct by the harness and not scored.
+
+The corpus is a JSON object with:
+- `version: 1`.
+- `repositories`: array of `{ repo: "owner/name", revision: "<full Git commit>" }`.
+  A checkout lives under `<clone-directory>/owner/name` by default. Set the
+  optional `checkout` relative path to use a differently named checkout.
+- `relations`: array of `{ id, from, to, kind, file, line?, text?, version?, match? }`.
+  The default match requires the exact repository ID. An explicit
+  `match: "upstream"` allows a recorded upstream, and `match: "org"` allows
+  an explicit expected destination owner. A row with `pending: "<reason>"`
+  is listed but not scored; it may omit the evidence fields.
+- `negatives`: array of directed `{ id, from, to, kind? }` pairs. If `kind`
+  is omitted, any relationship kind counts as a hit. A missing source repo
+  counts as unscanned, not as a cleared negative.
+- Optional `dependencyMap`: operator-supplied identity mappings forwarded to
+  the organization scanner; the labeled cases remain separate from this map.
+
+The harness calls the real `scan-org` CLI, then reads source blobs from Git
+independently of the scanner. It validates all reported sites, not just the
+site that matches a positive. Line numbers are one-based. If the evidence is a
+directory rather than a line, the exact directory must exist as a Git tree in
+the pinned commit. Successful validation establishes static declaration
+evidence, not runtime behavior or compatibility with a destination's checkout.
+
+The existing OSS scan corpus and source-level golden regressions are separate.
+A fixture result does not establish the historical #117 target of 14 measurable
+relations, 2 pending Chromium cases and 7 negatives.
+
+A smaller checked-in [etcd smoke corpus](../../scripts/golden-regression/org-etcd-smoke.json)
+uses three pinned local checkouts. Run it with the same command and a checkout
+root containing `etcd-io/etcd`, `etcd-io/raft` and `etcd-io/bbolt`. The two positive
+declarations and one negative are not the historical 16-relation/7-negative
+acceptance corpus.
