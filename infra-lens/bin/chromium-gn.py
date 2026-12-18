@@ -79,6 +79,54 @@ def target_items(source, name, expected_kinds, property_name, member):
     return records
 
 
+V8_ORIGINS = V8_URLS | {"https://github.com/v8/v8.git", "https://github.com/v8/v8", "git@github.com:v8/v8.git"}
+WITNESS = "v8::Isolate::Allocate"
+
+
+def resolve_v8(inventory, pinned):
+    catalog = pathlib.Path(inventory)
+    try:
+        with catalog.open("rb") as stream:
+            data = stream.read(262145)
+        if len(data) > 262144:
+            raise ValueError("inventory too large")
+        manifest = json.loads(data)
+        rows = manifest.get("repositories") if isinstance(manifest, dict) else None
+        if (not isinstance(manifest, dict) or type(manifest.get("version")) is not int or manifest["version"] != 1
+                or not isinstance(rows, list) or not 1 <= len(rows) <= 100):
+            raise ValueError("expected version 1 inventory")
+        if any(not isinstance(row, dict) or not isinstance(row.get("repo"), str) for row in rows):
+            raise ValueError("invalid repository entry")
+    except (OSError, ValueError, RecursionError):
+        raise Unresolved("invalid-or-unavailable-authorized-inventory") from None
+
+    candidates = [row for row in rows if row["repo"].lower() == "v8/v8"]
+    exact = [row for row in candidates if row.get("revision") == pinned]
+    if len(exact) > 1:
+        raise Unresolved("ambiguous-v8-inventory-pin")
+    if not exact:
+        raise Unresolved("v8-pin-not-in-inventory" if candidates else "v8-repository-not-in-inventory")
+    row = exact[0]
+    checkout = row.get("checkout")
+    if not isinstance(checkout, str) or not checkout.strip() or "\x00" in checkout:
+        raise Unresolved("invalid-v8-inventory-checkout")
+    root = str(catalog.absolute().parent / checkout)
+    git = deps["git_read"]
+    try:
+        if git(root, "rev-parse", "--show-prefix").strip() or \
+           git(root, "rev-parse", "--verify", pinned + "^{commit}").strip() != pinned.encode("ascii"):
+            raise Unresolved("v8-inventory-checkout-does-not-contain-pin")
+    except Unresolved:
+        raise Unresolved("v8-inventory-checkout-does-not-contain-pin") from None
+    try:
+        origins = git(root, "config", "--local", "--get-all", "remote.origin.url").decode("utf-8").splitlines()
+    except (Unresolved, UnicodeError):
+        origins = []
+    if len(origins) != 1 or origins[0] not in V8_ORIGINS:
+        raise Unresolved("v8-inventory-origin-mismatch")
+    return root
+
+
 def trace(args, receipt):
     sources = {}
     def read(repo, root, revision, file):
@@ -104,6 +152,10 @@ def trace(args, receipt):
                                      sorted({pin["expressionLine"], *pin["variableLines"].values()} - {pin["mountLine"]})]}
     if pin["repositoryUrl"] not in V8_URLS:
         raise Unresolved("unsupported-v8-origin")
+    if args.inventory is not None:
+        receipt["v8Commit"] = args.v8_revision = pin["sourceCommit"]
+        args.v8 = resolve_v8(args.inventory, args.v8_revision)
+        receipt["resolution"] = "committed-deps-and-authorized-inventory"
     if pin["sourceCommit"] != args.v8_revision:
         raise Unresolved("v8-revision-does-not-match-deps")
     gin = read(chromium, args.chromium, args.revision, "gin/BUILD.gn")
@@ -149,14 +201,22 @@ def trace(args, receipt):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("chromium")
-    parser.add_argument("--v8", required=True)
+    parser.add_argument("--v8")
+    parser.add_argument("--inventory")
+    parser.add_argument("--symbol")
     parser.add_argument("--revision", required=True)
-    parser.add_argument("--v8-revision", required=True)
+    parser.add_argument("--v8-revision")
     args = parser.parse_args()
-    if not deps["OBJECT"].fullmatch(args.revision) or not deps["OBJECT"].fullmatch(args.v8_revision):
-        parser.error("Expected two full lowercase Git commit IDs.")
+    if not deps["OBJECT"].fullmatch(args.revision):
+        parser.error("Expected a full lowercase Chromium commit ID.")
+    if args.inventory is None and (not args.v8 or not deps["OBJECT"].fullmatch(args.v8_revision or "")):
+        parser.error("Expected a V8 Git root and full lowercase commit ID.")
+    if args.inventory is not None and (args.v8 is not None or args.v8_revision is not None or not args.symbol):
+        parser.error("Inventory mode requires a symbol and no explicit V8 root or revision.")
     result = {"status": "unknown", "chromiumCommit": args.revision, "v8Commit": args.v8_revision}
     try:
+        if args.symbol is not None and args.symbol != WITNESS:
+            raise Unresolved("unsupported-v8-symbol")
         trace(args, result)
     except Unresolved as exc:
         result["reason"] = str(exc)

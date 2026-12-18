@@ -32,7 +32,7 @@ function commit(dir, files) {
 test("the Chromium trace uses committed blobs, strict exports and existing offline MCP queries", t => {
   const dir = mkdtempSync(join(tmpdir(), "chromium-gn-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const chromium = join(dir, "chromium"), v8 = join(dir, "v8");
+  const chromium = join(dir, "chromium"), v8 = join(dir, "dependency-store");
   for (const repo of [chromium, v8]) {
     mkdirSync(repo);
     git(repo, "init", "-q");
@@ -66,6 +66,51 @@ test("the Chromium trace uses committed blobs, strict exports and existing offli
     encoding: "utf8", input: JSON.stringify(request) + "\n", env: { ...process.env, PATH: "" },
   }));
   assert.deepEqual(JSON.parse(rpc.result.content[0].text), call);
+
+  // A host's general inventory may contain multiple versions and differently
+  // named checkouts. Resolve the pinned commit, not the current working tree.
+  git(v8, "remote", "add", "origin", "https://github.com/v8/v8.git");
+  const movedHead = commit(v8, { "src/api/api.cc": "// not the pin\n" });
+  const inventory = join(dir, "inventory.json");
+  const selected = { repo: "v8/v8", checkout: "dependency-store", revision: goodV8 };
+  const writeInventory = repositories => writeFileSync(inventory, JSON.stringify({ version: 1, repositories }));
+  const byInventory = ["chromium-trace", chromium, "--revision", good, "--inventory", inventory];
+  const symbol = ["--symbol", "v8::Isolate::Allocate"];
+  writeInventory([{ ...selected, revision: movedHead }, selected]);
+  writeFileSync(join(chromium, "DEPS"), "deps = {} # dirty, must not read\n");
+  const auto = JSON.parse(run(...byInventory, ...symbol));
+  assert.equal(auto.evidence.chromium.resolution, "committed-deps-and-authorized-inventory");
+  assert.equal(auto.evidence.chromium.pin.sourceCommit, goodV8);
+  assert.equal(auto.project.repos[1].head, goodV8);
+  assert.deepEqual(auto.environments, spec.environments);
+  assert.deepEqual(auto.views, spec.views);
+  writeFileSync(snapshot, JSON.stringify(auto));
+  assert.deepEqual(query("source-call", "caller", "definition"), call);
+  const automaticRpc = JSON.parse(execFileSync(process.execPath, [cli, "mcp", "--read-only", "--spec", snapshot], {
+    encoding: "utf8", input: JSON.stringify(request) + "\n", env: { ...process.env, PATH: "" },
+  }));
+  assert.deepEqual(JSON.parse(automaticRpc.result.content[0].text), call);
+
+  function decline(rows, reason, words = symbol) {
+    writeInventory(rows);
+    const out = join(dir, "declined.json");
+    const result = spawnSync(process.execPath, [cli, ...byInventory, ...words, "--out", out], { encoding: "utf8" });
+    assert.equal(result.status, 2, result.stderr);
+    const answer = JSON.parse(result.stdout);
+    assert.equal(answer.status, "unknown");
+    assert.equal(answer.reason, reason);
+    assert.equal(answer.environments, undefined);
+    if (reason !== "unsupported-v8-symbol") assert.equal(answer.pin.sourceCommit, goodV8);
+    assert.throws(() => readFileSync(out), { code: "ENOENT" });
+  }
+  decline([{ ...selected, repo: "other/project" }], "v8-repository-not-in-inventory");
+  decline([{ ...selected, revision: movedHead }], "v8-pin-not-in-inventory");
+  decline([selected, { ...selected, checkout: "alternate" }], "ambiguous-v8-inventory-pin");
+  decline([{ ...selected, checkout: "chromium" }], "v8-inventory-checkout-does-not-contain-pin");
+  decline([selected], "unsupported-v8-symbol", ["--symbol", "v8::Isolate::Dispose"]);
+  git(v8, "remote", "set-url", "origin", "https://github.com/unrelated/v8.git");
+  decline([selected], "v8-inventory-origin-mismatch");
+
   const validated = execFileSync(process.execPath, [strict, snapshot, "--strict"], { encoding: "utf8" });
   assert.match(validated, /Validation PASSED/);
   const html = join(dir, "snapshot.html");

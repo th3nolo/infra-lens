@@ -265,7 +265,7 @@ function printHelp() {
     "  build-ui            --spec <spec.json> [--out <studio.html>] [--no-compress] Build standalone offline Studio HTML",
     "  export-md           --spec <spec.json> [--out <report.md>] [--full-findings] [--scenario <id> and cost overrides] Group findings above 200 by default",
     "  export-mermaid      --spec <spec.json> [--env <envKey>] [--view <viewId>] [--all] [--direction LR|TD] [--flow <key>] [--fenced] [--out <diagram.mmd>] Export topology as Mermaid flowchart",
-    "  chromium-trace <chromiumGit> --revision <sha> --v8 <v8Git> --v8-revision <sha> [--out <spec.json>]",
+    "  chromium-trace <chromiumGit> --revision <sha> (--inventory <file.json> --symbol <name> | --v8 <v8Git> --v8-revision <sha>) [--out <spec.json>]",
     "  materialize         --spec <spec.json> [--out <dir>] Materialize mcpfs-compatible resources/ & tools/ directory",
     "  tools               List MCP tool schemas exposed by this binary",
     "  ask                 --question <text> [--env <key>] --spec <spec.json> Experimental fixed-template snapshot query",
@@ -899,7 +899,8 @@ try {
 
     case "chromium-trace": {
       if (rest.length !== 1) throw Error("Pass exactly one Chromium Git root.");
-      const result = chromiumSpec(rest[0], merged.v8, merged.revision, merged["v8-revision"]);
+      const result = chromiumSpec(rest[0], merged.v8, merged.revision, merged["v8-revision"],
+        { inventory: merged.inventory, symbol: merged.symbol });
       if (!result.environments) {
         process.stdout.write(JSON.stringify(result, null, 2) + "\n");
         process.exitCode = 2;

@@ -119,18 +119,23 @@ def classify(source, mount):
             "variableLines": refs}
 
 
-def read_git(root, revision, path="DEPS"):
+def git_read(root, *args):
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
-    env.update(GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0",
+    env.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="", GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0",
                GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+    try:
+        return subprocess.check_output(
+            ["git", "--no-replace-objects", "-c", "core.fsmonitor=false",
+             "-C", root, *args], env=env, stdin=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, timeout=10)
+    except (subprocess.SubprocessError, OSError):
+        raise Unresolved("git-metadata-or-blob-unavailable") from None
+
+
+def read_git(root, revision, path="DEPS"):
     def git(*args):
-        try:
-            return subprocess.check_output(
-                ["git", "--no-replace-objects", "-c", "core.fsmonitor=false",
-                 "-C", root, *args], env=env, stdin=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, timeout=10)
-        except (subprocess.SubprocessError, OSError):
-            raise Unresolved("git-metadata-or-blob-unavailable") from None
+        return git_read(root, *args)
+
     if git("rev-parse", "--show-prefix").strip():
         raise Unresolved("expected-git-root")
     if git("rev-parse", "--verify", revision + "^{commit}").decode().strip() != revision:
