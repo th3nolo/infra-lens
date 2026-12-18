@@ -36,3 +36,25 @@ scan, rejects substitutions in membership or the frozen attribution map, and
 fails on missed measurable cases, unclear negative controls, or invalid
 citations. Five pending rows preserve the source-level gaps instead of claiming
 coverage. Report join, attribution and pending states separately.
+
+## Low-disk replay
+
+When full trees do not fit side by side, run batches in a dedicated trusted
+scratch directory. The runner scans one full, clean checkout at a time,
+retains the referenced Git objects and a local receipt, then discards the
+full worktree it created. It never changes the default scan-org rules.
+The final join pass rechecks each citation, gitlink and publisher against
+pinned Git objects and builds one global graph. Do not import untrusted
+receipts; they are local intermediates, not signed attestations. An incomplete
+run still fails; a sparse clone alone cannot substitute for the full scan.
+
+```sh
+node scripts/golden-regression/replay-org-batched.mjs SCRATCH
+# Or select subsets into the same SCRATCH directory, one invocation at a time:
+node scripts/golden-regression/replay-org-batched.mjs SCRATCH etcd-io/etcd
+node scripts/golden-regression/replay-org-batched.mjs SCRATCH --replay-only
+```
+
+The result is `SCRATCH/report.json`. Allow room for the largest individual
+checkout as well as the retained receipt objects. The runner does not install
+dependencies, recurse into submodules or execute code from inputs.
