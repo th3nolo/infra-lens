@@ -35,3 +35,13 @@ does a declaration prove a build or runtime relationship.
 
 The output includes the supplied checkout paths. Use relative paths or keep the
 report private if the paths are sensitive.
+
+An otherwise unresolved Go `require` can join to a unique local publisher
+that declares the exact module name in its pinned root `go.mod`. The edge
+keeps the consumer citation and adds the publisher file, line, blob and
+commit. Direct source identities and operator mappings take priority. Missing
+or ambiguous publishers remain unresolved. Static root npm `package.json` names (excluding private packages), Cargo
+`[package]` names, and Python `pyproject.toml` `[project]` names also
+participate, within their own ecosystem. Python names use normalized
+case and separators. This does not infer registry ownership, released
+versions, nested publishers, Cargo package aliases, or dynamic setup.py metadata.

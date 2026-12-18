@@ -138,20 +138,55 @@ function tomlDeclarations(path, rows, emit) {
 
 function goDeclarations(rows, emit) {
   let group = "";
+  const requires = [], replacements = new Map(), exclusions = new Map(), unknown = [];
+  const add = (map, key, value) => {
+    const list = map.get(key) ?? [];
+    list.push(value);
+    map.set(key, list);
+  };
+  const version = /^v[\w.+-]+$/u;
   rows.forEach((row, i) => {
     const code = row.replace(/\s+\/\/.*$/u, "").trim();
     if (/^[a-z]+\s*\($/u.test(code)) { group = code.split(/\s|\(/u)[0]; return; }
     if (code === ")") { group = ""; return; }
-    const m = group === "require" ? /^([^\s]+)\s+(v[\w.+-]+)$/u.exec(code)
-      : !group ? /^require\s+([^\s]+)\s+(v[\w.+-]+)$/u.exec(code) : null;
-    if (m && pkg.test(m[1])) emit({declared: m[1], version: m[2], scope: "require", line: i + 1});
+    const [directive, ...tokens] = group ? [group, ...code.split(/\s+/u)] : code.split(/\s+/u);
+    const line = i + 1;
+    const unquote = token => token?.replace(/^(["'])(.*)\1$/u, "$2");
+    const declared = unquote(tokens[0]);
+    if (directive === "replace" && code && !code.startsWith("//")) {
+      if (!pkg.test(declared ?? "")) { unknown.push(line); return; }
+      const arrow = tokens.indexOf("=>");
+      const requiredVersion = version.test(tokens[1] ?? "") ? tokens[1] : null;
+      const target = unquote(tokens[arrow + 1]);
+      const targetVersion = tokens[arrow + 2] ?? null;
+      const local = Boolean(target && /^(?:\.{1,2}(?:[\\/]|$)|[\\/]|[a-z]:[\\/])/iu.test(target));
+      const valid = (arrow === 1 || arrow === 2 && requiredVersion) &&
+        tokens.length === arrow + (targetVersion ? 3 : 2) &&
+        (local ? target && !targetVersion : pkg.test(target ?? "") && version.test(targetVersion ?? ""));
+      add(replacements, declared, {requiredVersion, target: valid ? target : null,
+        version: valid ? targetVersion : null, local: Boolean(valid && local), line});
+    } else if (directive === "exclude" && pkg.test(declared ?? "") && tokens.length === 2 && version.test(tokens[1])) {
+      add(exclusions, declared, {version: tokens[1], line});
+    } else if (directive === "require" && pkg.test(declared ?? "") && tokens.length === 2 && version.test(tokens[1])) {
+      requires.push({declared, version: tokens[1], scope: "require", line});
+    }
   });
+  for (const req of requires) {
+    const options = replacements.get(req.declared) ?? [];
+    const exact = options.filter(x => x.requiredVersion === req.version);
+    const selected = exact.length ? exact : options.filter(x => x.requiredVersion === null);
+    const constraints = exclusions.get(req.declared) ?? [];
+    const ambiguous = unknown.length > 0 || selected.length > 1;
+    emit({...req, relatedLines: [...selected.map(x => x.line), ...unknown, ...constraints.map(x => x.line)],
+      ...(selected.length || ambiguous ? {override: ambiguous ? {ambiguous: true} : selected[0]} : {}),
+      ...(constraints.length ? {exclusions: constraints} : {})});
+  }
 }
 
 export function readDependencyDeclarations(path, text) {
   const rows = rowLines(text), declarations = [];
-  const emit = ({line, valueLine = line, kind = "manifest", ...rest}) => {
-    const sites = [...new Set([line, valueLine])].map(at => site(path, at, rows[at - 1]));
+  const emit = ({line, valueLine = line, relatedLines = [], kind = "manifest", ...rest}) => {
+    const sites = [...new Set([line, valueLine, ...relatedLines])].map(at => site(path, at, rows[at - 1]));
     declarations.push({kind, ...rest, sites});
   };
   if (isSetupDeclaration(path)) {

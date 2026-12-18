@@ -184,27 +184,28 @@ export function dependencyCollector(root, map) {
     const nodesById = new Map(), edges = [], nameMatches = [];
     for (const record of results) {
       const {explicitRepo, evidenceSource, missingReason, hasWorkingTree, ...edge} = record;
-      const evidenceRepo = explicitRepo || (record.kind === "manifest" && record.scope === "require" &&
+      const evidenceRepo = record.override ? githubRepo(record.override.target, true) : explicitRepo || (record.kind === "manifest" && record.scope === "require" &&
         record.sites[0].file.endsWith("go.mod") ? githubRepo(record.declared, true) : null);
       const mapKey = [evidenceRepo, record.declared].find(key => mapping.has(key));
       // An unpaired gitlink is unresolved, even if an unrelated map key happens to match its path.
-      const allowedMap = record.kind !== "submodule" || Boolean(record.url);
+      const allowedMap = !record.override && (record.kind !== "submodule" || Boolean(record.url));
       const mapped = allowedMap ? mapping.get(mapKey) : null;
       const compatible = !evidenceRepo || (mapped && mapped.repo.toLowerCase() === evidenceRepo.toLowerCase());
       const repo = evidenceRepo || mapped?.repo || null;
       const upstream = compatible ? mapped?.upstream ?? null : null;
       const citedMapKey = mapped && compatible ? mapKey : null;
       const identity = repo ? {
-        source: evidenceSource ?? (evidenceRepo ? (record.kind === "submodule" ? "gitmodules" : "source") : "operator-map"),
+        source: record.override ? "go-mod-replace" : evidenceSource ?? (evidenceRepo ? (record.kind === "submodule" ? "gitmodules" : "source") : "operator-map"),
         confidence: evidenceRepo ? "high" : "declared", match: "exact", ...(citedMapKey ? {mapKey: citedMapKey} : {}),
         ...(upstream ? {upstream} : {}),
         ...(conflict(evidenceRepo, mapped) ? {mapConflict: true} : {}),
-      } : {source: "unresolved", confidence: "none", match: null, reason: missingReason || "no-supported-canonical-identity"};
+      } : {source: "unresolved", confidence: "none", match: null, reason: record.override?.ambiguous ? "go-mod-ambiguous-replacement" : record.override?.local ? "go-mod-local-override"
+        : record.override ? "go-mod-unsupported-replacement" : missingReason || "no-supported-canonical-identity"};
       // A basename can be useful for review, but cannot establish canonical identity.
       if (!repo && record.kind === "vendored") {
         nameMatches.push({path: record.path, name: basename(record.path), confidence: "medium"});
       }
-      const key = repo ? ["repo", repo.toLowerCase()] : ["unresolved", record.declared];
+      const key = repo ? ["repo", repo.toLowerCase()] : ["unresolved", record.declared, ...(record.override ? [record.override] : [])];
       const id = "dependency-" + createHash("sha256").update(JSON.stringify(key)).digest("hex").slice(0, 20);
       if (!nodesById.has(id)) nodesById.set(id, {id, declared: record.declared, repo, upstream,
         ...(hasWorkingTree !== undefined ? {hasWorkingTree} : {})});

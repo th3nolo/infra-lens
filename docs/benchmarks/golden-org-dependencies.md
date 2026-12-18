@@ -52,3 +52,9 @@ commits. A source declaration alone is not enough. Positives naming unlisted
 destinations can still measure a declaration without a destination checkout.
 A negative with an unavailable corpus-listed endpoint is not evaluated, not
 counted as clear.
+
+The separate [publisher-manifest smoke corpus](../../scripts/golden-regression/org-etcd-publishers.json)
+checks four etcd-family relations without a custom map. Use pinned local clones
+under `etcd-io/`, as for the smaller etcd smoke. Both the consumer citation and
+any publisher-manifest citation are independently checked at their pinned
+revisions. Neither small corpus is the original full organization dataset.

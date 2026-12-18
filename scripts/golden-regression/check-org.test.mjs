@@ -140,3 +140,30 @@ test('a corpus-listed negative target with no verified scan is not clear', (t) =
   assert.equal(report.negatives[0].status, 'not evaluated');
   assert.deepEqual(report.unscanned, ['demo/pending']);
 });
+
+test('publisher-backed edges need verified consumer and publisher citations', (t) => {
+  const { dir, corpus, org, checkouts } = fixture(t);
+  const target = join(dir, 'upstream', 'module');
+  mkdirSync(target, { recursive: true });
+  const text = 'module github.com/upstream/module';
+  writeFileSync(join(target, 'go.mod'), text + '\n');
+  git(target, 'init', '-q');
+  git(target, 'add', 'go.mod');
+  git(target, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+    '-c', 'commit.gpgsign=false', 'commit', '-qm', 'publisher fixture');
+  const revision = git(target, 'rev-parse', 'HEAD');
+  const blob = git(target, 'rev-parse', 'HEAD:go.mod');
+  corpus.repositories.push({ repo: 'upstream/module', revision });
+  checkouts.set('upstream/module', target);
+  org.repos.push({ id: 'upstream/module', commitSha: revision });
+  org.edges[0].inSet = true;
+  const publisher = { repo: 'upstream/module', file: 'go.mod', line: 1, text, revision, blob };
+  org.edges[0].sites[0].identity = { source: 'publisher-manifest', publisher };
+  assert.equal(checkOrg(corpus, org, checkouts).passed, true);
+  for (const change of [{ line: 2 }, { blob: '0'.repeat(40) }, { repo: 'another/repository' }]) {
+    Object.assign(publisher, { repo: 'upstream/module', line: 1, blob }, change);
+    const report = checkOrg(corpus, org, checkouts);
+    assert.equal(report.passed, false);
+    assert.match(report.invalidEvidence[0].reason, /publisher citation/);
+  }
+});
