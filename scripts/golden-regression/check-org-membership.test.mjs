@@ -7,27 +7,36 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const script = fileURLToPath(new URL('./check-org.mjs', import.meta.url));
-function setup(t) {
+function setup(t, includeForks = false) {
   const dir = mkdtempSync(join(tmpdir(), 'infra-org-membership-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const checkout = join(dir, 'demo', 'consumer');
   mkdirSync(checkout, { recursive: true });
   writeFileSync(join(checkout, '.gitmodules'),
     '[submodule "src/llvm-project"]\n\tpath = src/llvm-project\n\turl = https://github.com/rust-lang/llvm-project.git\n');
-  function commitFixture(root, name) {
+  function commitFixture(root, name, gitlink) {
     const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim();
     writeFileSync(join(root, 'package.json'), JSON.stringify({ name }));
     git('init', '-q');
     git('add', '.');
+    if (gitlink) {
+      mkdirSync(join(root, 'src', 'llvm-project'), { recursive: true });
+      git('update-index', '--add', '--cacheinfo', '160000,' + gitlink + ',src/llvm-project');
+    }
     git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false',
       'commit', '-qm', 'fixture');
     return git('rev-parse', 'HEAD');
   }
   const unrelated = join(dir, 'test', 'unrelated');
   mkdirSync(unrelated, { recursive: true });
+  const forkRows = includeForks ? ['rust-lang/llvm-project', 'llvm/llvm-project'].map(repo => {
+    const target = join(dir, repo);
+    mkdirSync(target, { recursive: true });
+    return { repo, revision: commitFixture(target, repo) };
+  }) : [];
   const corpus = { version: 1, id: 'reviewed-demo', scope: 'acceptance',
-    repositories: [{ repo: 'demo/consumer', revision: commitFixture(checkout, 'consumer') },
-      { repo: 'test/unrelated', revision: commitFixture(unrelated, 'unrelated') }],
+    repositories: [{ repo: 'demo/consumer', revision: commitFixture(checkout, 'consumer', forkRows[0]?.revision) },
+      { repo: 'test/unrelated', revision: commitFixture(unrelated, 'unrelated') }, ...forkRows],
     relations: [{ id: 'llvm-upstream', from: 'demo/consumer', to: 'llvm/llvm-project', kind: 'submodule',
       match: 'upstream', file: '.gitmodules', line: 3 }, {
       id: 'pending-with-match', from: 'demo/consumer', to: 'demo',
@@ -40,7 +49,7 @@ function setup(t) {
   const input = join(dir, 'corpus.json');
   const frozen = join(dir, 'frozen.json');
   const out = join(dir, 'result');
-  return { corpus, membership, out, invoke({ withMembership = true } = {}) {
+  return { corpus, membership, out, dir, invoke({ withMembership = true } = {}) {
     writeFileSync(input, JSON.stringify(corpus));
     writeFileSync(frozen, JSON.stringify(membership));
     return spawnSync(process.execPath, [script, input, dir, out,
@@ -93,4 +102,33 @@ test('an exact-only acceptance fails, but the same case can pass with an explici
   report = JSON.parse(readFileSync(out + '.json'));
   assert.equal(report.corpus.scope, 'smoke');
   assert.match(readFileSync(out + '.md', 'utf8'), /^# Organization dependency smoke test/);
+});
+
+test('pinned fork is the physical endpoint even when its upstream checkout is also inventoried', t => {
+  const { corpus, membership, dir, invoke, out } = setup(t, true);
+  const result = invoke();
+  assert.equal(result.status, 0, readFileSync(out + '.md', 'utf8'));
+  let report = JSON.parse(readFileSync(out + '.json', 'utf8'));
+  assert.equal(report.relations[0].match, 'upstream');
+  assert.equal(report.relations[0].matchedRepo, 'rust-lang/llvm-project');
+
+  corpus.relations[0].match = 'exact';
+  membership.relations = structuredClone(corpus.relations);
+  assert.equal(invoke().status, 1);
+  report = JSON.parse(readFileSync(out + '.json', 'utf8'));
+  assert.equal(report.relations[0].status, 'missed');
+
+  corpus.scope = 'smoke';
+  corpus.relations[0].to = 'rust-lang/llvm-project';
+  assert.equal(invoke({ withMembership: false }).status, 0);
+  report = JSON.parse(readFileSync(out + '.json', 'utf8'));
+  assert.equal(report.relations[0].match, 'exact');
+
+  corpus.scope = 'acceptance';
+  Object.assign(corpus.relations[0], { match: 'upstream', to: 'llvm/llvm-project' });
+  membership.relations = structuredClone(corpus.relations);
+  rmSync(join(dir, 'rust-lang', 'llvm-project'), { recursive: true });
+  assert.equal(invoke().status, 1);
+  report = JSON.parse(readFileSync(out + '.json', 'utf8'));
+  assert.equal(report.relations[0].status, 'missed');
 });

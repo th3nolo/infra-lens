@@ -157,8 +157,11 @@ export function checkOrg(corpus, org, checkouts) {
     }
     for (const [index, edge] of org.edges.entries()) {
       if (repoKey(edge.from) !== repoKey(row.from) || edge.kind !== row.kind) continue;
-      if (expectsJoin && (!joined(edge) || repoKey(edge.to) !== expectedTarget)) continue;
-      if (edge.inSet === true && !atPin(repoKey(edge.to))) continue;
+      const physicalTarget = repoKey(edge.to);
+      // A fork can match an upstream label without turning the upstream checkout
+      // into the edge destination. Prove the actual join independently.
+      if ((expectsJoin || pins.has(physicalTarget)) && (!joined(edge) || !atPin(physicalTarget))) continue;
+      if (edge.inSet === true && !atPin(physicalTarget)) continue;
       for (const site of edge.sites ?? []) {
         const match = matchLevel(row, edge, site);
         if (!match || site.identityVerified === false || !siteIsValid.get(site) || site.file.replace(/\/$/, '') !== row.file.replace(/\/$/, '') ||
@@ -166,7 +169,8 @@ export function checkOrg(corpus, org, checkouts) {
             (row.text !== undefined && !site.text.includes(row.text)) ||
             (row.version !== undefined && row.version !== site.version)) continue;
         matched.add(index);
-        return { ...label, status: 'detected', match, evidence: { file: site.file, line: site.line ?? null, text: site.text } };
+        return { ...label, status: 'detected', match,
+          ...(match !== 'exact' ? { matchedRepo: edge.to } : {}), evidence: { file: site.file, line: site.line ?? null, text: site.text } };
       }
     }
     return { ...label, status: 'missed' };
