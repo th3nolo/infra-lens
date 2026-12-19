@@ -9,3 +9,10 @@ All three observations use the immutable Chromium `0e373515f153550e0fecece02c3d7
 | Chromium → Node | The [Linux and other platform blocks](https://github.com/chromium/chromium/blob/0e373515f153550e0fecece02c3d7a90e01ad019/DEPS#L864-L921) declare conditional GCS prebuilt objects. Bucket metadata matched name, generation, and size for four objects. | No artifact bytes or declared SHA-256 were verified, no condition was evaluated, and the GCS object name does not establish a `nodejs/node` source commit. The Git pin reader correctly declines. |
 
 The bounded CLI form is `python3 -IB infra-lens/bin/chromium-deps.py <chromium Git root> --revision <full Chromium pin> --mount <exact mount>`. This command reads only the committed DEPS blob; it does not fetch a source repository or an artifact.
+
+For the four Node platform mounts only, pass `--inspect-node-gcs` to get a
+`declared-prebuilt-artifact` receipt. It preserves the condition as literal text,
+object name and generation, declared size and SHA-256, output name, and
+DEPS key lines. The generation is a decimal string so JSON consumers do not
+round it. This mode does not query GCS, download bytes, evaluate the condition,
+or identify a Node Git commit; the default Git-source mode is unchanged.
