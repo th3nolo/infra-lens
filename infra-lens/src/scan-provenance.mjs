@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 export const TOOL_VERSION = "2.3.0";
 const MAX_EXCERPT_BYTES = 8192;
@@ -77,7 +77,9 @@ function pinnedCrlf(root, sha, paths, expectedAttrs, digest) {
   let isolated;
   try {
     if (!attributesMatch(root, paths, expectedAttrs, digest)) return false;
-    const objects = git(root, ["rev-parse", "--path-format=absolute", "--git-path", "objects"]).replace(/\r?\n$/, "");
+    const objectPath = git(root, ["rev-parse", "--git-path", "objects"]).replace(/\r?\n$/, "");
+    if (!objectPath) return false;
+    const objects = resolve(root, objectPath);
     isolated = mkdtempSync(join(tmpdir(), "infra-lens-attrs-"));
     const env = { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key))),
       GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: devNull, GIT_ATTR_NOSYSTEM: "1",
@@ -87,11 +89,20 @@ function pinnedCrlf(root, sha, paths, expectedAttrs, digest) {
       windowsHide: true, timeout: 30_000, maxBuffer: 16 * 1024 * 1024,
       stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"],
     });
-    local(["init", "--bare", "--template=", "--object-format=" + (sha.length === 64 ? "sha256" : "sha1"), "--quiet"]);
-    // Resolve only committed attributes. The isolated database shares objects,
-    // not local Git config, info/attributes, index, or working-tree state.
-    const values = local(["--git-dir=" + isolated, "check-attr", "--source=" + sha, "--stdin", "-z", ...CHECKOUT_ATTRS],
-      paths.join("\0") + "\0", { GIT_OBJECT_DIRECTORY: objects }).split("\0");
+    local(["init", "--bare", "--template=", "--quiet", ...(sha.length === 64 ? ["--object-format=sha256"] : [])]);
+    // Git sees the source object database but no source config, index, or attrs.
+    const gitDir = "--git-dir=" + isolated;
+    const pinned = { GIT_OBJECT_DIRECTORY: objects };
+    const version = /^git version (\d+)\.(\d+)(?:[.\s]|$)/.exec(local(["--version"]));
+    const supportsSource = version && (+version[1] > 2 || (+version[1] === 2 && +version[2] >= 40));
+    if (!supportsSource) {
+      // Git <2.40 has no check-attr --source. Populate only a temporary index
+      // from the pinned commit, without updating a checkout or running filters.
+      pinned.GIT_INDEX_FILE = join(isolated, "index");
+      local([gitDir, "read-tree", sha], undefined, pinned);
+    }
+    const values = local([gitDir, "check-attr", supportsSource ? "--source=" + sha : "--cached",
+      "--stdin", "-z", ...CHECKOUT_ATTRS], paths.join("\0") + "\0", pinned).split("\0");
     if (values.pop() !== "" || values.length !== paths.length * CHECKOUT_ATTRS.length * 3) return false;
     let next = 0;
     return paths.every(path => {
