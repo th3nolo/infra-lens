@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { scanRepository } from "../src/scanner.mjs";
+import { beginRevision, scanMetadata } from "../src/scan-provenance.mjs";
 import { whyFinding } from "../src/why-finding.mjs";
 import { sourceOptions, validateEvidence } from "../src/evidence-integrity.mjs";
 import { dispatchTool } from "../src/engine.mjs";
@@ -591,4 +592,70 @@ test("an LLVM nested license does not override a missing or nonliteral build dec
     assert.ok(result.vendored.trees.some(tree => tree.path === "llvm/include/llvm/Support"));
     assert.ok(result.findings.some(f => f.evidence.file === "llvm/utils/lit/source.c"));
   }
+});
+
+const lf = "first\nsecond\n";
+const crlf = "first\r\nsecond\r\n";
+
+function crlfFixture(t, files) {
+  const root = mkdtempSync(join(tmpdir(), "infra-lfs-pin-"));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  const put = (name, data) => {
+    const path = join(root, name);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, data);
+  };
+  git("init", "--quiet", "--template=");
+  git("config", "core.autocrlf", "false");
+  for (const [path, content] of Object.entries(files)) put(path, content);
+  git("add", "--", ".");
+  git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "fixture");
+  const verify = (path, bytes) => {
+    const revision = beginRevision(root);
+    if (bytes !== undefined) {
+      put(path, bytes);
+      revision.check(path, Buffer.from(bytes));
+    }
+    const skipped = Object.keys(files).filter(f => f.endsWith(".gitattributes")).map(path => ({ path }));
+    return scanMetadata(revision, "native", null, { total:Object.keys(files).length, analyzed:bytes === undefined ? [] : [path], skipped }, [], {}, false);
+  };
+  return { git, put, verify, root, head:git("rev-parse", "HEAD") };
+}
+
+test("pinned CRLF materialization permits identical logical lines, not mixed bytes or text edits", t => {
+  const f = crlfFixture(t, { ".gitattributes":"*.s text eol=crlf\n", "fixture.s":lf });
+  assert.equal(f.verify("fixture.s", lf).commitSha, f.head);
+  assert.equal(f.verify("fixture.s", lf).revisionVerification, undefined);
+  const normalized = f.verify("fixture.s", crlf);
+  assert.equal(normalized.commitSha, f.head);
+  assert.deepEqual(normalized.revisionVerification, { scope:"analyzed-files", normalization:"pinned-crlf", normalizedFiles:1 });
+  for (const bad of ["first\r\nsecond\n", "first\rsecond\r\n", "edited\r\nsecond\r\n", undefined]) {
+    const result = f.verify("fixture.s", bad);
+    assert.equal(result.commitSha, null);
+    assert.equal(result.revisionVerification, undefined);
+  }
+  f.put(".gitattributes", "*.s text eol=crlf\n# working-tree change\n");
+  assert.equal(f.verify("fixture.s", crlf).commitSha, null);
+  rmSync(join(f.root, ".gitattributes"));
+  assert.equal(f.verify("fixture.s", crlf).commitSha, null);
+});
+
+test("pinned nested wildcards work; untracked ancestry and info attributes do not authorize normalization", t => {
+  const f = crlfFixture(t, { "fixtures/.gitattributes":"basic-*.crlf eol=crlf\n", "fixtures/basic-example.crlf":lf });
+  assert.equal(f.verify("fixtures/basic-example.crlf", crlf).commitSha, f.head);
+  f.put(".gitattributes", "*.crlf eol=crlf\n");
+  assert.equal(f.verify("fixtures/basic-example.crlf", crlf).commitSha, null);
+
+  const noRule = crlfFixture(t, { "fixture.s":lf });
+  noRule.put(".git/info/attributes", "*.s text eol=crlf\n");
+  assert.equal(noRule.verify("fixture.s", crlf).commitSha, null);
+});
+
+test("a committed filter attribute cannot authorize normalization", t => {
+  const f = crlfFixture(t, { ".gitattributes":"*.s text eol=crlf filter=probe\n", "fixture.s":lf });
+  // The marker would be created if the verifier ran the configured clean filter.
+  f.git("config", "filter.probe.clean", "touch filter-invoked; cat");
+  assert.equal(f.verify("fixture.s", crlf).commitSha, null);
+  assert.equal(f.git("ls-files", "--others", "--", "filter-invoked"), "");
 });

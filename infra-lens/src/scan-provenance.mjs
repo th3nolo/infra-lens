@@ -1,6 +1,9 @@
 import { isUtf8 } from "node:buffer";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { devNull, tmpdir } from "node:os";
+import { isAbsolute, join, relative, sep } from "node:path";
 
 export const TOOL_VERSION = "2.3.0";
 const MAX_EXCERPT_BYTES = 8192;
@@ -23,35 +26,127 @@ export function detectGitCommitSha(root) {
   }
 }
 
+const CHECKOUT_ATTRS = ["eol", "text", "filter", "working-tree-encoding", "ident"];
+
+function lfFromUniformCrlf(bytes) {
+  if (bytes.includes(0)) return null;
+  const lf = Buffer.allocUnsafe(bytes.length);
+  let size = 0, count = 0;
+  for (let i = 0; i < bytes.length; i++) {
+    const byte = bytes[i];
+    if (byte === 10) return null;
+    if (byte === 13) {
+      if (bytes[i + 1] !== 10) return null;
+      lf[size++] = 10;
+      i++;
+      count++;
+    } else lf[size++] = byte;
+  }
+  return count ? lf.subarray(0, size) : null;
+}
+
+function attributesMatch(root, paths, expected, digest) {
+  const attrs = new Set();
+  for (const path of paths) {
+    let prefix = "";
+    attrs.add(".gitattributes");
+    for (const part of path.split("/").slice(0, -1)) {
+      prefix += part + "/";
+      attrs.add(prefix + ".gitattributes");
+    }
+  }
+  const realRoot = realpathSync(root);
+  for (const attr of attrs) {
+    const pinned = expected.get(attr);
+    const file = join(realRoot, attr);
+    let stat;
+    try { stat = lstatSync(file); }
+    catch (error) {
+      if (error.code === "ENOENT" && !pinned) continue;
+      return false;
+    }
+    if (!pinned || !/^100(?:644|755)$/.test(pinned.mode) || !stat.isFile() || stat.size > 2 * 1024 * 1024) return false;
+    const resolved = relative(realRoot, realpathSync(file));
+    if (!resolved || isAbsolute(resolved) || resolved === ".." || resolved.startsWith(".." + sep)) return false;
+    if (digest(readFileSync(file)) !== pinned.oid) return false;
+  }
+  return true;
+}
+
+function pinnedCrlf(root, sha, paths, expectedAttrs, digest) {
+  let isolated;
+  try {
+    if (!attributesMatch(root, paths, expectedAttrs, digest)) return false;
+    const objects = git(root, ["rev-parse", "--path-format=absolute", "--git-path", "objects"]).replace(/\r?\n$/, "");
+    isolated = mkdtempSync(join(tmpdir(), "infra-lens-attrs-"));
+    const env = { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key))),
+      GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: devNull, GIT_ATTR_NOSYSTEM: "1",
+      GIT_ALLOW_PROTOCOL: "", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0" };
+    const local = (args, input, extraEnv = {}) => execFileSync("git", ["--no-replace-objects", "-c", "core.fsmonitor=false", "-c", "core.attributesFile=" + devNull, ...args], {
+      cwd: isolated, env: { ...env, ...extraEnv }, encoding: "utf8", input,
+      windowsHide: true, timeout: 30_000, maxBuffer: 16 * 1024 * 1024,
+      stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"],
+    });
+    local(["init", "--bare", "--template=", "--object-format=" + (sha.length === 64 ? "sha256" : "sha1"), "--quiet"]);
+    // Resolve only committed attributes. The isolated database shares objects,
+    // not local Git config, info/attributes, index, or working-tree state.
+    const values = local(["--git-dir=" + isolated, "check-attr", "--source=" + sha, "--stdin", "-z", ...CHECKOUT_ATTRS],
+      paths.join("\0") + "\0", { GIT_OBJECT_DIRECTORY: objects }).split("\0");
+    if (values.pop() !== "" || values.length !== paths.length * CHECKOUT_ATTRS.length * 3) return false;
+    let next = 0;
+    return paths.every(path => {
+      const attrs = {};
+      for (const attr of CHECKOUT_ATTRS) {
+        if (values[next++] !== path || values[next++] !== attr) return false;
+        attrs[attr] = values[next++];
+      }
+      return attrs.eol === "crlf" && ["set", "unspecified"].includes(attrs.text) &&
+        CHECKOUT_ATTRS.slice(2).every(attr => ["unspecified", "unset"].includes(attrs[attr]));
+    });
+  } catch { return false; }
+  finally { if (isolated) rmSync(isolated, { force: true, recursive: true }); }
+}
+
 // Pin the tree before reading the first file. Hash the exact bytes already
 // read by scanInputs, so a clean index cannot vouch for an edited worktree.
 export function beginRevision(root) {
   const sha = detectGitCommitSha(root);
   if (!sha) return null;
-  const blobs = new Map();
+  const blobs = new Map(), expectedAttrs = new Map();
   try {
     for (const row of git(root, ["ls-tree", "-rz", sha, "--", "."]).split("\0")) {
       const tab = row.indexOf("\t");
       if (tab < 0) continue;
-      const [, type, oid] = row.slice(0, tab).split(" ");
-      if (type === "blob") blobs.set(row.slice(tab + 1), oid);
+      const [mode, type, oid] = row.slice(0, tab).split(" ");
+      const path = row.slice(tab + 1);
+      if (type === "blob") {
+        blobs.set(path, { mode, oid });
+        if (path === ".gitattributes" || path.endsWith("/.gitattributes")) expectedAttrs.set(path, { mode, oid });
+      }
     }
   } catch {
     return null;
   }
   const algorithm = sha.length === 64 ? "sha256" : "sha1";
   let matches = true;
+  const normalized = [];
+  const digest = bytes => createHash(algorithm).update("blob " + bytes.length + "\0").update(bytes).digest("hex");
   return {
     check(path, bytes) {
       if (!matches) return;
       const expected = blobs.get(path);
-      matches = !!expected && createHash(algorithm).update("blob " + bytes.length + "\0").update(bytes).digest("hex") === expected;
+      if (!expected || digest(bytes) !== expected.oid) {
+        const lf = expected && /^100(?:644|755)$/.test(expected.mode) ? lfFromUniformCrlf(bytes) : null;
+        if (lf && digest(lf) === expected.oid) normalized.push(path);
+        else matches = false;
+      }
       blobs.delete(path);
     },
     finish(skipped) {
       for (const { path } of skipped) blobs.delete(path);
-      return matches && !blobs.size ? sha : null;
+      return matches && !blobs.size && (!normalized.length || pinnedCrlf(root, sha, normalized, expectedAttrs, digest)) ? sha : null;
     },
+    normalizedCount: () => normalized.length,
   };
 }
 
@@ -60,6 +155,9 @@ export function scanMetadata(revision, kind, kindOverride, coverage, appliedRule
   return {
     scannedAt: new Date().toISOString(), commitSha, toolVersion: TOOL_VERSION, kind,
     revisionStatus: commitSha ? "analyzed-files-match" : revision ? "unverified-changes" : "unavailable",
+    ...(commitSha && revision.normalizedCount() ? { revisionVerification: {
+      scope: "analyzed-files", normalization: "pinned-crlf", normalizedFiles: revision.normalizedCount(),
+    } } : {}),
     config: {
       kindOverride, includeExcerpts, includeVendored,
       limits: { capsApplied: coverage.capsApplied, contextLinesPerSide: includeExcerpts ? 1 : 0, maxExcerptBytes: MAX_EXCERPT_BYTES },
