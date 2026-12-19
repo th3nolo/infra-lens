@@ -31,7 +31,7 @@ function fixture(t) {
   const targetPin = git(target, 'rev-parse', 'HEAD');
   const corpus = {
     version: 1,
-    repositories: [{ repo: 'demo/service', revision }, { repo: 'demo/pending', revision }, { repo: 'other/absent', revision: targetPin }],
+    repositories: [{ repo: 'demo/service', revision }, { repo: 'demo/pending', revision, referenceOnly: true }, { repo: 'other/absent', revision: targetPin }],
     relations: [
       { id: 'declared', from: 'demo/service', to: 'upstream/module', kind: 'manifest',
         file: 'go.mod', line: 3, text: 'github.com/upstream/module', version: 'v1.2.3' },
@@ -75,6 +75,7 @@ test('a wrong citation, stale revision or path escape fails, even for extra edge
 });
 test('an unscanned negative is not considered a pass and a negative match fails', (t) => {
   const { corpus, org, checkouts } = fixture(t);
+  delete corpus.repositories[1].referenceOnly;
   corpus.negatives[0].from = 'demo/pending';
   assert.deepEqual(checkOrg(corpus, org, checkouts).unscanned, ['demo/pending']);
   assert.equal(checkOrg(corpus, org, checkouts).passed, false);
@@ -143,6 +144,7 @@ test('a pinned positive requires both endpoints and an actual in-set edge', (t) 
 
 test('a corpus-listed negative target with no verified scan is not clear', (t) => {
   const { corpus, org, checkouts } = fixture(t);
+  delete corpus.repositories[1].referenceOnly;
   corpus.negatives[0].to = 'demo/pending';
   const report = checkOrg(corpus, org, checkouts);
   assert.equal(report.passed, false);
@@ -365,4 +367,53 @@ test('batched replay rejects a sparse recovery and ignores receipts predating th
   assert.equal(report.repositories.find(row => row.repo === 'chromium/chromium').status, 'reference-only');
   assert.ok(!report.unscanned.includes('chromium/chromium'));
   assert.doesNotMatch(sparse.stderr, /failed chromium/);
+});
+
+test('CLI requires even unused scannable pins in smoke and replay', t => {
+  const { dir, corpus } = fixture(t);
+  const input = join(dir, 'scope-corpus.json');
+  const script = fileURLToPath(new URL('./check-org.mjs', import.meta.url));
+  for (const scope of ['smoke', undefined]) {
+    corpus.scope = scope;
+    const output = join(dir, scope ?? 'replay');
+    const run = () => {
+      writeFileSync(input, JSON.stringify(corpus));
+      const result = spawnSync(process.execPath, [script, input, dir, output], { encoding: 'utf8' });
+      return { result, report: JSON.parse(readFileSync(output + '.json')) };
+    };
+    corpus.repositories[1].referenceOnly = true;
+    const good = run();
+    assert.equal(good.result.status, 0, good.result.stderr);
+    assert.equal(good.report.summary.measurable, 1);
+    const missing = { repo: 'demo/unused', revision: corpus.repositories[0].revision };
+    corpus.repositories.push(missing);
+    const bad = run();
+    assert.equal(bad.result.status, 1, bad.result.stderr);
+    assert.equal(bad.report.passed, false);
+    assert.deepEqual(bad.report.unscanned, ['demo/unused']);
+    assert.equal(bad.report.summary.detected, 1);
+    assert.equal(bad.report.summary.measurable, 1);
+    assert.match(readFileSync(output + '.md', 'utf8'), /Unscanned or wrong revision: demo\/unused/);
+    corpus.repositories.pop();
+  }
+});
+
+test('CLI rejects semantic relation duplicates before writing scores', t => {
+  const { dir, corpus } = fixture(t);
+  corpus.scope = 'smoke';
+  const input = join(dir, 'duplicate-corpus.json');
+  const output = join(dir, 'duplicate-report');
+  const script = fileURLToPath(new URL('./check-org.mjs', import.meta.url));
+  const row = corpus.relations[0];
+  corpus.relations.push({ ...row, id: 'copy', from: 'DEMO/service', to: 'UPSTREAM/module', match: 'exact' });
+  writeFileSync(input, JSON.stringify(corpus));
+  const result = spawnSync(process.execPath, [script, input, dir, output], { encoding: 'utf8' });
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(result.stderr, /duplicate relation evidence: declared and copy/);
+  assert.equal(existsSync(output + '.json'), false);
+  corpus.relations[2].line++;
+  assert.doesNotThrow(() => validateCorpus(corpus));
+  corpus.relations[2].line--;
+  corpus.relations[2].version = 'v1.2.4';
+  assert.doesNotThrow(() => validateCorpus(corpus));
 });

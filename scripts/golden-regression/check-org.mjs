@@ -78,6 +78,7 @@ export function validateCorpus(corpus) {
     }
     ids.add(row.id);
   }
+  const measuredEvidence = new Map();
   for (const row of corpus.relations) {
     if (row.mode !== undefined && (row.mode !== 'upstream-attribution' || row.match !== 'upstream')) throw new Error(`invalid relation mode: ${row.id}`);
     if (row.pending !== undefined && (typeof row.pending !== 'string' || !row.pending)) throw new Error(`invalid pending reason: ${row.id}`);
@@ -85,6 +86,14 @@ export function validateCorpus(corpus) {
       (row.line !== undefined && (!Number.isSafeInteger(row.line) || row.line < 1)) ||
       (row.text !== undefined && (typeof row.text !== 'string' || !row.text.trim())) ||
       !['exact', 'org', 'upstream'].includes(row.match ?? 'exact'))) throw new Error(`invalid expected evidence: ${row.id}`);
+    if (row.pending) continue;
+    // Use the same normalization and evidence discriminators as the scorer.
+    const key = JSON.stringify([repoKey(row.from), repoKey(row.to), row.kind,
+      row.file.replace(/\/$/, ''), row.line, row.text, row.version, row.match ?? 'exact', row.mode]);
+    if (measuredEvidence.has(key)) {
+      throw new Error(`duplicate relation evidence: ${measuredEvidence.get(key)} and ${row.id}`);
+    }
+    measuredEvidence.set(key, row.id);
   }
   for (const row of corpus.negatives) {
     if ((row.file !== undefined && (!safeRelative(row.file) || row.kind !== 'manifest')) ||
@@ -155,16 +164,9 @@ export function checkOrg(corpus, org, checkouts, options) {
     samples.set(id, repo.observedManifests);
   }
   const atPin = id => pins.has(id) && checkouts.has(id) && !failed.has(id) && scanned.get(id) === pins.get(id);
-  // A corpus-listed destination is an intended join, not merely a name
-  // found in the consumer. Unlisted destinations still support external checks.
-  const needed = new Set([...corpus.relations.filter(row => !row.pending), ...corpus.negatives.filter(row => !row.pending)].flatMap(row => {
-    const to = repoKey(row.to);
-    return pins.has(to) ? [repoKey(row.from), to] : [repoKey(row.from)];
-  }));
-  if (corpus.scope === 'acceptance') {
-    for (const row of scannableRepositories(corpus, policy)) needed.add(repoKey(row.repo));
-  }
-  const unscanned = [...needed].filter(id => !atPin(id));
+  // Completion covers every declared scan input, not just scored endpoints.
+  // The selected policy decides which reference-only rows remain exempt.
+  const unscanned = scannableRepositories(corpus, policy).map(row => repoKey(row.repo)).filter(id => !atPin(id));
   const verify = evidenceReader(checkouts);
   const invalidEvidence = [];
   const siteIsValid = new Map();
