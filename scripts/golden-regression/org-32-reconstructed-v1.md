@@ -1,5 +1,7 @@
 # Reconstructed organization Golden, v1
 
+Historical record. The current acceptance contract is [Golden 32 v2](golden-32-v2.md).
+
 This is a **new reconstruction**, not a replay of the original assessment.
 The user confirmed 32 repository IDs across 31 GitHub owners. Revisions are
 from the separate versioned real-repository coverage baseline, not presumed
@@ -39,6 +41,10 @@ citations. Five pending rows preserve the source-level gaps instead of claiming
 coverage. Report join, attribution and pending states separately.
 
 ## Low-disk replay
+
+The commands in this section reproduce v1 from the [previous runner at
+`283dd13`](https://github.com/th3nolo/infra-lens/tree/283dd13bdcef7dddab73d13d69b99f889f0a52ef);
+on current main the batch runner defaults to v2.
 
 When full trees do not fit side by side, run batches in a dedicated trusted
 scratch directory. The runner scans one full, clean checkout at a time,

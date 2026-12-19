@@ -1,10 +1,14 @@
 import { strict as assert } from 'node:assert';
+import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+
+import { checkOrg, scannableRepositories, validateAcceptanceInput } from './check-org.mjs';
+import { resolveCoveragePolicy } from './org-coverage-policy.mjs';
 
 const script = fileURLToPath(new URL('./check-org.mjs', import.meta.url));
 function setup(t, includeForks = false) {
@@ -176,4 +180,165 @@ test('acceptance fails when an otherwise unreferenced inventory checkout is abse
   assert.equal(invoke().status, 1);
   const report = JSON.parse(readFileSync(out + '.json', 'utf8'));
   assert.deepEqual(report.unscanned, ['demo/unobserved']);
+});
+
+// Independent release values published in #145; changing both input files must
+// not silently change the acceptance contract even when their membership agrees.
+const released = {
+  'golden-32-v2.json': '4e3829a5525abc2066e3b4f1b2d4d8d7bb30aee3b5ac08bb3cc7cb3572365107',
+  'golden-32-v2.membership.json': '45177958cd6e2feebd256eb4615158b2aa4db69b142c995ccbffd5edd61d37d0',
+  'golden-32-v2.md': 'd88403496d83a30572bd5e846ada5b6b3ef181a6d5c7907f90174bc05d6ed178',
+};
+const v2Bytes = name => readFileSync(new URL(name, import.meta.url));
+const v2Inputs = () => [JSON.parse(v2Bytes('golden-32-v2.json')),
+  JSON.parse(v2Bytes('golden-32-v2.membership.json'))];
+
+test('released v2 pair is frozen against independently published hashes and denominators', () => {
+  for (const [name, hash] of Object.entries(released)) {
+    assert.equal(createHash('sha256').update(v2Bytes(name)).digest('hex'), hash, name);
+  }
+  const [corpus, frozen] = v2Inputs();
+  validateAcceptanceInput(corpus, frozen);
+  assert.equal(corpus.repositories.length, 32);
+  assert.deepEqual(corpus.repositories.filter(row => row.referenceOnly).map(row => row.repo), ['chromium/chromium']);
+  const measured = corpus.relations.filter(row => !row.pending);
+  assert.equal(measured.length, 18);
+  assert.equal(corpus.relations.filter(row => row.pending).length, 9);
+  assert.deepEqual(measured.filter(row => (row.match ?? 'exact') !== 'exact').map(({ id, match }) => [id, match]),
+    [['tidb-to-cockroachdb-org', 'org']]);
+  assert.equal(corpus.negatives.filter(row => !row.pending).length, 8);
+  assert.equal(corpus.negatives.filter(row => row.pending).length, 5);
+});
+
+test('v2 CLI names missing or changed frozen members before dangling-relation validation', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'infra-org-v2-membership-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const manifest = join(dir, 'corpus.json');
+  const membership = join(dir, 'frozen.json');
+  const base = v2Inputs();
+  writeFileSync(membership, JSON.stringify(base[1]));
+  const cases = [
+    [c => { c.repositories = c.repositories.filter(row => row.repo !== 'pingcap/tidb'); }, /missing repositories: pingcap\/tidb/],
+    [c => { c.relations = c.relations.filter(row => row.id !== 'tidb-to-cockroachdb-org'); }, /missing relations: tidb-to-cockroachdb-org/],
+    [c => { c.negatives = c.negatives.filter(row => row.id !== 'no-etcd-to-tidb'); }, /missing negatives: no-etcd-to-tidb/],
+    [c => { c.relations.find(row => row.id === 'tidb-to-cockroachdb-org').match = 'exact'; }, /changed relations: tidb-to-cockroachdb-org/],
+    [c => { c.repositories[0] = null; }, /invalid.*repository pin/i],
+    [c => { c.negatives[0] = null; }, /invalid or duplicate corpus case: <missing ID>/],
+  ];
+  for (const [mutate, message] of cases) {
+    const corpus = structuredClone(base[0]);
+    mutate(corpus);
+    writeFileSync(manifest, JSON.stringify(corpus));
+    const result = spawnSync(process.execPath,
+      [script, manifest, dir, join(dir, 'out'), '--expected-membership', membership], { encoding: 'utf8' });
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, message);
+  }
+});
+
+test('v2 coverage policy adds exactly the pinned Chromium checkout without changing either corpus file', () => {
+  const [corpus, frozen] = v2Inputs();
+  const before = structuredClone(corpus);
+  const full = resolveCoveragePolicy(corpus);
+  const published = resolveCoveragePolicy(corpus, { publishedV2: true });
+  assert.equal(full.id, 'golden-32-v2-full-chromium-v1');
+  assert.equal(published.id, 'golden-32-v2-published-v1');
+  assert.match(full.sha256, /^[a-f0-9]{64}$/);
+  assert.notEqual(full.sha256, published.sha256);
+  assert.deepEqual(full, resolveCoveragePolicy(corpus));
+  assert.deepEqual(scannableRepositories(corpus, full).filter(row => !scannableRepositories(corpus, published).includes(row))
+    .map(row => [row.repo, row.revision]), [['chromium/chromium', '0e373515f153550e0fecece02c3d7a90e01ad019']]);
+  assert.equal(scannableRepositories(corpus, full).length, 32);
+  assert.equal(scannableRepositories(corpus, published).length, 31);
+  assert.deepEqual(corpus, before);
+  validateAcceptanceInput(corpus, frozen);
+  const mispinned = structuredClone(corpus);
+  mispinned.repositories.find(row => row.repo === 'chromium/chromium').revision = 'a'.repeat(40);
+  assert.throws(() => resolveCoveragePolicy(mispinned), /published reference pin/);
+});
+
+test('v2 checkout CLI visibly requires Chromium by default but reproduces the published denominator', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'infra-org-v2-coverage-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const paths = ['golden-32-v2.json', 'golden-32-v2.membership.json']
+    .map(name => fileURLToPath(new URL(name, import.meta.url)));
+  function run(name, args) {
+    const output = join(dir, name);
+    const result = spawnSync(process.execPath, [script, paths[0], dir, output,
+      '--expected-membership', paths[1], ...args], { encoding: 'utf8' });
+    assert.equal(result.status, 1, result.stderr);
+    const report = JSON.parse(readFileSync(output + '.json'));
+    assert.equal(report.passed, false);
+    assert.equal(report.coverage.repositories, 32);
+    assert.equal(report.coverage.verified, 0);
+    assert.equal(report.summary.measurable, 18);
+    assert.equal(report.summary.pending, 9);
+    assert.equal(report.coverage.negativesPending, 5);
+    assert.equal(report.coverage.negativesNotEvaluated, 8);
+    assert.match(readFileSync(output + '.md', 'utf8'), /Repositories: 0\/32 verified/);
+    return report;
+  }
+  const full = run('full', []);
+  const published = run('published', ['--published-v2']);
+  assert.ok(full.unscanned.includes('chromium/chromium'));
+  assert.ok(!published.unscanned.includes('chromium/chromium'));
+  assert.equal(full.coverage.referenceOnly, 0);
+  assert.equal(published.coverage.referenceOnly, 1);
+  assert.deepEqual(full.relations, published.relations);
+  assert.deepEqual(full.negatives, published.negatives);
+  assert.equal(full.relations.filter(row => row.from === 'chromium/chromium' && row.status === 'pending').length, 4);
+});
+
+test('v2 batch CLI keeps the same scan receipt contract but uses distinct report policies', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'infra-org-v2-batch-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const batch = fileURLToPath(new URL('./replay-org-batched.mjs', import.meta.url));
+  const repo = fileURLToPath(new URL('../..', import.meta.url));
+  function run(args, reportName) {
+    const result = spawnSync(process.execPath, [batch, dir, '--replay-only', ...args], { cwd: repo, encoding: 'utf8' });
+    assert.equal(result.status, 1, result.stderr);
+    const report = JSON.parse(readFileSync(join(dir, reportName)));
+    assert.equal(report.passed, false);
+    assert.equal(report.replay.receipts, 0);
+    assert.match(result.stdout, /coveragePolicy/);
+    return report;
+  }
+  const full = run(['chromium/chromium'], 'report.json');
+  const published = run(['--published-v2'], 'report.published-v2.json');
+  assert.equal(full.replay.contract, released['golden-32-v2.json']);
+  assert.equal(full.replay.contract, published.replay.contract);
+  assert.equal(full.replay.scanner, published.replay.scanner);
+  assert.equal(full.replay.fullWorktreeCheck, published.replay.fullWorktreeCheck);
+  assert.notEqual(full.coveragePolicy.sha256, published.coveragePolicy.sha256);
+  assert.equal(full.unscanned.length, 32);
+  assert.equal(published.unscanned.length, 31);
+  const rejected = spawnSync(process.execPath, [batch, dir, '--replay-only', '--published-v2', 'chromium/chromium'],
+    { cwd: repo, encoding: 'utf8' });
+  assert.equal(rejected.status, 1, rejected.stderr);
+  assert.match(rejected.stderr, /reference-only repository cannot be scanned: chromium\/chromium/);
+});
+
+test('verified full Chromium updates only the displayed reason of its frozen pending labels', () => {
+  const [corpus] = v2Inputs();
+  const chromium = corpus.repositories.find(row => row.repo === 'chromium/chromium');
+  const stub = { repos: [{ id: chromium.repo, commitSha: chromium.revision }], edges: [] };
+  const checkouts = new Map([[chromium.repo, '/mock-verified-checkout']]);
+  const full = checkOrg(corpus, stub, checkouts);
+  const published = checkOrg(corpus, stub, checkouts, { publishedV2: true });
+  assert.equal(full.coverage.verified, 1);
+  assert.equal(published.coverage.verified, 0);
+  assert.equal(full.summary.pending, 9);
+  assert.equal(full.summary.measurable, 18);
+  assert.deepEqual(full.relations.filter(row => row.from !== chromium.repo),
+    published.relations.filter(row => row.from !== chromium.repo));
+  assert.deepEqual(full.negatives, published.negatives);
+  const pending = full.relations.filter(row => row.from === chromium.repo);
+  assert.equal(pending.length, 4);
+  for (const row of pending) {
+    const original = corpus.relations.find(input => input.id === row.id);
+    assert.equal(row.status, 'pending');
+    assert.match(row.reason, /Full Chromium checkout verified.*not scored/);
+    assert.equal(row.publishedPendingReason, original.pending);
+    assert.equal(published.relations.find(input => input.id === row.id).reason, original.pending);
+  }
 });
