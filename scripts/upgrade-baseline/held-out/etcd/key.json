@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "kind": "checklist",
+  "url": "https://github.com/etcd-io/etcd/issues/18665",
+  "updatedAt": "2024-10-20T05:51:44Z",
+  "body": "### What would you like to be added?\r\n\r\nGolang 1.23.2 and 1.22.8 were released today. According to our [Dependency management documentation](https://github.com/etcd-io/etcd/blob/main/Documentation/contributor-guide/dependency_management.md#golang-versions), we want to stay on the latest patch version. This means updating the `release-3.4` and `release-3.5` branches to 1.22.8 and `main` to 1.23.2.\r\n\r\nCompletion tracking below:\r\n\r\n- [x] [`main`](https://github.com/etcd-io/etcd/tree/main): go v1.23.2 https://github.com/etcd-io/etcd/pull/18666\r\n- [x] [`release-3.5`](https://github.com/etcd-io/etcd/tree/release-3.5): go v1.22.8 #18669\r\n- [x] [`release-3.4`](https://github.com/etcd-io/etcd/tree/release-3.4): go v1.22.8 #18670\r\n- [x] [`CHANGELOG`](https://github.com/etcd-io/etcd/tree/main/CHANGELOG): #18743\r\n- [x] [`etcd-io/bbolt` `main`](https://github.com/etcd-io/bbolt/tree/main): go v1.23.2 etcd-io/bbolt#836\r\n- [x] [`etcd-io/bbolt` `release-1.3`](https://github.com/etcd-io/bbolt/tree/releae-1.3): v1.22.8 etcd-io/bbolt#837\r\n- [x] [`etcd-io/raft` `main`](https://github.com/etcd-io/raft/tree/main): go v1.23.2: https://github.com/etcd-io/raft/pull/228\r\n- [x] [`etcd-io/gofail` `main`](https://github.com/etcd-io/gofail/tree/main): go v1.23.2 - etcd-io/gofail#85\r\n- [x] [`etcd-io/auger` `main`](https://github.com/etcd-io/auger/tree/main): go v1.23.2 - etcd-io/auger#137\r\n\r\nRefer to previous issues and their pull requests as a reference, i.e., #18443 and #18269.\r\n\r\n### Why is this needed?\r\n\r\nTo keep the project up to date with the latest Go versions.",
+  "items": [
+    {"line": 7, "repo": "etcd-io/etcd", "branch": "main", "type": "toolchain", "number": 18666, "target": "1.23.2"},
+    {"line": 8, "repo": "etcd-io/etcd", "branch": "release-3.5", "type": "toolchain", "number": 18669, "target": "1.22.8"},
+    {"line": 9, "repo": "etcd-io/etcd", "branch": "release-3.4", "type": "toolchain", "number": 18670, "target": "1.22.8"},
+    {"line": 10, "repo": "etcd-io/etcd", "branch": "main", "type": "changelog", "number": 18743, "target": null},
+    {"line": 11, "repo": "etcd-io/bbolt", "branch": "main", "type": "toolchain", "number": 836, "target": "1.23.2"},
+    {"line": 12, "repo": "etcd-io/bbolt", "branch": "release-1.3", "type": "toolchain", "number": 837, "target": "1.22.8"},
+    {"line": 13, "repo": "etcd-io/raft", "branch": "main", "type": "toolchain", "number": 228, "target": "1.23.2"},
+    {"line": 14, "repo": "etcd-io/gofail", "branch": "main", "type": "toolchain", "number": 85, "target": "1.23.2"},
+    {"line": 15, "repo": "etcd-io/auger", "branch": "main", "type": "toolchain", "number": 137, "target": "1.23.2"}
+  ],
+  "bodySha256": "c27635f3ed77a206557b9d1b58b65f078dc88a319408375733d43adc4f701861"
+}
