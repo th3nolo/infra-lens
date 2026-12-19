@@ -1,0 +1,138 @@
+{
+  "linux": {
+    "repository": "torvalds/linux",
+    "revision": "adc218676eef25575469234709c2d87185ca223a",
+    "tree": "ac4266ccaf1cf79e8fb22ad3e0d86deac358ffb9",
+    "files": {
+      "virt/kvm/kvm_main.c": {
+        "blob": "6ca7a1045bbb75dfbd9195b348c3d03a83578a86",
+        "sites": {
+          "kvmSource": [3, " * Kernel-based Virtual Machine (KVM) Hypervisor"]
+        }
+      },
+      "arch/x86/Kbuild": {
+        "blob": "cf0ad89f5639da8a9eaa502eb1a8b8f2432fa1ba",
+        "sites": {
+          "directory": [8, "obj-$(CONFIG_KVM) += kvm/"]
+        }
+      },
+      "arch/x86/kvm/Makefile": {
+        "blob": "f9dddb8cb46698a15468bfb6e442803edc811021",
+        "sites": {
+          "include": [6, "include $(srctree)/virt/kvm/Makefile.kvm"],
+          "core": [35, "obj-$(CONFIG_KVM_X86)\t+= kvm.o"]
+        }
+      },
+      "virt/kvm/Makefile.kvm": {
+        "blob": "724c89af78af963c1d3b160486cf3dc09e5a4e2b",
+        "sites": {
+          "binding": [6, "KVM ?= ../../../virt/kvm"],
+          "member": [8, "kvm-y := $(KVM)/kvm_main.o $(KVM)/eventfd.o $(KVM)/binary_stats.o"]
+        }
+      }
+    }
+  },
+  "cargo": {
+    "repository": "BurntSushi/ripgrep",
+    "revision": "3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f",
+    "tree": "29b650d70c6adbbb343fcaf7f7e77473ddb03701",
+    "files": {
+      "Cargo.toml": {
+        "blob": "7be40e671b15c0be4973656764e6635581e0f3aa",
+        "sites": {
+          "bin": [28, "[[bin]]\nbench = false\npath = \"crates/core/main.rs\"\nname = \"rg\""],
+          "integration": [33, "[[test]]\nname = \"integration\"\npath = \"tests/tests.rs\""],
+          "workspace": [43, "  \"crates/pcre2\","],
+          "rootDep": [57, "grep = { version = \"0.4.2\", path = \"crates/grep\" }"],
+          "feature": [73, "[features]\npcre2 = [\"grep/pcre2\"]"],
+          "deb": [94, "[package.metadata.deb]\nfeatures = [\"pcre2\"]"],
+          "asset": [97, "assets = [\n  [\"target/release/rg\", \"usr/bin/\", \"755\"],"]
+        }
+      },
+      "crates/core/main.rs": {
+        "blob": "5313227278d651f80f54ae76c1655147107ea82b",
+        "sites": {
+          "search": [17, "mod search;"]
+        }
+      },
+      "crates/core/search.rs": {
+        "blob": "9621df108b9eb45e0da067bde8e015c5ba011608",
+        "sites": {
+          "use": [195, "    #[cfg(feature = \"pcre2\")]\n    PCRE2(grep::pcre2::RegexMatcher),"]
+        }
+      },
+      "crates/grep/Cargo.toml": {
+        "blob": "5f747f2a4591d25bc10bf8ff0d5a761c80f595e3",
+        "sites": {
+          "optional": [19, "grep-pcre2 = { version = \"0.1.11\", path = \"../pcre2\", optional = true }"],
+          "forward": [28, "[features]\npcre2 = [\"grep-pcre2\"]"]
+        }
+      },
+      "crates/grep/src/lib.rs": {
+        "blob": "6c88bf7eb65243fdd2f2f1d0934f4dc1fba759fa",
+        "sites": {
+          "reexport": [17, "#[cfg(feature = \"pcre2\")]\npub extern crate grep_pcre2 as pcre2;"]
+        }
+      },
+      "crates/pcre2/Cargo.toml": {
+        "blob": "893bd4bb88356ffc63abc82f1a2ad98706f3f647",
+        "sites": {
+          "library": [1, "[package]\nname = \"grep-pcre2\"\nversion = \"0.1.11\"  #:version"]
+        }
+      },
+      "crates/pcre2/src/lib.rs": {
+        "blob": "f5951812785402b9f53c45dcf918e0d152b94df3",
+        "sites": {
+          "matcher": [12, "    matcher::{RegexCaptures, RegexMatcher, RegexMatcherBuilder},"],
+          "module": [16, "mod matcher;"]
+        }
+      },
+      "crates/pcre2/src/matcher.rs": {
+        "blob": "5e878a551306abd9c0a132f4279565c3e04ea24d",
+        "sites": {
+          "rustSource": [302, "pub struct RegexMatcher {"]
+        }
+      },
+      "tests/tests.rs": {
+        "blob": "cd0a0ba3c537c79503c81d110ed460b13567d301",
+        "sites": {
+          "testSource": [1, "// Macros useful for testing.\n#[macro_use]"]
+        }
+      }
+    }
+  },
+  "sqlite": {
+    "repository": "sqlite/sqlite",
+    "revision": "2f98790dd224128726c92a5771334d50fbab5f3a",
+    "tree": "db9ae1814f12c7cbc83049509fed789c1d73c0f0",
+    "files": {
+      "src/date.c": {
+        "blob": "7e771c1e931242e4dd0a93e50e841c6c6ec139f4",
+        "sites": {
+          "date": [12, "** This file contains the C functions that implement date and time\n** functions for SQLite.  "]
+        }
+      },
+      "main.mk": {
+        "blob": "8a6c9e9d4a8ffd46d72414590a25cdc41c9091a2",
+        "sites": {
+          "choice": [221, "USE_AMALGAMATION ?= 1"],
+          "direct": [540, "         date.o dbpage.o dbstat.o delete.o \\"],
+          "composite": [567, "LIBOBJS1 = sqlite3.o"],
+          "objects": [573, "LIBOBJ = $(LIBOBJS$(USE_AMALGAMATION))"],
+          "src": [595, "  $(TOP)/src/date.c \\"],
+          "copy": [1103, "\tcp -f $(SRC) tsrc"],
+          "generate": [1158, "sqlite3.c:\t.target_source sqlite3.h $(TOP)/tool/mksqlite3c.tcl src-verify$(B.exe) \\\n\t\t$(B.tclsh) $(EXTRA_SRC)\n\t$(B.tclsh) $(TOP)/tool/mksqlite3c.tcl $(AMALGAMATION_GEN_FLAGS) $(EXTRA_SRC)"],
+          "object": [1362, "sqlite3.o:\tsqlite3.h sqlite3.c\n\t$(T.cc.sqlite) -c sqlite3.c"],
+          "library": [1133, "libsqlite3.LIB = libsqlite3$(T.lib)"],
+          "archive": [1512, "$(libsqlite3.LIB): $(LIBOBJ)\n\t$(AR) $(AR.flags) $@ $(LIBOBJ)"]
+        }
+      },
+      "tool/mksqlite3c.tcl": {
+        "blob": "fac29638a8c5a342a94f252e5cd41545dee4132d",
+        "sites": {
+          "template": [389, "   date.c"]
+        }
+      }
+    }
+  }
+}
