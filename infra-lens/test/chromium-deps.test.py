@@ -33,9 +33,11 @@ class ChromiumDepsTest(unittest.TestCase):
         self.git("commit", "--allow-empty", "-qm", "Track DEPS")
         return self.git("rev-parse", "HEAD")
 
-    def query(self, pin, mount=MOUNT):
-        run = subprocess.run([sys.executable, "-I", CLI, self.repo, "--revision", pin,
-                              "--mount", mount], text=True, check=True, capture_output=True)
+    def query(self, pin, mount=MOUNT, *, artifact=False):
+        args = [sys.executable, "-I", CLI, self.repo, "--revision", pin, "--mount", mount]
+        if artifact:
+            args.append("--inspect-node-gcs")
+        run = subprocess.run(args, text=True, check=True, capture_output=True)
         return json.loads(run.stdout)
 
     def test_pinned_read_ignores_dirty_working_copy(self):
@@ -97,6 +99,67 @@ class ChromiumDepsTest(unittest.TestCase):
         self.assertEqual(self.query(self.snapshot(source))["sourceCommit"], V8)
         big = DEPS + "#" + ("a" * 1024 * 1024)
         self.assertEqual(self.query(self.snapshot(big))["reason"], "source-budget-exceeded")
+
+    def test_artifact_mode_reads_only_committed_prebuilt_metadata(self):
+        supported = {
+            "linux": "node-linux-x64.tar.gz", "mac": "node-darwin-x64.tar.gz",
+            "mac_arm64": "node-darwin-arm64.tar.gz", "win": "node.exe",
+        }
+        for platform, filename in supported.items():
+            mount = "src/third_party/node/" + platform
+            condition = 'host_os == "win" and non_git_source'
+            object_spec = {
+                "object_name": "a" * 40, "sha256sum": "b" * 64, "size_bytes": 17,
+                "generation": 9007199254741003, "output_file": filename,
+            }
+            record = {"dep_type": "gcs", "condition": condition, "bucket": "chromium-nodejs",
+                      "objects": [object_spec]}
+            pin = self.snapshot("deps = {\n" + repr(mount) + ": " + repr(record) + "\n}\n")
+            (self.repo / "DEPS").write_text("deps = {}", encoding="utf-8")
+            result = self.query(pin, mount, artifact=True)
+            self.assertEqual(result["status"], "declared")
+            self.assertEqual(result["kind"], "declared-prebuilt-artifact")
+            self.assertEqual(result["condition"], condition)
+            self.assertEqual(result["conditionStatus"], "not-evaluated")
+            self.assertEqual(result["generation"], "9007199254741003")
+            self.assertEqual(result["outputFile"], filename)
+            self.assertEqual(result["declaredSha256"], "b" * 64)
+            self.assertEqual(result["mountLine"], 2)
+            self.assertEqual(result["objectFieldLines"]["generation"], 2)
+            self.assertIs(result["artifactBytesVerified"], False)
+            self.assertNotIn("sourceCommit", result)
+            self.assertNotIn("repositoryUrl", result)
+            self.assertEqual(self.query(pin, mount)["reason"], "conditional-mount")
+
+    def test_artifact_mode_rejects_computed_ambiguous_or_out_of_scope_values(self):
+        mount = "src/third_party/node/linux"
+        record = {"dep_type": "gcs", "condition": "non_git_source", "bucket": "chromium-nodejs",
+                  "objects": [{"object_name": "a" * 40, "sha256sum": "b" * 64, "size_bytes": 17,
+                               "generation": 123, "output_file": "node-linux-x64.tar.gz"}]}
+        text = "deps = " + repr({mount:record}) + "\n"
+        cases = [
+            text.replace("'bucket':", "'extra': 1, 'bucket':"),
+            text.replace("'bucket':", "'bucket': 'wrong', 'bucket':"),
+            text.replace("'bucket':", "'buck' 'et':"),
+            text.replace("'chromium-nodejs'", "Var('my_bucket')"),
+            text.replace("'non_git_source'", "True"),
+            text.replace("'non_git_source'", repr("x" * 257)),
+            text.replace("'size_bytes': 17", "'size_bytes': True"),
+            text.replace("'generation': 123", "'generation': 9223372036854775808"),
+            text.replace("'generation': 123", "'generation': 1 + 2"),
+            text.replace("'generation': 123,", ""),
+            text.replace("'sha256sum':", "'merely_extra': 1, 'sha256sum':"),
+            text.replace("b" * 64, "g" * 64),
+            text.replace("node-linux-x64.tar.gz", "../node-linux-x64.tar.gz"),
+            text.replace("}]}}", "}, {}]}}"),
+            text + "deps_os = {'mac': {}}\n",
+        ]
+        for source in cases:
+            with self.subTest(source=source):
+                result = self.query(self.snapshot(source), mount, artifact=True)
+                self.assertEqual(result["status"], "unknown")
+                self.assertNotIn("objectName", result)
+        self.assertEqual(self.query(self.snapshot(text), "src/third_party/node/node_modules", artifact=True)["status"], "unknown")
 
     def test_missing_committed_blob_is_unknown(self):
         pin = self.snapshot(DEPS)

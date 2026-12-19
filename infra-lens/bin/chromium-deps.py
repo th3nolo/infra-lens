@@ -119,6 +119,76 @@ def classify(source, mount):
             "variableLines": refs}
 
 
+NODE_GCS_OUTPUT = {"src/third_party/node/linux": "node-linux-x64.tar.gz",
+                   "src/third_party/node/mac": "node-darwin-x64.tar.gz",
+                   "src/third_party/node/mac_arm64": "node-darwin-arm64.tar.gz",
+                   "src/third_party/node/win": "node.exe"}
+GCS_DECLARATION = {"dep_type", "condition", "bucket", "objects"}
+GCS_OBJECT = {"object_name", "sha256sum", "size_bytes", "generation", "output_file"}
+GCS_SHA256 = re.compile(r"[a-f0-9]{64}\Z")
+GCS_OBJECT_NAME = re.compile(r"[a-f0-9]{40}\Z")
+GCS_DECIMAL = re.compile(rb"[1-9][0-9]{0,18}\Z")
+GCS_STRING = re.compile(rb'''(?:'[^'\\\r\n]*'|"[^"\\\r\n]*")\Z''')
+
+
+def classify_node_gcs(source, mount):
+    if mount not in NODE_GCS_OUTPUT:
+        raise Unresolved("unsupported-node-gcs-mount")
+    if len(source) > MAX_BYTES:
+        raise Unresolved("source-budget-exceeded")
+    bindings = assignments(source)
+    if "deps_os" in bindings:
+        raise Unresolved("platform-overrides-present")
+    deps = literal_dict(bindings.get("deps"))
+    if mount not in deps:
+        raise Unresolved("mount-not-in-literal-deps")
+    mount_key, declaration = deps[mount]
+    record = literal_dict(declaration)
+    if set(record) != GCS_DECLARATION:
+        raise Unresolved("unsupported-node-gcs-record")
+    objects = record["objects"][1]
+    if not isinstance(objects, ast.List) or len(objects.elts) != 1:
+        raise Unresolved("expected-single-literal-node-gcs-object")
+    obj = literal_dict(objects.elts[0])
+    if set(obj) != GCS_OBJECT:
+        raise Unresolved("unsupported-node-gcs-object")
+
+    lines = source.splitlines()
+    def token(node):
+        if not isinstance(node, ast.Constant) or node.lineno != node.end_lineno:
+            return b""
+        return lines[node.lineno - 1][node.col_offset:node.end_col_offset]
+    def literal(node, expected_type, rule):
+        if not isinstance(node, ast.Constant) or type(node.value) is not expected_type or not rule.fullmatch(token(node)):
+            raise Unresolved("nonliteral-node-gcs-field")
+        return node.value
+    for key in [mount_key, *(pair[0] for pair in record.values()), *(pair[0] for pair in obj.values())]:
+        literal(key, str, GCS_STRING)
+    def string(fields, name):
+        return literal(fields[name][1], str, GCS_STRING)
+    def number(name):
+        return literal(obj[name][1], int, GCS_DECIMAL)
+
+    condition = string(record, "condition")
+    bucket = string(record, "bucket")
+    object_name = string(obj, "object_name")
+    sha256 = string(obj, "sha256sum")
+    output_file = string(obj, "output_file")
+    size = number("size_bytes")
+    generation = number("generation")
+    if (string(record, "dep_type") != "gcs" or bucket != "chromium-nodejs"
+            or not condition.strip() or len(condition) > 256 or not all(32 <= ord(c) <= 126 for c in condition)
+            or not GCS_OBJECT_NAME.fullmatch(object_name) or not GCS_SHA256.fullmatch(sha256)
+            or output_file != NODE_GCS_OUTPUT[mount] or size > 1024 ** 3 or generation > 2**63 - 1):
+        raise Unresolved("invalid-node-gcs-field")
+    return {"kind": "declared-prebuilt-artifact", "provider": "gcs", "bucket": bucket,
+            "condition": condition, "conditionStatus": "not-evaluated", "objectName": object_name,
+            "generation": str(generation), "sizeBytes": size, "declaredSha256": sha256,
+            "outputFile": output_file, "artifactBytesVerified": False, "mountLine": mount_key.lineno,
+            "recordFieldLines": {name: k.lineno for name, (k, _) in record.items()},
+            "objectFieldLines": {name: k.lineno for name, (k, _) in obj.items()}}
+
+
 def git_read(root, *args):
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
     env.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="", GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0",
@@ -165,6 +235,8 @@ def main():
     parser.add_argument("repo", help="local Git root, including a bare object store")
     parser.add_argument("--revision", required=True, help="full consuming Git commit")
     parser.add_argument("--mount", required=True, help="exact src/... mount path")
+    parser.add_argument("--inspect-node-gcs", action="store_true",
+                        help="read one literal Chromium Node GCS declaration without downloading or evaluating conditions")
     args = parser.parse_args()
     if not OBJECT.fullmatch(args.revision):
         parser.error("--revision must be a full lowercase Git object ID")
@@ -174,7 +246,8 @@ def main():
                "file": "DEPS", "mount": args.mount, "status": "unknown"}
     try:
         receipt["blob"], source = read_git(args.repo, args.revision)
-        receipt.update(classify(source, args.mount), status="declared")
+        reader = classify_node_gcs if args.inspect_node_gcs else classify
+        receipt.update(reader(source, args.mount), status="declared")
     except Unresolved as failure:
         receipt["reason"] = str(failure)
     print(json.dumps(receipt, indent=2))
