@@ -790,6 +790,7 @@ function collectEvidence(root, name, revision, includeExcerpts, includeVendored,
     }
   }
   const coverage = scanInputs(root, analyze, { included: explicitlyIncluded, includes, vendorTrees: vendored.trees, includeVendored, includeDependencies: Boolean(dependencyInputs) });
+  if (dependencyInputs) coverage.capsApplied = coverage.capsApplied.concat(dependencyInputs.capsApplied);
   const ciComposeBuilders = ci.composeBuilders(new Set(deferredCompose.keys()));
   for (const [path, input] of deferredCompose) if (!ciComposeBuilders.has(path)) analyze(input, true);
   // An uncorroborated candidate keeps its original precedence among product Compose files.

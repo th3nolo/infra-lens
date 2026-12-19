@@ -436,7 +436,10 @@ export function scanOrganization(inventory, baseDir, { scan = scanRepository, in
         .concat(readPublisher(path, commitSha, entry.id, "package.json", "npm", npmRoot),
           workspacePublishers(path, commitSha, entry.id, npmRoot)).filter(Boolean);
       checkoutPaths.add(path);
-      scanned.set(entry.id, { published, checkoutPath: path, repo: { id: entry.id, path: entry.path, commitSha, scannedAt, observedManifests: spec.dependencies.observedManifests ?? [] }, deps: spec.dependencies });
+      const capsApplied = spec.scanMeta.config?.limits?.capsApplied;
+      const repo = { id: entry.id, path: entry.path, commitSha, scannedAt,
+        observedManifests: spec.dependencies.observedManifests ?? [], ...(capsApplied?.length ? { capsApplied } : {}) };
+      scanned.set(entry.id, { published, checkoutPath: path, repo, deps: spec.dependencies });
     } catch (error) {
       unmatched.push({ from: entry.id, reason: "scan-failed", detail: error.message });
     }
@@ -455,7 +458,9 @@ export function scanOrganization(inventory, baseDir, { scan = scanRepository, in
     const nodes = new Map(deps.nodes.map(node => [node.id, node]));
     for (const edge of deps.edges) {
       const node = nodes.get(edge.to);
-      const configured = canonical(node?.repo);
+      // Older scan receipts may name a destination without a pin for verifySites to check.
+      const unverifiedSubmodule = edge.kind === "submodule" && !isCommit(edge.revision);
+      const configured = unverifiedSubmodule ? null : canonical(node?.repo);
       const ecosystem = !configured && eligibleEcosystem(edge);
       const candidates = ecosystem ? publishers.get(publisherKey(ecosystem, edge.declared)) ?? [] : [];
       const publisher = candidates.length === 1 ? candidates[0] : null;
@@ -487,7 +492,8 @@ export function scanOrganization(inventory, baseDir, { scan = scanRepository, in
       if (!to) {
         unmatched.push({ from: repo.id, kind: edge.kind, declared: edge.declared,
           dependencyClass: edge.dependencyClass ?? dependencyClass(edge),
-          reason: "unresolved-destination", evidenceReason: candidates.length > 1 ? "ambiguous-publisher-manifest" : edge.identity?.reason,
+          reason: "unresolved-destination", evidenceReason: candidates.length > 1 ? "ambiguous-publisher-manifest"
+            : edge.identity?.reason ?? (unverifiedSubmodule ? "submodule-gitlink-unverified" : undefined),
           ...(candidates.length > 1 ? { publishers: candidates } : {}),
           path: edge.path, pin: edge.revision, sites, ...constraints });
         continue;

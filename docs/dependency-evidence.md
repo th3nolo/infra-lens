@@ -24,9 +24,36 @@ shapes, or unavailable Python yield no `setup.py` declarations. The pin
 `torch>=2.6` at `setup.py:143` under the optional Torch extra; it does not
 mean every installation includes PyTorch.
 
-Submodule URLs and optional branches are read from the local .gitmodules file, not executed. Gitlink revisions are read from an already available local Git tree only after analyzed bytes can be associated with a commit. A dirty scan or source archive can describe the files actually read, but has no pinned gitlink claims. A repo path containing an empty submodule checkout still has a declaration. Relative/custom URLs remain unresolved unless explicitly mapped; unmatched gitlinks never acquire guessed URLs.
+A submodule needs a matching mode-`160000` gitlink in the pinned local Git
+tree. An empty or uninitialized checkout still qualifies. Infra Lens reads
+the URL and optional branch from the root `.gitmodules` and never fetches
+the submodule. Supported GitHub sibling URLs are described below.
+
+Without a matching gitlink, the declaration keeps its URL, branch and safe
+source lines as unresolved evidence (`gitmodules-entry-without-gitlink`).
+If the tree cannot be verified, as in a source archive or an edited
+`.gitmodules`, the reason is `gitlinks-unavailable`. Neither an operator map
+nor a matching inventory entry can promote these declarations. A gitlink
+without a declaration retains its pin and has no inferred URL.
 
 The layer includes declaration quotes and does not export absolute checkout paths. Conventional credential-bearing URLs and lines with explicit credential fields are excluded from quotes. This is not a general secrets scrubber: review the output before sharing a private repo's snapshot.
+
+## Dependency coverage
+
+An analyzed file can have incomplete dependency evidence. When a declaration
+needs a source line longer than 8,192 UTF-16 code units after the quote
+safety check normalizes URL escapes, Infra Lens omits that declaration and
+keeps other eligible lines. It records `dependency-line-too-long` in
+`project.coverage.capsApplied` with the path, affected line numbers, limit
+and number of omitted declarations. A declaration spanning several long
+lines counts once. The record contains no source text.
+
+The collector skips inputs longer than 2,097,152 UTF-16 code units before
+parsing and reports `dependency-input-too-long` without a declaration count.
+The same limits appear in `scanMeta.config.limits.capsApplied` and on affected
+`scan-org` repository rows. Capped manifests stay out of
+`dependencies.observedManifests`, so a file-scoped negative cannot rely on
+an incomplete sample.
 
 ## Verified source excerpts
 
