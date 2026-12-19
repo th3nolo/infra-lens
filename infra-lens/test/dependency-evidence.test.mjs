@@ -74,13 +74,13 @@ test("CLI opt-in retains verbatim manifest and pin evidence without changing def
   cites(root, deps.edges);
 });
 
-test("committed gitlinks include empty, declared-only, and unpaired submodules without fetching", t => {
+test("committed gitlinks recognize empty checkouts and keep unpaired declarations unresolved", t => {
   const root = fixture(t, {
-    ".gitmodules": '[submodule "llvm"]\n path = src/llvm-project\n url = https://github.com/rust-lang/llvm-project.git\n branch = stable\n[submodule "cargo"]\n path = src/tools/cargo\n url = ssh://git@github.com/rust-lang/cargo.git\n[submodule "other"]\n path = src/relative\n url = ../sibling\n',
+    ".gitmodules": '[submodule "llvm"]\n path = src/llvm-project\n url = https://github.com/rust-lang/llvm-project.git\n branch = stable\n[submodule "cargo"]\n path = src/tools/cargo\n url = ssh://git@github.com/rust-lang/cargo.git\n[submodule "old-cargo"]\n path = src/old-cargo\n url = ssh://git@github.com/rust-lang/cargo.git\n[submodule "other"]\n path = src/relative\n url = ../sibling\n',
   });
   git(root, "init", "--quiet");
   git(root, "add", ".gitmodules");
-  for (const p of ["src/llvm-project", "src/unpaired"]) git(root, "update-index", "--add", "--cacheinfo", "160000," + full + "," + p);
+  for (const p of ["src/llvm-project", "src/tools/cargo", "src/unpaired"]) git(root, "update-index", "--add", "--cacheinfo", "160000," + full + "," + p);
   git(root, "commit", "--quiet", "-m", "Add declared and unpaired gitlinks");
   mkdirSync(join(root, "src/llvm-project"), {recursive: true});
   const {dependencies: deps, scanMeta} = scanRepository(root, "rust", "rust-lang", {includeDependencies: true});
@@ -98,16 +98,25 @@ test("committed gitlinks include empty, declared-only, and unpaired submodules w
   assert.equal(dest(deps, llvm).upstream, "llvm/llvm-project");
   assert.equal(dest(deps, byPath("tools/cargo")).repo, "rust-lang/cargo");
   assert.equal(byPath("tools/cargo").url, "https://github.com/rust-lang/cargo");
-  assert.equal(byPath("tools/cargo").revision, null);
+  assert.equal(byPath("tools/cargo").revision, full);
+  assert.equal(dest(deps, byPath("old-cargo")).repo, null);
+  assert.equal(byPath("old-cargo").url, "ssh://git@github.com/rust-lang/cargo.git");
+  assert.equal(byPath("old-cargo").revision, null);
+  assert.equal(byPath("old-cargo").identity.reason, "gitmodules-entry-without-gitlink");
   assert.equal(dest(deps, byPath("relative")).repo, null);
+  assert.equal(byPath("relative").identity.reason, "gitmodules-entry-without-gitlink");
   assert.equal(byPath("unpaired").identity.reason, "gitlink-without-gitmodules-entry");
   assert.equal(byPath("unpaired").revision, full);
   assert.deepEqual(byPath("unpaired").sites, []);
   cites(root, deps.edges);
-  writeFileSync(join(root, ".gitmodules"), "# dirty\n");
+  const declarations = readFileSync(join(root, ".gitmodules"), "utf8");
+  writeFileSync(join(root, ".gitmodules"), declarations + "# dirty\n");
   const dirty = scanRepository(root, "rust", "rust-lang", {includeDependencies: true});
   assert.equal(dirty.scanMeta.commitSha, null);
   assert.equal(dirty.dependencies.gitlinks, "unavailable");
+  const unverified = dirty.dependencies.edges.find(x => x.path === "src/llvm-project");
+  assert.equal(unverified.identity.reason, "gitlinks-unavailable");
+  assert.equal(dest(dirty.dependencies, unverified).repo, null);
 });
 
 test("vendor provenance keeps distinct map, explicit documentation and name-only review", t => {
@@ -157,6 +166,90 @@ test("malformed input and misleading lookalikes do not mint dependency identitie
   assert.ok(deps.nodes.every(x => x.repo === null));
   assert.ok(deps.edges.every(x => !x.revision && !x.hasWorkingTree));
   assert.doesNotMatch(JSON.stringify(deps), /secret|bogus|fake\/target/u);
+});
+
+test("long dependency lines report omitted declarations without losing short-line evidence", t => {
+  const entries = Object.fromEntries(Array.from({length: 375}, (_, i) => ["fixture-component-" + i, "1.0.0"]));
+  const row = ' "dependencies": ' + JSON.stringify(entries) + ',';
+  assert.ok(row.length > 8192);
+  const root = fixture(t, {"package.json": [
+    '{"name":"fixture",', row, ' "devDependencies":{"visible":"2.0.0"}', '}',
+  ].join("\r\n")});
+  const plain = scanRepository(root);
+  assert.deepEqual(plain.project.coverage.capsApplied, []);
+  const spec = JSON.parse(execFileSync(process.execPath, [cli, "scan", root, "--include-dependencies", "--json"],
+    {encoding: "utf8", stdio: ["ignore", "pipe", "pipe"]}));
+  const {coverage} = spec.project;
+  assert.deepEqual(coverage.capsApplied, [{path: "package.json", reason: "dependency-line-too-long",
+    lines: [2], maxLength: 8192, omittedDeclarations: Object.keys(entries).length}]);
+  assert.deepEqual(spec.scanMeta.config.limits.capsApplied, coverage.capsApplied);
+  assert.deepEqual(coverage.analyzed, ["package.json"]);
+  assert.deepEqual(coverage.skipped, []);
+  assert.deepEqual(spec.dependencies.observedManifests, []);
+  assert.deepEqual(spec.dependencies.edges.map(edge => [edge.declared, edge.sites[0].line]), [["visible", 3]]);
+  assert.doesNotMatch(JSON.stringify(spec.dependencies), /fixture-component-/);
+  cites(root, spec.dependencies.edges);
+});
+
+test("the quote limit is inclusive and a multi-line declaration is omitted only once", t => {
+  const exact = '{"dependencies":{"bounded":"1"}}'.padEnd(8192);
+  const root = fixture(t, {
+    "package.json": exact,
+    "sub/package.json": ['{"dependencies":{', ' "omitted":'.padEnd(8193), ' "1"'.padEnd(8194), '}}'].join("\n"),
+    "requirements.txt": "visible==1\n",
+  });
+  const spec = scanRepository(root, "fixture", "example", {includeDependencies:true});
+  assert.deepEqual(spec.project.coverage.capsApplied, [{path: "sub/package.json", reason: "dependency-line-too-long",
+    lines: [2, 3], maxLength: 8192, omittedDeclarations: 1}]);
+  assert.deepEqual(spec.dependencies.observedManifests, ["package.json", "requirements.txt"]);
+  assert.deepEqual(spec.dependencies.edges.map(edge => edge.declared), ["bounded", "visible"]);
+  assert.equal(spec.dependencies.edges[0].sites[0].text, exact);
+});
+
+test("the dependency input limit reports the path without estimating an unread declaration count", t => {
+  const maxLength = 2 * 1024 * 1024;
+  const root = fixture(t, {"package.json": '{"name":"large"}'.padEnd(maxLength + 1)});
+  const spec = scanRepository(root, "fixture", "example", {includeDependencies: true});
+  assert.deepEqual(spec.project.coverage.capsApplied,
+    [{path: "package.json", reason: "dependency-input-too-long", maxLength}]);
+  assert.deepEqual(spec.dependencies.observedManifests, []);
+  assert.deepEqual(spec.dependencies.edges, []);
+});
+
+test("a capped replacement stays out of organization joins and is visible in offline coverage", t => {
+  const root = fixture(t, {
+    "app/go.mod": ["module github.com/team/app", "require github.com/team/lib v1.0.0",
+      "replace github.com/team/lib => github.com/team/fork v1.0.1 // " + "x".repeat(8200)].join("\n"),
+    "lib/go.mod": "module github.com/team/lib\n",
+  });
+  const repositories = ["app", "lib"].map(checkout => {
+    const path = join(root, checkout);
+    git(path, "init", "--quiet", "--template=");
+    git(path, "add", "go.mod");
+    git(path, "-c", "commit.gpgsign=false", "commit", "-qm", "local module");
+    return {repo: "team/" + checkout, checkout, revision: git(path, "rev-parse", "HEAD")};
+  });
+  const inventory = join(root, "inventory.json"), snapshot = join(root, "app.json");
+  writeFileSync(inventory, JSON.stringify({version: 1, repositories}));
+  const run = (args, input) => JSON.parse(execFileSync(process.execPath, [cli, ...args],
+    {input, encoding: "utf8", stdio: [input ? "pipe" : "ignore", "pipe", "pipe"]}));
+  const {org} = run(["scan-org", "--inventory", inventory, "--json"]);
+  assert.deepEqual(org.edges, []);
+  assert.deepEqual(org.unmatched, []);
+  const [app, lib] = org.repos;
+  assert.deepEqual(app.observedManifests, []);
+  assert.deepEqual(app.capsApplied, [{path: "go.mod", reason: "dependency-line-too-long",
+    lines: [3], maxLength: 8192, omittedDeclarations: 1}]);
+  assert.deepEqual(lib.observedManifests, ["go.mod"]);
+  assert.equal(lib.capsApplied, undefined);
+
+  const spec = run(["scan", join(root, "app"), "--include-dependencies", "--json"]);
+  writeFileSync(snapshot, JSON.stringify(spec));
+  const request = JSON.stringify({jsonrpc: "2.0", id: 1, method: "resources/read",
+    params: {uri: "infra://" + spec.project.id + "/coverage.json"}}) + "\n";
+  const response = run(["mcp", "--read-only", "--spec", snapshot], request);
+  assert.deepEqual(JSON.parse(response.result.contents[0].text), spec.project.coverage);
+  assert.deepEqual(spec.project.coverage.capsApplied, app.capsApplied);
 });
 
 test("setup.py contributes only static requirements wired to setuptools", t => {
@@ -245,7 +338,7 @@ test("Go replacement precedence and excludes retain source evidence and fail clo
 test("GitHub-only sibling resolution and nested gitmodules attribution", t => {
   const module = (path, url) => '[submodule "' + path + '"]\n path = ' + path + '\n url = ' + url + '\n';
   const root = fixture(t, {
-    ".gitmodules": module("backend", "../backend.git") + module("frontend", "../frontend") +
+    ".gitmodules": module("backend", "../backend.git") + module("frontend", "../frontend") + module("old", "../old") +
       module("too-far", "../../outside.git") + module("below", "./child") +
       module("absolute", "https://github.com/other-owner/absolute.git"),
     "aaa/.gitmodules": module("invented", "https://github.com/malicious/invented"),
@@ -253,7 +346,9 @@ test("GitHub-only sibling resolution and nested gitmodules attribution", t => {
   });
   git(root, "init", "--quiet");
   git(root, "add", ".gitmodules", "aaa/.gitmodules", "zzz/.gitmodules");
-  git(root, "update-index", "--add", "--cacheinfo", "160000," + full + ",backend");
+  for (const path of ["backend", "frontend", "too-far", "below", "absolute"]) {
+    git(root, "update-index", "--add", "--cacheinfo", "160000," + full + "," + path);
+  }
   git(root, "commit", "--quiet", "-m", "Record submodule declarations");
   mkdirSync(join(root, "backend"));
   writeFileSync(join(root, "backend/.gitmodules"), module("inner", "../inner.git"));
@@ -271,6 +366,9 @@ test("GitHub-only sibling resolution and nested gitmodules attribution", t => {
       assert.equal(byPath(path).identity.source, known ? "gitmodules-relative" : "unresolved");
       assert.equal(byPath(path).declared, "../" + path + (path === "backend" ? ".git" : ""));
     }
+    assert.equal(dest(deps, byPath("old")).repo, null);
+    assert.equal(byPath("old").identity.reason, "gitmodules-entry-without-gitlink");
+    assert.equal(byPath("old").originRepo, undefined);
     assert.equal(byPath("backend").revision, full);
     assert.equal(byPath("backend").originRepo, known ? "owner/super" : undefined);
     assert.equal(byPath("too-far").identity.reason, "unsupported-submodule-url");
@@ -356,4 +454,84 @@ test("CLI preserves direct Git declarations without inferring package or registr
   assert.equal(deps.edges.find(e => e.declared === "ordinary").version, "~1.0.0");
   assert.doesNotMatch(JSON.stringify(deps), /secret123|secret456/u);
   cites(root, deps.edges);
+});
+
+test("CLI and MCP never join a declared-only submodule when the matching repo is present", t => {
+  const module = name => `[submodule "${name}"]\n path = modules/${name}\n url = https://github.com/team/${name}.git\n`;
+  const root = fixture(t, {
+    "app/.gitmodules": module("linked") + module("old") + " branch = release\n",
+    "app/package.json": '{"name":"fixture-app"}',
+    "app/modules/old/notes.txt": "An ordinary tracked directory, not a Gitlink.\n",
+    "linked/package.json": '{"name":"fixture-linked"}',
+    "old/package.json": '{"name":"fixture-old"}',
+  });
+  for (const repo of ["app", "linked", "old"]) {
+    const checkout = join(root, repo);
+    git(checkout, "init", "--quiet", "--template=");
+    git(checkout, "add", "--", ".");
+    if (repo !== "app") git(checkout, "-c", "commit.gpgsign=false", "commit", "-qm", "fixture repository");
+  }
+  const app = join(root, "app");
+  const linkedRevision = git(join(root, "linked"), "rev-parse", "HEAD");
+  execFileSync("git", ["-C", app, "update-index", "--index-info"],
+    {input: `160000 ${linkedRevision}\tmodules/linked\n`});
+  git(app, "-c", "commit.gpgsign=false", "commit", "-qm", "pin linked module");
+  mkdirSync(join(app, "modules", "linked")); // Valid but uninitialized.
+  const map = { schemaVersion: 1, entries: { "https://github.com/team/old.git": { repo: "team/old" } } };
+  const mapping = join(root, "compat-map.json");
+  const inventory = join(root, "inventory.json");
+  const snapshot = join(root, "scan-org.json");
+  writeFileSync(mapping, JSON.stringify(map));
+  writeFileSync(inventory, JSON.stringify({
+    version: 1, dependencyMap: map,
+    repositories: ["app", "linked", "old"].map(name => ({
+      repo: "team/" + name, checkout: name, revision: git(join(root, name), "rev-parse", "HEAD"),
+    })),
+  }));
+  const run = (args, input) => JSON.parse(execFileSync(process.execPath, [cli, ...args],
+    { input, encoding: "utf8", stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"] }));
+  const spec = run(["scan", app, "--include-dependencies", "--dependency-map", mapping, "--json"]);
+  const {dependencies: deps} = spec;
+  const linked = deps.edges.find(edge => edge.path === "modules/linked");
+  const stale = deps.edges.find(edge => edge.path === "modules/old");
+  assert.equal(dest(deps, linked).repo, "team/linked");
+  assert.equal(linked.revision, linkedRevision);
+  assert.equal(linked.hasWorkingTree, false);
+  assert.equal(dest(deps, stale).repo, null);
+  assert.equal(stale.revision, null);
+  assert.deepEqual(stale.identity, {source: "unresolved", confidence: "none", match: null,
+    reason: "gitmodules-entry-without-gitlink"});
+  assert.equal(stale.declared, "https://github.com/team/old.git");
+  assert.equal(stale.branch, "release");
+  assert.equal(stale.hasWorkingTree, false);
+  assert.deepEqual(stale.sites.map(s => s.line), [5, 6, 7]);
+  cites(app, deps.edges);
+
+  const joined = run(["scan-org", "--inventory", inventory, "--json"]);
+  assert.deepEqual(joined.org.edges.filter(e => e.kind === "submodule").map(e => [e.from, e.to, e.joinStatus]),
+    [["team/app", "team/linked", "joined"]]);
+  const unresolved = joined.org.unmatched.filter(row => row.kind === "submodule");
+  assert.deepEqual(unresolved.map(row => [row.path, row.evidenceReason]),
+    [["modules/old", "gitmodules-entry-without-gitlink"]]);
+  assert.deepEqual(unresolved[0].sites.map(site => site.line), [5, 6, 7]);
+  assert.equal(joined.org.repos.length, 3);
+  assert.ok(unresolved[0].sites.every(site => !site.identityVerified));
+  writeFileSync(snapshot, JSON.stringify(joined));
+  const replay = (method, params) => {
+    const input = JSON.stringify({jsonrpc: "2.0", id: 1, method, params}) + "\n";
+    const rpc = run(["mcp", "--read-only", "--spec", snapshot], input);
+    assert.equal(rpc.id, 1);
+    assert.ok(rpc.result && !rpc.result.isError, JSON.stringify(rpc));
+    return rpc.result;
+  };
+  const resource = replay("resources/read", {uri: "infra://organization-dependencies/topology-organization.json"});
+  assert.deepEqual(JSON.parse(resource.contents[0].text), joined.environments.organization);
+  const byRepo = new Map(joined.environments.organization.nodes.map(n => [n.repo, n.id]));
+  for (const [repo, found] of [["team/linked", true], ["team/old", false]]) {
+    const args = {from: byRepo.get("team/app"), to: byRepo.get(repo), view: "organization"};
+    const path = run(["path", "--spec", snapshot, "--from", args.from, "--to", args.to, "--view", args.view]);
+    assert.equal(path.found, found);
+    const call = replay("tools/call", {name: "infra_path", arguments: args});
+    assert.deepEqual(JSON.parse(call.content[0].text), path);
+  }
 });

@@ -11,7 +11,7 @@ import { checkOrg, scannableRepositories, validateAcceptanceInput } from './chec
 import { resolveCoveragePolicy } from './org-coverage-policy.mjs';
 
 const script = fileURLToPath(new URL('./check-org.mjs', import.meta.url));
-function setup(t, includeForks = false) {
+function setup(t, { includeForks = false, withGitlink = true } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'infra-org-membership-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const checkout = join(dir, 'demo', 'consumer');
@@ -33,13 +33,16 @@ function setup(t, includeForks = false) {
   }
   const unrelated = join(dir, 'test', 'unrelated');
   mkdirSync(unrelated, { recursive: true });
-  const forkRows = includeForks ? ['rust-lang/llvm-project', 'llvm/llvm-project'].map(repo => {
+  function repository(repo) {
     const target = join(dir, repo);
     mkdirSync(target, { recursive: true });
     return { repo, revision: commitFixture(target, repo) };
-  }) : [];
+  }
+  // A positive declaration needs a consumer gitlink even when its fork is outside the inventory.
+  const fork = repository('rust-lang/llvm-project');
+  const forkRows = includeForks ? [fork, repository('llvm/llvm-project')] : [];
   const corpus = { version: 1, id: 'reviewed-demo', scope: 'acceptance',
-    repositories: [{ repo: 'demo/consumer', revision: commitFixture(checkout, 'consumer', forkRows[0]?.revision) },
+    repositories: [{ repo: 'demo/consumer', revision: commitFixture(checkout, 'consumer', withGitlink ? fork.revision : null) },
       { repo: 'test/unrelated', revision: commitFixture(unrelated, 'unrelated') }, ...forkRows],
     relations: [{ id: 'llvm-upstream', from: 'demo/consumer', to: 'llvm/llvm-project', kind: 'submodule',
       match: 'upstream', file: '.gitmodules', line: 3 }, {
@@ -108,8 +111,16 @@ test('an exact-only acceptance fails, but the same case can pass with an explici
   assert.match(readFileSync(out + '.md', 'utf8'), /^# Organization dependency smoke test/);
 });
 
+test('a declaration without a gitlink cannot satisfy an upstream label even with both checkouts', t => {
+  const { invoke, out } = setup(t, { includeForks: true, withGitlink: false });
+  assert.equal(invoke().status, 1);
+  const report = JSON.parse(readFileSync(out + '.json'));
+  assert.deepEqual(report.unscanned, []);
+  assert.equal(report.relations[0].status, 'missed');
+});
+
 test('pinned fork is the physical endpoint even when its upstream checkout is also inventoried', t => {
-  const { corpus, membership, dir, invoke, out } = setup(t, true);
+  const { corpus, membership, dir, invoke, out } = setup(t, { includeForks: true });
   const result = invoke();
   assert.equal(result.status, 0, readFileSync(out + '.md', 'utf8'));
   let report = JSON.parse(readFileSync(out + '.json', 'utf8'));
@@ -138,7 +149,7 @@ test('pinned fork is the physical endpoint even when its upstream checkout is al
 });
 
 test('frozen upstream attribution allows an out-of-inventory fork without claiming a join', t => {
-  const { corpus, membership, invoke, out } = setup(t, true);
+  const { corpus, membership, invoke, out } = setup(t, { includeForks: true });
   corpus.repositories = corpus.repositories.filter(r => r.repo !== 'rust-lang/llvm-project');
   membership.repositories = structuredClone(corpus.repositories);
   assert.equal(invoke().status, 1);

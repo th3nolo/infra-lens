@@ -12,7 +12,7 @@ import { scanOrganization } from "../src/org-scan.mjs";
 
 const scannedAt = "2026-12-18T00:00:00.000Z";
 const site = line => ({ file: "go.mod", line, text: "github.com/example/dependency v1.0.0" });
-const source = {
+const source = revision => ({
   nodes: [
     { id: "fork", repo: "Org/Dep", upstream: "Upstream/Dep" },
     { id: "external", repo: "External/Lib" },
@@ -21,11 +21,12 @@ const source = {
   edges: [
     { to: "fork", kind: "manifest", scope: "require", declared: "a", version: "v1.2.3", sites: [site(1)], identity_ok: false, identity: { source: "source", match: "upstream" } },
     { to: "fork", kind: "manifest", scope: "require", declared: "b", version: "v1.3.0", sites: [site(2)], identity: { source: "source", match: "upstream" } },
-    { to: "fork", kind: "submodule", declared: "c", sites: [site(3)], identity: { source: "gitmodules" } },
+    { to: "fork", kind: "submodule", declared: "c", path: "modules/dep", revision, sites: [site(3)], identity: { source: "gitmodules" } },
     { to: "external", kind: "manifest", declared: "d", sites: [site(4)], identity: { source: "source" } },
     { to: "undetermined", kind: "manifest", declared: "e", sites: [site(5)] },
+    { to: "fork", kind: "submodule", declared: "unpinned", sites: [site(4)], identity: { source: "gitmodules" } },
   ],
-};
+});
 
 function checkout(root, name, contents = Array(5).fill(site(1).text).join("\n") + "\n") {
   const path = join(root, name);
@@ -42,6 +43,12 @@ test("organization joins case-insensitive repo IDs, not upstreams, and retains d
   const dir = mkdtempSync(join(tmpdir(), "infra-org-"));
   t.after(() => rmSync(dir, { force: true, recursive: true }));
   const pins = Object.fromEntries(["app", "dep", "upstream", "wrong"].map(folder => [folder, checkout(dir, folder)]));
+  const appPath = join(dir, "app");
+  execFileSync("git", ["-C", appPath, "update-index", "--index-info"],
+    { input: `160000 ${pins.dep}\tmodules/dep\n` });
+  execFileSync("git", ["-C", appPath, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+    "-c", "commit.gpgsign=false", "commit", "-qm", "add a pinned gitlink"]);
+  pins.app = execFileSync("git", ["-C", appPath, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
   const commitSha = pins.app;
   const inventory = {
     version: 1, organization: "Cross-repo sample",
@@ -56,7 +63,7 @@ test("organization joins case-insensitive repo IDs, not upstreams, and retains d
   const report = scanOrganization(inventory, dir, { scan(path, id, _org, options) {
     assert.equal(options.includeDependencies, true);
     return { scanMeta: { commitSha: pins[path.split(/[\\/]/).pop()], scannedAt },
-      dependencies: id === "org/app" ? source : { nodes: [], edges: [] } };
+      dependencies: id === "org/app" ? source(pins.dep) : { nodes: [], edges: [] } };
   } });
   assert.deepEqual(report.org.repos.map(row => row.id), ["org/app", "org/dep", "upstream/dep"]);
   assert.ok(report.org.repos.every(row => row.commitSha === pins[row.path] && row.scannedAt === scannedAt));
@@ -72,7 +79,10 @@ test("organization joins case-insensitive repo IDs, not upstreams, and retains d
   assert.equal(report.org.edges.find(edge => edge.to === "external/lib").inSet, false);
   assert.deepEqual(report.org.unmatched.map(row => [row.from, row.reason]), [
     ["org/missing", "scan-failed"], ["org/wrong", "scan-failed"], ["org/app", "unresolved-destination"],
+    ["org/app", "unresolved-destination"],
   ]);
+  assert.equal(report.org.unmatched.find(row => row.declared === "unpinned").evidenceReason, "submodule-gitlink-unverified");
+  assert.deepEqual(joined[1].sites.map(site => site.pin), [pins.dep]);
   const route = findPath(report, { from: "org_repo_0", to: "org_repo_1", view: "organization" });
   assert.equal(route.found, true);
   assert.deepEqual(route.edges[0].evidence, {
@@ -82,7 +92,7 @@ test("organization joins case-insensitive repo IDs, not upstreams, and retains d
   assert.notEqual(route.edges[0].inferred, true);
   assert.equal(report.org.unmatchedSummary.total, report.org.unmatched.length);
   assert.equal(report.org.unmatchedSummary.failedScans, 2);
-  assert.equal(report.org.unmatchedSummary.unknownDestination, 1);
+  assert.equal(report.org.unmatchedSummary.unknownDestination, 2);
   assert.equal(report.org.unmatchedSummary.inventoryCandidates, 0);
   assert.deepEqual(report.org.unmatchedSummary.external, { edges: 1, sites: 1 });
   const mermaid = exportMermaid(report);

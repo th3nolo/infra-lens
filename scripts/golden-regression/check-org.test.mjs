@@ -289,6 +289,28 @@ test('CLI refuses to clear negatives observed only through malformed or example 
   assert.equal(report.unscanned.length, 0);
 });
 
+test('partial manifest coverage cannot clear a negative scoped to the capped file', t => {
+  const { dir, checkout, corpus } = fixture(t);
+  writeFileSync(join(checkout, 'package.json'), JSON.stringify({
+    name: 'consumer', dependencies: { example: 'github:other/absent' }, description: 'x'.repeat(8200),
+  }));
+  git(checkout, 'add', 'package.json');
+  git(checkout, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false',
+    'commit', '-qm', 'record a single-line manifest');
+  corpus.repositories[0].revision = git(checkout, 'rev-parse', 'HEAD');
+  corpus.negatives[0].file = 'package.json';
+  const input = join(dir, 'capped.json'), output = join(dir, 'capped-report');
+  writeFileSync(input, JSON.stringify(corpus));
+  const result = spawnSync(process.execPath, [fileURLToPath(new URL('./check-org.mjs', import.meta.url)),
+    input, dir, output], { encoding: 'utf8' });
+  assert.equal(result.status, 1, result.stderr);
+  const report = JSON.parse(readFileSync(output + '.json'));
+  assert.equal(report.negatives[0].status, 'not evaluated');
+  assert.equal(report.relations[0].status, 'detected');
+  assert.deepEqual(report.unscanned, []);
+  assert.deepEqual(report.invalidEvidence, []);
+});
+
 test('CLI rejects sparse and hidden index entries before scanning a pinned checkout', t => {
   const { dir, checkout, corpus } = fixture(t);
   corpus.repositories = corpus.repositories.filter(row => row.repo !== 'demo/pending');
