@@ -54,6 +54,9 @@ test("the Chromium trace uses committed blobs, strict exports and existing offli
   assert.equal(path.edges[0].evidence.mount.evidence.blob, git(chromium, "rev-parse", good + ":DEPS"));
   assert.equal(path.edges[1].evidence.guardStatus, "not-evaluated");
   assert.equal(path.edges[1].evidence.alternatives.length, 1);
+  assert.deepEqual([path.edges[1].evidence, ...path.edges[1].evidence.alternatives]
+    .map(e => e.gn.property), ["public_deps", "public_deps"]);
+  assert.equal(path.edges[3].evidence.gn.targetKind, "v8_source_set");
   const call = query("source-call", "caller", "definition");
   assert.equal(call.edges[0].evidence.blob, git(chromium, "rev-parse", good + ":gin/isolate_holder.cc"));
   assert.equal(call.edges[0].evidence.definition.blob, git(v8, "rev-parse", goodV8 + ":src/api/api.cc"));
@@ -136,4 +139,66 @@ test("the Chromium trace uses committed blobs, strict exports and existing offli
   git(chromium, "rm", "-q", "gin/isolate_holder.cc");
   git(chromium, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "missing");
   unknown(git(chromium, "rev-parse", "HEAD"), goodV8, /missing-or-nonregular-blob/);
+});
+
+test("newer V8 GN witnesses keep private deps and cluster kind without guessing", t => {
+  const dir = mkdtempSync(join(tmpdir(), "chromium-gn-v2-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const chromium = join(dir, "chromium"), v8 = join(dir, "v8");
+  for (const repo of [chromium, v8]) {
+    mkdirSync(repo);
+    git(repo, "init", "-q");
+  }
+  git(v8, "remote", "add", "origin", "https://github.com/v8/v8.git");
+  const declaration = 'deps = [":v8_base"]';
+  const newGn = v8gn.replaceAll('public_deps = [":v8_base"]', declaration)
+    .replace("v8_source_set(", "v8_cluster_source_set(");
+  const sources = { "src/api/api.cc": "Isolate* Isolate::Allocate() {\n}\n" };
+  const inventory = join(dir, "inventory.json");
+  function trace(code) {
+    const revision = commit(v8, { "BUILD.gn": code, ...sources });
+    const c = commit(chromium, {
+      DEPS: `deps = {"src/v8": "https://chromium.googlesource.com/v8/v8.git@${revision}"}\n`,
+      "gin/BUILD.gn": gin, "gin/isolate_holder.cc": "  isolate_ = v8::Isolate::Allocate();\n",
+    });
+    writeFileSync(inventory, JSON.stringify({version: 1, repositories: [{repo:"v8/v8",checkout:v8,revision}]}));
+    const saved = join(dir, revision + ".json");
+    const r = spawnSync(process.execPath, [cli, "chromium-trace", chromium, "--revision", c,
+      "--inventory", inventory, "--symbol", "v8::Isolate::Allocate", "--out", saved], {encoding:"utf8"});
+    return { ...r, saved, revision };
+  }
+  const positive = trace(newGn);
+  assert.equal(positive.status, 0, positive.stdout + positive.stderr);
+  assert.match(execFileSync(process.execPath, [strict, positive.saved, "--strict"], {encoding:"utf8"}), /Validation PASSED/);
+  const args = { from: "gin", to: "definition", view: "gn" };
+  const gn = JSON.parse(run("path", "--spec", positive.saved, "--view", args.view, "--from", args.from, "--to", args.to));
+  assert.equal(gn.hopCount, 4);
+  const first = gn.edges[1].evidence;
+  assert.deepEqual([first, ...first.alternatives].map(e => [e.gn.targetKind, e.gn.property, e.line]),
+    [["v8_component","deps",1],["group","deps",2]]);
+  assert.equal(first.guardStatus, "not-evaluated");
+  assert.equal(gn.edges[3].evidence.gn.targetKind, "v8_cluster_source_set");
+  assert.equal(gn.edges[3].evidence.gn.property, "sources");
+  const rpc = JSON.parse(execFileSync(process.execPath, [cli, "mcp", "--read-only", "--spec", positive.saved],
+    { encoding: "utf8", input: JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",
+      params:{name:"infra_path",arguments:args}}) + "\n", env: {...process.env,PATH:""} }));
+  assert.deepEqual(JSON.parse(rpc.result.content[0].text), gn);
+
+  const negatives = [
+    [newGn.replace(declaration, declaration + ' public_deps = [":v8_base"]'), /missing-or-ambiguous-direct-gn-item/],
+    [newGn.replace(declaration, 'if (is_linux) { ' + declaration + ' }'), /conditional-or-unsupported/],
+    [newGn.replace(declaration, declaration + ' if (is_linux) { deps += [":v8_base"] }'), /missing-or-ambiguous-direct-gn-item/],
+    [newGn.replace(declaration, declaration + ' + fallback'), /conditional-or-unsupported/],
+    [newGn.replace(declaration, declaration + ' deps = generated'), /missing-or-ambiguous-direct-gn-item/],
+    [newGn + '\nv8_source_set("v8_base_without_compiler") { sources = ["src/api/api.cc"] }', /missing-or-ambiguous-gn-target/],
+    [newGn.replace('group("v8_base")', 'v8_cluster_source_set("v8_base")'), /unsupported-gn-target/],
+  ];
+  for (const [code, reason] of negatives) {
+    const r = trace(code);
+    assert.equal(r.status, 2, r.stdout + r.stderr);
+    const answer = JSON.parse(r.stdout);
+    assert.equal(answer.status, "unknown");
+    assert.match(answer.reason, reason);
+    assert.throws(() => readFileSync(r.saved), {code:"ENOENT"});
+  }
 });
