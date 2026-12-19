@@ -100,5 +100,6 @@ that reversing **only** uniform CRLF produces the exact pinned blob and verifies
 the committed attributes in an isolated Git context. Filters and arbitrary
 edits are never accepted by this path. When used, the scan receipt records
 `revisionVerification.normalization: "pinned-crlf"` and the affected file count.
-Git versions that cannot query attributes at a committed tree retain strict
-raw-byte checking.
+On Git versions before 2.40, an isolated temporary index is populated from the
+pinned tree instead of using `check-attr --source`. Neither path reads or
+modifies the repository's staged index for this verification.

@@ -659,3 +659,25 @@ test("a committed filter attribute cannot authorize normalization", t => {
   assert.equal(f.verify("fixture.s", crlf).commitSha, null);
   assert.equal(f.git("ls-files", "--others", "--", "filter-invoked"), "");
 });
+
+test("CLI verifies CRLF against HEAD attributes, not the staged index or local attributes", t => {
+  const allow = "*.s text eol=crlf\n";
+  const deny = "*.s -text\n";
+  const cases = [[allow, deny, true], [deny, allow, false]];
+  for (const [committed, staged, expected] of cases) {
+    const f = crlfFixture(t, { ".gitattributes": committed, "fixture.s": lf });
+    f.put(".gitattributes", staged);
+    f.git("add", "--", ".gitattributes");
+    const indexBefore = f.git("ls-files", "--stage");
+    f.put(".gitattributes", committed);
+    f.put("fixture.s", crlf);
+    f.put(".git/info/attributes", staged);
+    const meta = JSON.parse(execFileSync(process.execPath, [cli, "scan", f.root, "--json"],
+      { encoding: "utf8" })).scanMeta;
+    assert.equal(meta.commitSha, expected ? f.head : null);
+    assert.equal(meta.revisionStatus, expected ? "analyzed-files-match" : "unverified-changes");
+    assert.deepEqual(meta.revisionVerification, expected
+      ? { scope: "analyzed-files", normalization: "pinned-crlf", normalizedFiles: 1 } : undefined);
+    assert.equal(f.git("ls-files", "--stage"), indexBefore, "original index is untouched");
+  }
+});
