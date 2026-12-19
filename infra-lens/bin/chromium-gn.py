@@ -44,37 +44,51 @@ def tokens(source):
     return result, closes
 
 
-def target_items(source, name, expected_kinds, property_name, member):
+def target_items(source, name, expected_kinds, property_name, member, *,
+                 alternate_properties=(), alternate_kind_profiles=()):
     ts, closes = tokens(source)
     values = [t[0] for t in ts]
     records = []
+    member_token = json.dumps(member)
+    properties = {property_name, *alternate_properties}
+    profiles = [sorted(expected_kinds), *(sorted(profile) for profile in alternate_kind_profiles)]
+    supported_kinds = GN_KINDS | {kind for profile in alternate_kind_profiles for kind in profile}
+    widened = bool(alternate_properties or alternate_kind_profiles)
     for i in range(len(values) - 4):
         if values[i+1:i+5] != ["(", json.dumps(name), ")", "{"]:
             continue
         kind = values[i]
-        if kind not in GN_KINDS:
+        if kind not in supported_kinds:
             raise Unresolved("unsupported-gn-target:" + name)
         # Inspect only immediate list statements; nested branches and computed
         # source sets are not silently treated as unconditional declarations.
         matches = []
+        assignments = {}
+        end = closes[i+4]
         j = i + 5
-        while j < closes[i+4]:
-            if (values[j] in PROPERTIES and values[j] == property_name
+        while j < end:
+            if values[j] in properties and values[j+1] == "=":
+                assignments[values[j]] = assignments.get(values[j], 0) + 1
+            if (values[j] in PROPERTIES and values[j] in properties
                     and values[j+1:j+3] == ["=", "["]):
                 k = j + 2
                 literal = values[k+1:closes[k]]
-                if all(re.fullmatch(r'"[^"\\$]+"', item) if n % 2 == 0 else item == ","
-                       for n, item in enumerate(literal)):
-                    matches.extend(ts[k+1+n][1] for n, item in enumerate(literal)
-                                   if n % 2 == 0 and item == json.dumps(member))
+                continued = widened and closes[k] + 1 < end and values[closes[k] + 1] == "+"
+                if not continued and all(re.fullmatch(r'"[^"\\$]+"', item) if n % 2 == 0 else item == ","
+                                         for n, item in enumerate(literal)):
+                    matches.extend((values[j], ts[k+1+n][1]) for n, item in enumerate(literal)
+                                   if n % 2 == 0 and item == member_token)
             j = closes.get(j, j) + 1
-        if len(matches) != 1:
+        if len(matches) != 1 or (widened and values[i+5:end].count(member_token) != 1):
             reason = ("conditional-or-unsupported-gn-item"
-                      if not matches and json.dumps(member) in values[i+5:closes[i+4]]
+                      if not matches and member_token in values[i+5:end]
                       else "missing-or-ambiguous-direct-gn-item")
             raise Unresolved(reason + ":" + name + ":" + member)
-        records.append((kind, matches[0]))
-    if sorted(kind for kind, _ in records) != sorted(expected_kinds):
+        prop, line = matches[0]
+        if widened and assignments[prop] != 1:
+            raise Unresolved("missing-or-ambiguous-direct-gn-item:" + name + ":" + member)
+        records.append((kind, prop, line))
+    if sorted(kind for kind, _, _ in records) not in profiles:
         raise Unresolved("missing-or-ambiguous-gn-target:" + name)
     return records
 
@@ -165,15 +179,19 @@ def trace(args, receipt):
     call_src = read(chromium, args.chromium, args.revision, gin_cc)
     def_src = read(v8, args.v8, args.v8_revision, v8_cc)
 
-    def gn(repo, file, data, target, kinds, prop, item):
-        return [cite(repo, file, line) for _, line in target_items(data, target, kinds, prop, item)]
+    def gn(repo, file, data, target, kinds, prop, item, **allowed):
+        return [{**cite(repo, file, line),
+                 "gn": {"target": target, "targetKind": kind, "property": declared_prop, "member": item}}
+                for kind, declared_prop, line in target_items(data, target, kinds, prop, item, **allowed)]
 
     membership = gn(chromium, "gin/BUILD.gn", gin, "gin", ["component"], "sources", "isolate_holder.cc")[0]
     mount = gn(chromium, "gin/BUILD.gn", gin, "gin", ["component"], "public_deps", "//v8")[0]
     # These are two lexical declarations, not a platform/toolchain resolution.
-    variants = gn(v8, "BUILD.gn", v8_gn, "v8", ["group", "v8_component"], "public_deps", ":v8_base")
+    variants = gn(v8, "BUILD.gn", v8_gn, "v8", ["group", "v8_component"], "public_deps", ":v8_base",
+                  alternate_properties=("deps",))
     base = gn(v8, "BUILD.gn", v8_gn, "v8_base", ["group"], "public_deps", ":v8_base_without_compiler")[0]
-    implementation = gn(v8, "BUILD.gn", v8_gn, "v8_base_without_compiler", ["v8_source_set"], "sources", v8_cc)[0]
+    implementation = gn(v8, "BUILD.gn", v8_gn, "v8_base_without_compiler", ["v8_source_set"], "sources", v8_cc,
+                        alternate_kind_profiles=(("v8_cluster_source_set",),))[0]
 
     def cpp(repo, file, data, pattern):
         # Fixed source convention; mask ordinary comments/strings and decline
