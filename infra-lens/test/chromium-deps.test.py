@@ -50,6 +50,26 @@ class ChromiumDepsTest(unittest.TestCase):
         self.assertEqual(result["mountLine"], 2)
         self.assertEqual(result["variableLines"], {"chromium_git": 1, "v8_revision": 1})
 
+    def test_literal_libcxx_mount_and_prebuilt_artifact_are_distinct(self):
+        libcxx = "src/third_party/libc++/src"
+        artifact = "src/third_party/node/linux"
+        upstream = "https://chromium.googlesource.com/external/github.com/llvm/llvm-project/libcxx.git"
+        pin = self.snapshot("deps = " + repr({
+            libcxx: upstream + "@" + V8,
+            artifact: {"dep_type": "gcs", "bucket": "chromium-nodejs", "objects": []},
+        }))
+        source = self.query(pin, libcxx)
+        self.assertEqual(source["repositoryUrl"], upstream)
+        self.assertEqual(source["sourceCommit"], V8)
+        self.assertEqual(self.query(pin, artifact)["status"], "unknown")
+        for mount in ("src/../libc++", "src/./libc++", "src/libc%2b%2b", "src/libc++/../src", "/src/libc++", "src//libc++"):
+            with self.subTest(mount=mount):
+                bad = subprocess.run([sys.executable, "-I", CLI, self.repo, "--revision", pin,
+                                      "--mount", mount], text=True, capture_output=True)
+                self.assertEqual(bad.returncode, 2)
+                self.assertIn("literal safe", bad.stderr)
+                self.assertFalse(bad.stdout)
+
     def test_wrong_mount_and_short_or_missing_pin_cannot_pass(self):
         pin = self.snapshot(DEPS)
         self.assertEqual(self.query(pin, "src/bogus")["reason"], "mount-not-in-literal-deps")

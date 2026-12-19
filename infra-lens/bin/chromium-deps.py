@@ -9,7 +9,7 @@ import re
 import subprocess
 
 OBJECT = re.compile(r"(?:[a-f0-9]{40}|[a-f0-9]{64})\Z")
-MOUNT = re.compile(r"src/(?:[\w.-]+/)*[\w.-]+\Z", re.ASCII)
+MOUNT = re.compile(r"src/(?:[\w.+-]+/)*[\w.+-]+\Z", re.ASCII)
 PIN = re.compile(r"(https://[A-Za-z0-9.-]+/[A-Za-z0-9_./+~-]+)@([a-f0-9]{40})\Z")
 MAX_BYTES = 1024 * 1024
 MAX_NODES = 50_000
