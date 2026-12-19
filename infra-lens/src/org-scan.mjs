@@ -108,7 +108,7 @@ function readManifest(path, commit, file) {
 }
 
 // A historical source import is not a live dependency or an architecture edge.
-function gccVendoringProvenance(scanned) {
+function gccVendoringProvenance(scanned, entries, baseDir) {
   const gcc = scanned.get("gcc-mirror/gcc");
   if (!gcc) return [];
   const read = (row, file) => {
@@ -135,11 +135,26 @@ function gccVendoringProvenance(scanned) {
 
   const from = gcc.repo.id;
   const to = "llvm/llvm-project";
-  const llvm = scanned.get(to);
+  const entry = entries.find(candidate => candidate.id === to);
+  let llvm = scanned.get(to);
+  // The import only needs a committed upstream blob, not a repository-wide
+  // scan. A failed graph scan must not admit this checkout as a joined node.
+  if (!llvm && entry) {
+    try {
+      const checkoutPath = realpathSync(resolve(baseDir, entry.path));
+      assertRoot(checkoutPath);
+      if (checkoutPath === gcc.checkoutPath) throw Error("Source and upstream must differ.");
+      const commitSha = localGit(checkoutPath, ["rev-parse", "--verify", "HEAD^{commit}"]).toString().trim();
+      if (!isCommit(commitSha) || (entry.revision && entry.revision !== commitSha)) {
+        throw Error("Upstream checkout differs from the requested revision.");
+      }
+      llvm = { checkoutPath, repo: { commitSha } };
+    } catch { /* Keep recorded provenance without claiming an upstream witness. */ }
+  }
   const cite = (file, line, text, blob) => ({ repo: from, revision: gcc.repo.commitSha, file, line, text, blob });
   const sourceFile = "libsanitizer/asan/asan_rtl.cpp";
   const upstreamFile = "compiler-rt/lib/asan/asan_rtl.cpp";
-  const contentWitness = { status: "upstream-not-scanned" };
+  const contentWitness = { status: entry ? "upstream-checkout-unverified" : "upstream-not-scanned" };
   if (llvm) {
     contentWitness.observedUpstreamRevision = llvm.repo.commitSha;
     if (llvm.repo.commitSha !== upstreamRevision) {
@@ -503,7 +518,7 @@ export function scanOrganization(inventory, baseDir, { scan = scanRepository, in
   }
   const repos = [...scanned.values()].map(row => row.repo);
   const unmatchedSummary = summarizeUnmatched(unmatched, edges, new Set(entries.map(entry => entry.id)));
-  const org = { repos, edges, unmatched, unmatchedSummary, vendoringProvenance: gccVendoringProvenance(scanned) };
+  const org = { repos, edges, unmatched, unmatchedSummary, vendoringProvenance: gccVendoringProvenance(scanned, entries, baseDir) };
   return {
     readOnly: true, schemaVersion: "2.3.0", specVersion: "2.3", locale: "en", org,
     project: {

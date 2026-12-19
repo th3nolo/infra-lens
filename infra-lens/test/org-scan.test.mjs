@@ -480,7 +480,7 @@ test("GCC import provenance follows the recorded commit, not equal bytes or a li
   const snapshot = join(dir, "snapshot.json");
   const cli = fileURLToPath(new URL("../bin/infra-lens.mjs", import.meta.url));
   const run = (args, input) => execFileSync(process.execPath, [cli, ...args], { input, encoding: "utf8" });
-  const scan = (rev, sourceRevision = gcc) => {
+  const scan = (rev, sourceRevision = gcc, { sparse = false } = {}) => {
     if (rev) git("llvm", "checkout", "--quiet", "--detach", rev);
     const repositories = [{ repo: "gcc-mirror/gcc", checkout: "gcc", revision: sourceRevision }];
     if (rev) repositories.push({ repo: "llvm/llvm-project", checkout: "llvm", revision: rev });
@@ -490,6 +490,10 @@ test("GCC import provenance follows the recorded commit, not equal bytes or a li
     const spec = JSON.parse(raw);
     assert.deepEqual(spec.org.edges, []);
     assert.deepEqual(spec.environments.organization.edges, []);
+    if (sparse) {
+      assert(!spec.org.repos.some(repo => repo.id === "llvm/llvm-project"));
+      assert(spec.org.unmatched.some(row => row.from === "llvm/llvm-project" && row.reason === "scan-failed"));
+    }
     const request = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "resources/read",
       params: { uri: "infra://organization-dependencies/vendoring-provenance.json" } }) + "\n";
     const response = JSON.parse(run(["mcp", "--spec", snapshot], request));
@@ -511,6 +515,10 @@ test("GCC import provenance follows the recorded commit, not equal bytes or a li
     assert.deepEqual(negative.contentWitness, { status: "revision-mismatch", observedUpstreamRevision: wrong });
   }
   assert.deepEqual(scan(null)[0].contentWitness, { status: "upstream-not-scanned" });
+  git("llvm", "checkout", "--quiet", "--detach", upstream);
+  git("llvm", "sparse-checkout", "set", "--no-cone", "/compiler-rt/");
+  assert.equal(scan(upstream, gcc, { sparse: true })[0].contentWitness.status, "matching-blob");
+  git("llvm", "sparse-checkout", "disable");
   put("gcc", sourcePath, "// locally changed since the import\n");
   const modified = commit("gcc", "local modifications");
   assert.equal(scan(upstream, modified)[0].contentWitness.status, "different-blob");
