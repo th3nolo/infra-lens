@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "kind": "calibration",
+  "url": "https://github.com/astral-sh/uv/pull/15157",
+  "updatedAt": "2025-09-27T22:38:49Z",
+  "body": "Update Rust toolchain to 1.89",
+  "items": [{"line": 1, "repo": "astral-sh/uv", "branch": "main", "type": "toolchain", "number": 15157, "target": "1.89"}],
+  "bodySha256": "6f525a362a14433a2ef95ac4fe411a46d584c1ddb597baa23cc98ec9e075f52b"
+}

@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "supplemental": [],
+  "receipts": [
+    {
+      "repo": "astral-sh/uv",
+      "branch": "main",
+      "number": 15157,
+      "url": "https://github.com/astral-sh/uv/pull/15157",
+      "title": "Update Rust toolchain to 1.89",
+      "openedAt": "2025-08-08T03:46:48Z",
+      "mergedAt": "2025-08-08T13:01:53Z",
+      "head": "376c13e783b5337edb0a4590fd4b5c307d5e38c5",
+      "base": "8f71d239f81647df0d499b6ba78ed86741c4bfc7",
+      "merge": "57df0146e2850cc1746160357d448cf29e4829f9",
+      "parents": ["8f71d239f81647df0d499b6ba78ed86741c4bfc7"],
+      "committedAt": "2025-08-08T13:01:52Z",
+      "refTip": "d21a381b1201e26b35bd77104d356b8ed40cd4b7",
+      "cut": "8968d783de58b0c475f65433f8d8668243811210",
+      "nextCommit": "1843c90e747935ab70b14f0178bd5e7113512669",
+      "nextAt": "2025-08-08T09:01:13Z",
+      "changedFiles": 37,
+      "changes": [
+        {
+          "path": "rust-toolchain.toml",
+          "before": {"blob": "c95c90571ff47f616ae0ce45123e06c1b414d218", "lines": [[2, "channel = \"1.88\""]]},
+          "after": {"blob": "4f3e8c521820e46407ecf35e687b4e4b891152fc", "lines": [[2, "channel = \"1.89\""]]}
+        }
+      ],
+      "unchanged": [{"path": "Cargo.toml", "blob": "0a83379aad8be0e67eff842b9f77403483df1ff8", "lines": [[15, "rust-version = \"1.86\""]]}]
+    }
+  ]
+}

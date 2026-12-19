@@ -1,0 +1,458 @@
+{
+  "schema": 1,
+  "supplemental": [
+    {
+      "repo": "etcd-io/gofail",
+      "branch": "master",
+      "commit": "ce9bea560287c667fa47e3112907c05c055ac323",
+      "committedAt": "2024-09-30T15:20:40Z",
+      "adapter": "go",
+      "files": [
+        {"path": ".github/workflows/tests.yml", "blob": "d9f210bbdf2458ae3f6d31836db59cf9de33590d", "lines": [[21, "        run: echo \"goversion=$(cat .go-version)\" >> \"$GITHUB_OUTPUT\""], [24, "          go-version: ${{ steps.goversion.outputs.goversion }}"]]},
+        {"path": ".go-version", "blob": "87b26e8b1aa0e787da45e8f6de6eb93f1ee28f76", "lines": [[1, "1.22.7"]]},
+        {"path": "go.mod", "blob": "36be32357087cc261a230b192a10181e833c5610", "lines": [[1, "module go.etcd.io/gofail"], [3, "go 1.22"], [5, "toolchain go1.22.7"]]},
+        {"path": "integration/sleep/go.mod", "blob": "3ba8655828994b8c1b88828caced137873902b06", "lines": [[1, "module go.etcd.io/gofail/integration/sleep"], [3, "go 1.22"], [5, "toolchain go1.22.7"]]}
+      ],
+      "tags": []
+    },
+    {
+      "repo": "etcd-io/auger",
+      "branch": "main",
+      "commit": "7dde9336c48b495cd6465f37c5320a52f2d62ac6",
+      "committedAt": "2024-09-23T04:21:31Z",
+      "adapter": "go",
+      "files": [
+        {"path": ".github/workflows/tests.yaml", "blob": "f2f4293bc2bec3e060a3d596abd1368f8a8fb86a", "lines": [[13, "          go-version-file: go.mod"]]},
+        {"path": "Makefile", "blob": "c1dbbc6a7ba3be54da76ffaaff24e8859323e664", "lines": [[18, "GO_VERSION ?= 1.23.1"], [58, "\t\tgolang:$(GO_VERSION) \\"]]},
+        {"path": "go.mod", "blob": "558925e3250f6caee5135b76f1886fcb80812015", "lines": [[1, "module github.com/etcd-io/auger"], [3, "go 1.23"], [5, "toolchain go1.23.1"], [10, "\tgo.etcd.io/bbolt v1.3.11"]]}
+      ],
+      "tags": []
+    }
+  ],
+  "receipts": [
+    {
+      "repo": "etcd-io/etcd",
+      "branch": "main",
+      "number": 18666,
+      "url": "https://github.com/etcd-io/etcd/pull/18666",
+      "title": "Bump go version to 1.23.2",
+      "openedAt": "2024-10-01T22:02:27Z",
+      "mergedAt": "2024-10-02T12:01:36Z",
+      "head": "8650df286881c755d76dc28eb4266c0ba0dcca62",
+      "base": "2c971109267d9d29ef7cb901148931bdbd55762a",
+      "merge": "4e9ed2cff3e411f32c4e185ae900fe08c7fb09f7",
+      "parents": ["2c971109267d9d29ef7cb901148931bdbd55762a", "8650df286881c755d76dc28eb4266c0ba0dcca62"],
+      "committedAt": "2024-10-02T12:01:36Z",
+      "refTip": "2288f7472b9cc2380ca54c5f57b0aa3635e4bdb1",
+      "cut": "2c971109267d9d29ef7cb901148931bdbd55762a",
+      "nextCommit": "4e9ed2cff3e411f32c4e185ae900fe08c7fb09f7",
+      "nextAt": "2024-10-02T12:01:36Z",
+      "changedFiles": 14,
+      "changes": [
+        {
+          "path": ".go-version",
+          "before": {"blob": "49e0a31d4964dca501ce61740340bf8058821781", "lines": [[1, "1.23.1"]]},
+          "after": {"blob": "14bee92c9e72b48ca8703d73c45471477def586e", "lines": [[1, "1.23.2"]]}
+        },
+        {
+          "path": "api/go.mod",
+          "before": {"blob": "f2a539885acf7a23173066ab4d86fd02cbfd6755", "lines": [[5, "toolchain go1.23.1"]]},
+          "after": {"blob": "a1596e7a956ae3d6344ae333e4417f9803151f4a", "lines": [[5, "toolchain go1.23.2"]]}
+        },
+        {
+          "path": "client/internal/v2/go.mod",
+          "before": {"blob": "0fbbe9c81c33346531e3a4d9ab0fffceb626a8c2", "lines": [[5, "toolchain go1.23.1"]]},
+          "after": {"blob": "9fd6e0af0828a8f0739d8b3b5bf01ade039fd5a8", "lines": [[5, "toolchain go1.23.2"]]}
+        },
+        {
+          "path": "client/pkg/go.mod",
+          "before": {"blob": "805d940bc9f408ba9625ed92c2c0c43423553685", "lines": [[5, "toolchain go1.23.1"]]},
+          "after": {"blob": "067adb3b2719640c0bfe43434e4be1ba83a48628", "lines": [[5, "toolchain go1.23.2"]]}
+        },
+        {
+          "path": "client/v3/go.mod",
+          "before": {"blob": "0bd060fef436db245fa5eb094545b8d19e7b9b7f", "lines": [[5, "toolchain go1.23.1"]]},
+          "after": {"blob": "d52457aad62e2b1c6da123335c2dd845224a0716", "lines": [[5, "toolchain go1.23.2"]]}
+        },
+        {
+          "path": "etcdctl/go.mod",
+          "before": {"blob": "f180b24193ea0e897235c0bff4d7a3dc20228dd4", "lines": [[5, "toolchain go1.23.1"]]},
+          "after": {"blob": "9e35b73e7ecf5cea3d7270446bae00c537c15e6c", "lines": [[5, "toolchain go1.23.2"]]}
+        },
+        {
+          "path": "etcdutl/go.mod",
+          "before": {"blob": "42350aa05141a042cf2428b500d4cdcec47c67f0", "lines": [[5, "toolchain go1.23.1"]]},
+          "after": {"blob": "eb9cbf4ac678cd9cfb4332b581d7891509156e09", "lines": [[5, "toolchain go1.23.2"]]}
+        },
+        {
+          "path": "go.mod",
+          "before": {"blob": "52e8cab682d93b427e662acbfda94c55c4940273", "lines": [[5, "toolchain go1.23.1"]]},
+          "after": {"blob": "78883a484fc1bf4800e6d6e0862ff1e8f9b94fd5", "lines": [[5, "toolchain go1.23.2"]]}
+        },
+        {
+          "path": "pkg/go.mod",
+          "before": {"blob": "c784ffd4e44422297f03e66338a3508acdfbe758", "lines": [[5, "toolchain go1.23.1"]]},
+          "after": {"blob": "5cde085c8a52edec9581182fc2f7d8ff6fd7d458", "lines": [[5, "toolchain go1.23.2"]]}
+        },
+        {
+          "path": "server/go.mod",
+          "before": {"blob": "735a665539e9148e2a47c3be857f72d02b0603a3", "lines": [[5, "toolchain go1.23.1"]]},
+          "after": {"blob": "51e89e28436d3aff7617889be0ab83b5e3464247", "lines": [[5, "toolchain go1.23.2"]]}
+        },
+        {
+          "path": "tests/go.mod",
+          "before": {"blob": "4a17074f0093d3c26ca8125c6409d4acb4c5c185", "lines": [[5, "toolchain go1.23.1"]]},
+          "after": {"blob": "f615e1c6b155317c5a393ce2a88aa5c9f205ea8d", "lines": [[5, "toolchain go1.23.2"]]}
+        },
+        {
+          "path": "tools/mod/go.mod",
+          "before": {"blob": "cf9f01c56c92f9eb769821793641e84658402dfd", "lines": [[5, "toolchain go1.23.1"]]},
+          "after": {"blob": "471dd1f52b177d0955a77f3bfe6ef608ea0d2441", "lines": [[5, "toolchain go1.23.2"]]}
+        },
+        {
+          "path": "tools/rw-heatmaps/go.mod",
+          "before": {"blob": "6f18f9b4adb9768088378500dc137deed7048316", "lines": [[5, "toolchain go1.23.1"]]},
+          "after": {"blob": "9ce0680c9589899190bdd0caaeaa261e94d634e7", "lines": [[5, "toolchain go1.23.2"]]}
+        },
+        {
+          "path": "tools/testgrid-analysis/go.mod",
+          "before": {"blob": "94ea5c6bf5eaa47de0f5191a5c7f5ec3f3574f27", "lines": [[5, "toolchain go1.23.1"]]},
+          "after": {"blob": "5175c84f5589c04e7128beb2902f9195f7638adf", "lines": [[5, "toolchain go1.23.2"]]}
+        }
+      ]
+    },
+    {
+      "repo": "etcd-io/etcd",
+      "branch": "main",
+      "number": 18743,
+      "url": "https://github.com/etcd-io/etcd/pull/18743",
+      "title": "CHANGELOG: add go 1.22.8 entry for 3.4 and 3.5",
+      "openedAt": "2024-10-15T21:52:18Z",
+      "mergedAt": "2024-10-16T06:33:06Z",
+      "head": "482eac31e4980dfedfa8307425cd0e8230971feb",
+      "base": "54db7f053059c7406ca7d2f70339d2c9e5e20c54",
+      "merge": "264d329321b3cf045b9535648925ab3c84063e8b",
+      "parents": ["54db7f053059c7406ca7d2f70339d2c9e5e20c54", "482eac31e4980dfedfa8307425cd0e8230971feb"],
+      "committedAt": "2024-10-16T06:33:06Z",
+      "refTip": "2288f7472b9cc2380ca54c5f57b0aa3635e4bdb1",
+      "cut": "2c971109267d9d29ef7cb901148931bdbd55762a",
+      "nextCommit": "4e9ed2cff3e411f32c4e185ae900fe08c7fb09f7",
+      "nextAt": "2024-10-02T12:01:36Z",
+      "changedFiles": 2,
+      "changes": [
+        {
+          "path": "CHANGELOG/CHANGELOG-3.4.md",
+          "before": {"blob": "87dea8e7a65ec78394b6b58a161f2ee591f8b46e", "lines": []},
+          "after": {"blob": "be133261488b099fe1daf2db914cc8e47887b7ab", "lines": [[10, "- Compile binaries using [go 1.22.8](https://github.com/etcd-io/etcd/pull/18670)."]]}
+        },
+        {
+          "path": "CHANGELOG/CHANGELOG-3.5.md",
+          "before": {"blob": "1982458815617235748910da38b2e1b6f03d83a5", "lines": []},
+          "after": {"blob": "12da74cf316096e486fc2087d64156d7b6e84e93", "lines": [[9, "- Compile binaries using [go 1.22.8](https://github.com/etcd-io/etcd/pull/18669)."]]}
+        }
+      ]
+    },
+    {
+      "repo": "etcd-io/etcd",
+      "branch": "release-3.5",
+      "number": 18669,
+      "url": "https://github.com/etcd-io/etcd/pull/18669",
+      "title": "[3.5] Bump go version to 1.22.8",
+      "openedAt": "2024-10-02T18:09:45Z",
+      "mergedAt": "2024-10-03T08:53:36Z",
+      "head": "6021768694835bcfd526b9b913218b172f6c29b5",
+      "base": "594427d28cf1547a02fb08db6e65ce72b02a8af6",
+      "merge": "ce8696525d6a8792cdd10a6c3103f2142753ab35",
+      "parents": ["594427d28cf1547a02fb08db6e65ce72b02a8af6", "6021768694835bcfd526b9b913218b172f6c29b5"],
+      "committedAt": "2024-10-03T08:53:36Z",
+      "refTip": "ca3c4f83e19404c349274569a3d537c418b78490",
+      "cut": "594427d28cf1547a02fb08db6e65ce72b02a8af6",
+      "nextCommit": "ce8696525d6a8792cdd10a6c3103f2142753ab35",
+      "nextAt": "2024-10-03T08:53:36Z",
+      "changedFiles": 13,
+      "changes": [
+        {
+          "path": ".go-version",
+          "before": {"blob": "87b26e8b1aa0e787da45e8f6de6eb93f1ee28f76", "lines": [[1, "1.22.7"]]},
+          "after": {"blob": "229a27c6f204718718725f3b7948d0acabbf68cb", "lines": [[1, "1.22.8"]]}
+        },
+        {
+          "path": "api/go.mod",
+          "before": {"blob": "b359a329c1b1e156660bafddfdf41ccfefe3134f", "lines": [[5, "toolchain go1.22.7"]]},
+          "after": {"blob": "58c4a0d4d783935e72a7690b724dedb65e6e87a2", "lines": [[5, "toolchain go1.22.8"]]}
+        },
+        {
+          "path": "client/pkg/go.mod",
+          "before": {"blob": "ca8b517a303263bc1fe9aca043bbdd01e6b7dafe", "lines": [[5, "toolchain go1.22.7"]]},
+          "after": {"blob": "7897dc27d8b82a58b2f67c874f23f2807dcf4306", "lines": [[5, "toolchain go1.22.8"]]}
+        },
+        {
+          "path": "client/v2/go.mod",
+          "before": {"blob": "5395ee2fca224fe189c7748a38eaa89ff89a2bf9", "lines": [[5, "toolchain go1.22.7"]]},
+          "after": {"blob": "86b4f8d6027275dca6df429a5f54eb23e041b1a0", "lines": [[5, "toolchain go1.22.8"]]}
+        },
+        {
+          "path": "client/v3/go.mod",
+          "before": {"blob": "a55e60cd6fbea77cc8380410d4fa337887933d45", "lines": [[5, "toolchain go1.22.7"]]},
+          "after": {"blob": "c0bfa1a8f4ee829d6010b83aab56d3dfd1f4f97f", "lines": [[5, "toolchain go1.22.8"]]}
+        },
+        {
+          "path": "etcdctl/go.mod",
+          "before": {"blob": "4cabf764268bcd147a87a358fdd853fd2f3836cd", "lines": [[5, "toolchain go1.22.7"]]},
+          "after": {"blob": "d81fc1b4599649af53ab4d1b9e58cdea33fe3540", "lines": [[5, "toolchain go1.22.8"]]}
+        },
+        {
+          "path": "etcdutl/go.mod",
+          "before": {"blob": "d6031e021e7afe5bd255ea7c97c766a9e39dbfed", "lines": [[5, "toolchain go1.22.7"]]},
+          "after": {"blob": "07c01725597c45a5172e45f9d0ce3c42e2f31f8b", "lines": [[5, "toolchain go1.22.8"]]}
+        },
+        {
+          "path": "go.mod",
+          "before": {"blob": "702857ca523dd539f5590861b0781008ba9d0aed", "lines": [[5, "toolchain go1.22.7"]]},
+          "after": {"blob": "b74535ad866b80229caa5b9595280feb9bde57ec", "lines": [[5, "toolchain go1.22.8"]]}
+        },
+        {
+          "path": "pkg/go.mod",
+          "before": {"blob": "8af2ccbc2f77415f4f2265f4d9190e613e6fe358", "lines": [[5, "toolchain go1.22.7"]]},
+          "after": {"blob": "535a540f12aac458466f0153a8ae51ef66a1aa04", "lines": [[5, "toolchain go1.22.8"]]}
+        },
+        {
+          "path": "raft/go.mod",
+          "before": {"blob": "1cf1ac3a327697ec125d5965cd47adc5c4c7f4ef", "lines": [[5, "toolchain go1.22.7"]]},
+          "after": {"blob": "0ccf2e369066f436c40687cffa2e604eafb1f064", "lines": [[5, "toolchain go1.22.8"]]}
+        },
+        {
+          "path": "server/go.mod",
+          "before": {"blob": "74b4facbfdc384004af598a4cd48369f4da66ec7", "lines": [[5, "toolchain go1.22.7"]]},
+          "after": {"blob": "a6c68184639c75e82b93636bdc506fa1989aafe6", "lines": [[5, "toolchain go1.22.8"]]}
+        },
+        {
+          "path": "tests/go.mod",
+          "before": {"blob": "70b42cb9380e8ea4defe81782332fe4dca07396a", "lines": [[5, "toolchain go1.22.7"]]},
+          "after": {"blob": "e17619fbb9c3fc23f354cd581f1ea11a8e284bdd", "lines": [[5, "toolchain go1.22.8"]]}
+        },
+        {
+          "path": "tools/mod/go.mod",
+          "before": {"blob": "1fa8217a70b9c8ceb3d6601cd64edfe96c52815b", "lines": [[5, "toolchain go1.22.7"]]},
+          "after": {"blob": "ce99f83263bffb259a3220c4292ed2cbad6b98fd", "lines": [[5, "toolchain go1.22.8"]]}
+        }
+      ]
+    },
+    {
+      "repo": "etcd-io/etcd",
+      "branch": "release-3.4",
+      "number": 18670,
+      "url": "https://github.com/etcd-io/etcd/pull/18670",
+      "title": "[3.4] Bump go version to 1.22.8",
+      "openedAt": "2024-10-02T18:14:31Z",
+      "mergedAt": "2024-10-03T08:54:16Z",
+      "head": "2cd7c9d6c04af6e0b17b85100f46daad9159715c",
+      "base": "b1bdb4742fb9c30d6da06a433927d5b256a66e70",
+      "merge": "fe7d1904d256f9eef66244b67069e6e87e08a816",
+      "parents": ["b1bdb4742fb9c30d6da06a433927d5b256a66e70", "2cd7c9d6c04af6e0b17b85100f46daad9159715c"],
+      "committedAt": "2024-10-03T08:54:16Z",
+      "refTip": "6e72c68a3199ea1885cf8aacf3d0a4d5e2ba2a4a",
+      "cut": "b1bdb4742fb9c30d6da06a433927d5b256a66e70",
+      "nextCommit": "fe7d1904d256f9eef66244b67069e6e87e08a816",
+      "nextAt": "2024-10-03T08:54:16Z",
+      "changedFiles": 3,
+      "changes": [
+        {
+          "path": ".go-version",
+          "before": {"blob": "87b26e8b1aa0e787da45e8f6de6eb93f1ee28f76", "lines": [[1, "1.22.7"]]},
+          "after": {"blob": "229a27c6f204718718725f3b7948d0acabbf68cb", "lines": [[1, "1.22.8"]]}
+        },
+        {
+          "path": "go.mod",
+          "before": {"blob": "166b53f06dc041a64bb30c1c10937178a7f94b8a", "lines": [[5, "toolchain go1.22.7"]]},
+          "after": {"blob": "d3f65d879b84da7262c1045a110d127e61cf95db", "lines": [[5, "toolchain go1.22.8"]]}
+        },
+        {
+          "path": "tools/mod/go.mod",
+          "before": {"blob": "c788ee506bac7196e0caf2e0899b5e6b4aecca3a", "lines": [[5, "toolchain go1.22.7"]]},
+          "after": {"blob": "9874f53eb5ac3c3ae91bcfecef75d8231505d63e", "lines": [[5, "toolchain go1.22.8"]]}
+        }
+      ]
+    },
+    {
+      "repo": "etcd-io/bbolt",
+      "branch": "main",
+      "number": 836,
+      "url": "https://github.com/etcd-io/bbolt/pull/836",
+      "title": "Bump go version to 1.23.2",
+      "openedAt": "2024-10-02T18:28:33Z",
+      "mergedAt": "2024-10-04T09:29:52Z",
+      "head": "bb993663a7aece02871967eaf5051ee71901e1aa",
+      "base": "9071fa9eb6d05bab430264db78f137cf12fdb2e9",
+      "merge": "ef74b861c815f4474962dff578049ef6397e0ddc",
+      "parents": ["9071fa9eb6d05bab430264db78f137cf12fdb2e9", "bb993663a7aece02871967eaf5051ee71901e1aa"],
+      "committedAt": "2024-10-04T09:29:52Z",
+      "refTip": "8f90189b920e196ee3aa9cd1d466eaee4ad851cf",
+      "cut": "9071fa9eb6d05bab430264db78f137cf12fdb2e9",
+      "nextCommit": "ef74b861c815f4474962dff578049ef6397e0ddc",
+      "nextAt": "2024-10-04T09:29:52Z",
+      "changedFiles": 4,
+      "changes": [
+        {
+          "path": ".github/workflows/tests-template.yml",
+          "before": {"blob": "2d1cdd7ca3f36540f6f65bf94a41f921917328a8", "lines": [[57, "          version: v1.60.1"]]},
+          "after": {"blob": "3c22fd221eafbd636c1ac1a740dbe477a8ace449", "lines": [[57, "          version: v1.61.0"]]}
+        },
+        {
+          "path": ".github/workflows/tests_windows.yml",
+          "before": {"blob": "eed55a8da359b37259044894382389834eecf8f2", "lines": [[45, "          version: v1.60.1"]]},
+          "after": {"blob": "31c6377127c5087012de574c8bc84e51b6b1c9de", "lines": [[45, "          version: v1.61.0"]]}
+        },
+        {
+          "path": ".go-version",
+          "before": {"blob": "49e0a31d4964dca501ce61740340bf8058821781", "lines": [[1, "1.23.1"]]},
+          "after": {"blob": "14bee92c9e72b48ca8703d73c45471477def586e", "lines": [[1, "1.23.2"]]}
+        },
+        {
+          "path": "go.mod",
+          "before": {"blob": "24fadec2761ee4a1206ec5473a5ca9a39ba198b1", "lines": [[5, "toolchain go1.23.1"]]},
+          "after": {"blob": "7a2b68d161f5adeb699056f4ab9cbcbfa590712b", "lines": [[5, "toolchain go1.23.2"]]}
+        }
+      ]
+    },
+    {
+      "repo": "etcd-io/bbolt",
+      "branch": "release-1.3",
+      "number": 837,
+      "url": "https://github.com/etcd-io/bbolt/pull/837",
+      "title": "[1.3] Bump go version to 1.22.8",
+      "openedAt": "2024-10-02T18:31:20Z",
+      "mergedAt": "2024-10-04T09:30:14Z",
+      "head": "bdab6714fe8b564986dd3375bbf2c6b5810bab6b",
+      "base": "81df7a3cff3a534f79513d25a7bfd8ea20762cc4",
+      "merge": "e79ff94412f636572caf6b1a5845ae7d9bccb62d",
+      "parents": ["81df7a3cff3a534f79513d25a7bfd8ea20762cc4", "bdab6714fe8b564986dd3375bbf2c6b5810bab6b"],
+      "committedAt": "2024-10-04T09:30:14Z",
+      "refTip": "277002a0d5fbbe3f5fef9c2a2c88bc7c0205883d",
+      "cut": "81df7a3cff3a534f79513d25a7bfd8ea20762cc4",
+      "nextCommit": "e79ff94412f636572caf6b1a5845ae7d9bccb62d",
+      "nextAt": "2024-10-04T09:30:14Z",
+      "changedFiles": 3,
+      "changes": [
+        {
+          "path": ".github/workflows/tests.yaml",
+          "before": {"blob": "5b25dfe8bc00e58bab47110245610a18790a2cc1", "lines": [[52, "        version: v1.60.1"], [93, "        version: v1.60.1"]]},
+          "after": {"blob": "0ae07f6a9110411463eeb45fc0c53144fd2e41ea", "lines": [[52, "        version: v1.61.0"], [93, "        version: v1.61.0"]]}
+        },
+        {
+          "path": ".go-version",
+          "before": {"blob": "87b26e8b1aa0e787da45e8f6de6eb93f1ee28f76", "lines": [[1, "1.22.7"]]},
+          "after": {"blob": "229a27c6f204718718725f3b7948d0acabbf68cb", "lines": [[1, "1.22.8"]]}
+        },
+        {
+          "path": "go.mod",
+          "before": {"blob": "4e742d435e7c72554c4b6bca37d8304fa749418b", "lines": [[5, "toolchain go1.22.7"]]},
+          "after": {"blob": "edc9f8bb531b0be6b713a4d9b6b61a7638acef69", "lines": [[5, "toolchain go1.22.8"]]}
+        }
+      ]
+    },
+    {
+      "repo": "etcd-io/raft",
+      "branch": "main",
+      "number": 228,
+      "url": "https://github.com/etcd-io/raft/pull/228",
+      "title": "bump go toolchain to 1.23.2",
+      "openedAt": "2024-10-16T03:20:49Z",
+      "mergedAt": "2024-10-16T06:32:20Z",
+      "head": "a4d3db1ba91f35f98bedf70da6672ae62cc28c2c",
+      "base": "01b0aa766049f945219e6d32af32ca9c5f07d6a5",
+      "merge": "12f0e5dc1b5bfff9bc6886ef1be4cba19495d6f2",
+      "parents": ["01b0aa766049f945219e6d32af32ca9c5f07d6a5", "a4d3db1ba91f35f98bedf70da6672ae62cc28c2c"],
+      "committedAt": "2024-10-16T06:32:20Z",
+      "refTip": "2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8",
+      "cut": "d07c2730f95d4525ea2ef7ea312da928e431cf06",
+      "nextCommit": "d8715c5aecc21ab7c539b30f70c3bd7696e5bce0",
+      "nextAt": "2024-10-02T14:32:38Z",
+      "changedFiles": 3,
+      "changes": [
+        {
+          "path": ".go-version",
+          "before": {"blob": "49e0a31d4964dca501ce61740340bf8058821781", "lines": [[1, "1.23.1"]]},
+          "after": {"blob": "14bee92c9e72b48ca8703d73c45471477def586e", "lines": [[1, "1.23.2"]]}
+        },
+        {
+          "path": "go.mod",
+          "before": {"blob": "64f1fc0da1004987b9571b88128ae7b8b5a736a6", "lines": [[5, "toolchain go1.23.1"]]},
+          "after": {"blob": "5b195678bc8d8dd4bb494696b8c4ad6e27e90a54", "lines": [[5, "toolchain go1.23.2"]]}
+        },
+        {
+          "path": "tools/mod/go.mod",
+          "before": {"blob": "45819be16633591d152aa896575548c346018bfc", "lines": [[5, "toolchain go1.23.1"]]},
+          "after": {"blob": "6c896ced77293cda6959df0f2457822e039d609b", "lines": [[5, "toolchain go1.23.2"]]}
+        }
+      ]
+    },
+    {
+      "repo": "etcd-io/gofail",
+      "branch": "master",
+      "number": 85,
+      "url": "https://github.com/etcd-io/gofail/pull/85",
+      "title": "[main] Bump go toolchain to 1.22.8",
+      "openedAt": "2024-10-19T14:49:31Z",
+      "mergedAt": "2024-10-19T14:59:13Z",
+      "head": "fce960dd8ab1f21e9d7ddcd6121fdaf1890af4d0",
+      "base": "d7e0fa45c48397022fd32b51daf1fcc24e60e407",
+      "merge": "8a51333cbe18bd72bf6f4d983b56355a61fb6cfb",
+      "parents": ["d7e0fa45c48397022fd32b51daf1fcc24e60e407", "fce960dd8ab1f21e9d7ddcd6121fdaf1890af4d0"],
+      "committedAt": "2024-10-19T14:59:13Z",
+      "refTip": "ac72963f141c074f8d845be26dc52b8571a586f4",
+      "cut": "ce9bea560287c667fa47e3112907c05c055ac323",
+      "nextCommit": "e26fdff1945ed0389799624515024f094d181476",
+      "nextAt": "2024-10-07T15:33:03Z",
+      "changedFiles": 3,
+      "changes": [
+        {
+          "path": ".go-version",
+          "before": {"blob": "87b26e8b1aa0e787da45e8f6de6eb93f1ee28f76", "lines": [[1, "1.22.7"]]},
+          "after": {"blob": "229a27c6f204718718725f3b7948d0acabbf68cb", "lines": [[1, "1.22.8"]]}
+        },
+        {
+          "path": "go.mod",
+          "before": {"blob": "36be32357087cc261a230b192a10181e833c5610", "lines": [[5, "toolchain go1.22.7"]]},
+          "after": {"blob": "4e25a5b03ae01a8198c16ccb309d2aa1e409008f", "lines": [[5, "toolchain go1.22.8"]]}
+        },
+        {
+          "path": "integration/sleep/go.mod",
+          "before": {"blob": "3ba8655828994b8c1b88828caced137873902b06", "lines": [[5, "toolchain go1.22.7"]]},
+          "after": {"blob": "ef77f4dcbc6713a29b115c3073e268bc641bf1cd", "lines": [[5, "toolchain go1.22.8"]]}
+        }
+      ]
+    },
+    {
+      "repo": "etcd-io/auger",
+      "branch": "main",
+      "number": 137,
+      "url": "https://github.com/etcd-io/auger/pull/137",
+      "title": "[main] Bump go toolchain to 1.23.2",
+      "openedAt": "2024-10-19T14:45:42Z",
+      "mergedAt": "2024-10-19T19:25:19Z",
+      "head": "9bfc3c21887c1630ea4422a8685c0aa90e9b2eda",
+      "base": "a9893521f102442198f2fcf5896557dc4316a6f9",
+      "merge": "8cf936885f5bc0d1a48650bfb5d572675aeee046",
+      "parents": ["a9893521f102442198f2fcf5896557dc4316a6f9", "9bfc3c21887c1630ea4422a8685c0aa90e9b2eda"],
+      "committedAt": "2024-10-19T19:25:19Z",
+      "refTip": "0f75ade41b872a4b457a1b6af83b25c78166e2b6",
+      "cut": "7dde9336c48b495cd6465f37c5320a52f2d62ac6",
+      "nextCommit": "2b40ea4841429aa85de194e4333d7c004fd43ae3",
+      "nextAt": "2024-10-05T19:06:30Z",
+      "changedFiles": 2,
+      "changes": [
+        {
+          "path": "Makefile",
+          "before": {"blob": "c1dbbc6a7ba3be54da76ffaaff24e8859323e664", "lines": [[18, "GO_VERSION ?= 1.23.1"]]},
+          "after": {"blob": "1ba26e42655a31191be07c0c7eb34caa5a531142", "lines": [[18, "GO_VERSION ?= 1.23.2"]]}
+        },
+        {
+          "path": "go.mod",
+          "before": {"blob": "8d11fd4939751f9ad77fd1a27b357dcbf9f86cec", "lines": [[5, "toolchain go1.23.1"]]},
+          "after": {"blob": "e6f6f47d65929469a9446408a7f1d25b4b62d3b3", "lines": [[5, "toolchain go1.23.2"]]}
+        }
+      ]
+    }
+  ]
+}

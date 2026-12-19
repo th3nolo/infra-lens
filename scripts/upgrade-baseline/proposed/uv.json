@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "asOf": "2025-08-07T23:59:59Z",
+  "policy": {"version": 1, "requests": [{"subject": "astral-sh/uv@main", "target": "1.89"}], "coordination": []},
+  "inventory": [
+    {
+      "repo": "astral-sh/uv",
+      "branch": "main",
+      "commit": "8968d783de58b0c475f65433f8d8668243811210",
+      "committedAt": "2025-08-07T21:48:07Z",
+      "adapter": "rust",
+      "files": [
+        {"path": ".cargo/config.toml", "blob": "bc7bfd60d31860a33da6577f4c4096d96caa3afc", "lines": [[8, "[target.'cfg(all(target_env = \"msvc\", target_os = \"windows\"))']"], [9, "rustflags = [\"-C\", \"target-feature=+crt-static\"]"]]},
+        {
+          "path": ".github/workflows/ci.yml",
+          "blob": "1c61079c8f1a1e211668f1376b80a9d7b75167d2",
+          "lines": [
+            [229, "        run: rustup show"],
+            [386, "        run: cargo clippy --all-features --locked --target x86_64-pc-windows-msvc --tests -- -D warnings"],
+            [712, "          file: \"Cargo.toml\""],
+            [713, "          field: \"workspace.package.rust-version\""],
+            [715, "        run: rustup default ${MSRV}"],
+            [717, "          MSRV: ${{ steps.msrv.outputs.value }}"],
+            [721, "      - run: cargo +${MSRV} build"]
+          ]
+        },
+        {"path": "Cargo.toml", "blob": "0a83379aad8be0e67eff842b9f77403483df1ff8", "lines": [[1, "[workspace]"], [2, "members = [\"crates/*\"]"], [3, "exclude = ["], [6, "  \"crates/uv-trampoline\","], [9, "  \"crates/uv-performance-memory-allocator\","], [13, "[workspace.package]"], [15, "rust-version = \"1.86\""]]},
+        {"path": "crates/uv/Cargo.toml", "blob": "e6f90b0eb75aaafe4ad15ef4923034e06c372837", "lines": [[1, "[package]"], [2, "name = \"uv\""], [5, "rust-version = { workspace = true }"], [111, "[target.'cfg(target_os = \"windows\")'.dependencies]"], [137, "[target.'cfg(unix)'.dependencies]"]]},
+        {"path": "rust-toolchain.toml", "blob": "c95c90571ff47f616ae0ce45123e06c1b414d218", "lines": [[1, "[toolchain]"], [2, "channel = \"1.88\""]]}
+      ],
+      "tags": []
+    }
+  ]
+}
