@@ -123,6 +123,15 @@ export function buildResources(spec) {
     },
   ];
 
+  if (Array.isArray(spec.org?.vendoringProvenance)) {
+    resources.push({
+      uri: `infra://${id}/vendoring-provenance.json`,
+      name: "vendoring-provenance.json",
+      description: "Recorded source imports and commit-scoped blob witnesses (not live dependencies)",
+      mimeType: "application/json",
+      read: () => JSON.stringify(spec.org.vendoringProvenance, null, 2) + "\n",
+    });
+  }
   if (spec.project?.coverage) {
     resources.push({
       uri: `infra://${id}/coverage.json`,

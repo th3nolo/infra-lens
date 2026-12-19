@@ -74,3 +74,22 @@ Each declaration site records its class and, when present, its manifest
 section. A joined edge with more than one class is marked `mixed` and lists
 all classes. The topology cites an included site, so a build declaration
 cannot be the sole evidence for an edge shown as a library.
+
+## Historical source imports
+
+`org.vendoringProvenance` is separate from dependency edges, topology, and the
+Golden score. For GCC's libsanitizer import, the scanner reads the pinned
+`README.gcc` upstream declaration and `MERGE:1` revision from local Git blobs.
+It reports the recorded LLVM compiler-rt origin even without an LLVM checkout.
+If an LLVM checkout is in the inventory, only its exact recorded revision
+qualifies for a blob comparison. That comparison reads just the named Git
+objects and can still succeed if the repository-wide graph scan fails. It does
+not add a scanned repository or graph edge. Identical bytes at a different commit are
+not verification of the import.
+
+The witness status is `matching-blob`, `different-blob`, `revision-mismatch`,
+`upstream-not-scanned`, `upstream-checkout-unverified`, or `blob-unavailable`. A matching witness covers one
+file, not whole-tree equality or a live build/runtime dependency. The scan
+does not fetch missing objects. When serving a saved organization spec
+with MCP, `infra://organization-dependencies/vendoring-provenance.json`
+returns the same rows as the CLI.

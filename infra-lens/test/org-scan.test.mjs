@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { exportMermaid } from "../src/core.mjs";
@@ -444,4 +444,89 @@ test("a root manifest witnesses the repo edge before nested manifests without lo
     ]);
     assert.equal(findPath(report, { from: edge.from, to: edge.to, view: "organization" }).edges[0].evidence.line, 5);
   }
+});
+
+test("GCC import provenance follows the recorded commit, not equal bytes or a live edge", t => {
+  const dir = mkdtempSync(join(tmpdir(), "infra-gcc-import-"));
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  const git = (repo, ...args) => execFileSync("git", ["-C", join(dir, repo), ...args], { encoding: "utf8" }).trim();
+  const put = (repo, file, contents) => {
+    const path = join(dir, repo, file);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, contents);
+  };
+  const commit = (repo, name) => {
+    git(repo, "add", ".");
+    git(repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", name);
+    return git(repo, "rev-parse", "HEAD");
+  };
+  const sourcePath = "libsanitizer/asan/asan_rtl.cpp";
+  const targetPath = "compiler-rt/lib/asan/asan_rtl.cpp";
+  const code = "// byte-identical fixture\n";
+  checkout(dir, "llvm", "module example.invalid/llvm\n");
+  put("llvm", targetPath, code);
+  const parent = commit("llvm", "parent with matching bytes");
+  put("llvm", "README", "Unrelated upstream change\n");
+  const upstream = commit("llvm", "recorded import");
+  assert.equal(git("llvm", "rev-parse", parent + ":" + targetPath), git("llvm", "rev-parse", upstream + ":" + targetPath));
+  put("llvm", targetPath, "// later changed bytes\n");
+  const later = commit("llvm", "later revision");
+  checkout(dir, "gcc", "module example.invalid/gcc\n");
+  put("gcc", sourcePath, code);
+  put("gcc", "libsanitizer/README.gcc", "Imported sources:\nhttps://github.com/llvm/llvm-project in the following directories:\n  compiler-rt/lib/asan\n");
+  put("gcc", "libsanitizer/MERGE", upstream + "\n");
+  const gcc = commit("gcc", "record exact import");
+  const inventory = join(dir, "inventory.json");
+  const snapshot = join(dir, "snapshot.json");
+  const cli = fileURLToPath(new URL("../bin/infra-lens.mjs", import.meta.url));
+  const run = (args, input) => execFileSync(process.execPath, [cli, ...args], { input, encoding: "utf8" });
+  const scan = (rev, sourceRevision = gcc, { sparse = false } = {}) => {
+    if (rev) git("llvm", "checkout", "--quiet", "--detach", rev);
+    const repositories = [{ repo: "gcc-mirror/gcc", checkout: "gcc", revision: sourceRevision }];
+    if (rev) repositories.push({ repo: "llvm/llvm-project", checkout: "llvm", revision: rev });
+    writeFileSync(inventory, JSON.stringify({ version: 1, repositories }));
+    const raw = run(["scan-org", "--inventory", inventory, "--json"]);
+    writeFileSync(snapshot, raw);
+    const spec = JSON.parse(raw);
+    assert.deepEqual(spec.org.edges, []);
+    assert.deepEqual(spec.environments.organization.edges, []);
+    if (sparse) {
+      assert(!spec.org.repos.some(repo => repo.id === "llvm/llvm-project"));
+      assert(spec.org.unmatched.some(row => row.from === "llvm/llvm-project" && row.reason === "scan-failed"));
+    }
+    const request = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "resources/read",
+      params: { uri: "infra://organization-dependencies/vendoring-provenance.json" } }) + "\n";
+    const response = JSON.parse(run(["mcp", "--spec", snapshot], request));
+    assert.deepEqual(JSON.parse(response.result.contents[0].text), spec.org.vendoringProvenance);
+    return spec.org.vendoringProvenance;
+  };
+  const [positive] = scan(upstream);
+  assert.equal(positive.from, "gcc-mirror/gcc");
+  assert.equal(positive.to, "llvm/llvm-project");
+  assert.equal(positive.toPath, "compiler-rt");
+  assert.equal(positive.contentWitness.status, "matching-blob");
+  assert.equal(positive.contentWitness.source.blob, positive.contentWitness.upstream.blob);
+  assert.deepEqual(positive.sites.map(s => [s.file, s.line, s.revision]), [
+    ["libsanitizer/README.gcc", 2, gcc], ["libsanitizer/README.gcc", 3, gcc], ["libsanitizer/MERGE", 1, gcc],
+  ]);
+  for (const wrong of [parent, later]) {
+    const [negative] = scan(wrong);
+    assert.equal(negative.upstreamRevision, upstream);
+    assert.deepEqual(negative.contentWitness, { status: "revision-mismatch", observedUpstreamRevision: wrong });
+  }
+  assert.deepEqual(scan(null)[0].contentWitness, { status: "upstream-not-scanned" });
+  git("llvm", "checkout", "--quiet", "--detach", upstream);
+  git("llvm", "sparse-checkout", "set", "--no-cone", "/compiler-rt/");
+  assert.equal(scan(upstream, gcc, { sparse: true })[0].contentWitness.status, "matching-blob");
+  git("llvm", "sparse-checkout", "disable");
+  put("gcc", sourcePath, "// locally changed since the import\n");
+  const modified = commit("gcc", "local modifications");
+  assert.equal(scan(upstream, modified)[0].contentWitness.status, "different-blob");
+  git("gcc", "rm", sourcePath);
+  const absent = commit("gcc", "remove witness file");
+  assert.equal(scan(upstream, absent)[0].contentWitness.status, "blob-unavailable");
+  put("gcc", "libsanitizer/MERGE", upstream.slice(0, 7) + "\n");
+  assert.deepEqual(scan(upstream, commit("gcc", "malformed abbreviated pin")), []);
+  git("gcc", "rm", "libsanitizer/MERGE");
+  assert.deepEqual(scan(upstream, commit("gcc", "no import pin")), []);
 });

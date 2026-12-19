@@ -107,6 +107,75 @@ function readManifest(path, commit, file) {
   return isUtf8(bytes) ? { oid, document: bytes.toString() } : null;
 }
 
+// A historical source import is not a live dependency or an architecture edge.
+function gccVendoringProvenance(scanned, entries, baseDir) {
+  const gcc = scanned.get("gcc-mirror/gcc");
+  if (!gcc) return [];
+  const read = (row, file) => {
+    try { return readManifest(row.checkoutPath, row.repo.commitSha, file); }
+    catch { return null; } // Missing local Git objects never trigger a fetch.
+  };
+  const readmeFile = "libsanitizer/README.gcc";
+  const mergeFile = "libsanitizer/MERGE";
+  const readme = read(gcc, readmeFile);
+  const merge = read(gcc, mergeFile);
+  if (!readme || !merge) return [];
+  const lines = readme.document.split(/\r?\n/);
+  const urlDeclaration = "https://github.com/llvm/llvm-project in the following directories:";
+  const origin = lines.indexOf(urlDeclaration);
+  if (origin < 0 || lines.lastIndexOf(urlDeclaration) !== origin) return [];
+  const importedPaths = [];
+  for (let i = origin + 1; /^[ \t]+compiler-rt\/\S+$/.test(lines[i] ?? ""); i++) {
+    if (lines[i].trim() === "compiler-rt/lib/asan") importedPaths.push(i);
+  }
+  if (importedPaths.length !== 1) return [];
+  const [subtree] = importedPaths;
+  const upstreamRevision = merge.document.split(/\r?\n/, 1)[0];
+  if (!isCommit(upstreamRevision)) return [];
+
+  const from = gcc.repo.id;
+  const to = "llvm/llvm-project";
+  const entry = entries.find(candidate => candidate.id === to);
+  let llvm = scanned.get(to);
+  // The import only needs a committed upstream blob, not a repository-wide
+  // scan. A failed graph scan must not admit this checkout as a joined node.
+  if (!llvm && entry) {
+    try {
+      const checkoutPath = realpathSync(resolve(baseDir, entry.path));
+      assertRoot(checkoutPath);
+      if (checkoutPath === gcc.checkoutPath) throw Error("Source and upstream must differ.");
+      const commitSha = localGit(checkoutPath, ["rev-parse", "--verify", "HEAD^{commit}"]).toString().trim();
+      if (!isCommit(commitSha) || (entry.revision && entry.revision !== commitSha)) {
+        throw Error("Upstream checkout differs from the requested revision.");
+      }
+      llvm = { checkoutPath, repo: { commitSha } };
+    } catch { /* Keep recorded provenance without claiming an upstream witness. */ }
+  }
+  const cite = (file, line, text, blob) => ({ repo: from, revision: gcc.repo.commitSha, file, line, text, blob });
+  const sourceFile = "libsanitizer/asan/asan_rtl.cpp";
+  const upstreamFile = "compiler-rt/lib/asan/asan_rtl.cpp";
+  const contentWitness = { status: entry ? "upstream-checkout-unverified" : "upstream-not-scanned" };
+  if (llvm) {
+    contentWitness.observedUpstreamRevision = llvm.repo.commitSha;
+    if (llvm.repo.commitSha !== upstreamRevision) {
+      contentWitness.status = "revision-mismatch";
+    } else {
+      const source = read(gcc, sourceFile);
+      const target = read(llvm, upstreamFile);
+      if (!source || !target) contentWitness.status = "blob-unavailable";
+      else {
+        contentWitness.status = source.oid === target.oid ? "matching-blob" : "different-blob";
+        contentWitness.source = { repo: from, revision: gcc.repo.commitSha, file: sourceFile, blob: source.oid };
+        contentWitness.upstream = { repo: to, revision: upstreamRevision, file: upstreamFile, blob: target.oid };
+      }
+    }
+  }
+  return [{ from, to, kind: "vendoring-provenance", fromPath: "libsanitizer", toPath: "compiler-rt",
+    sourceRevision: gcc.repo.commitSha, upstreamRevision, contentWitness,
+    sites: [cite(readmeFile, origin + 1, lines[origin], readme.oid),
+      cite(readmeFile, subtree + 1, lines[subtree], readme.oid), cite(mergeFile, 1, upstreamRevision, merge.oid)] }];
+}
+
 function readPublisher(path, commit, repo, file, ecosystem, manifest = readManifest(path, commit, file)) {
   if (!manifest) return null;
   const { oid, document } = manifest;
@@ -367,7 +436,7 @@ export function scanOrganization(inventory, baseDir, { scan = scanRepository, in
         .concat(readPublisher(path, commitSha, entry.id, "package.json", "npm", npmRoot),
           workspacePublishers(path, commitSha, entry.id, npmRoot)).filter(Boolean);
       checkoutPaths.add(path);
-      scanned.set(entry.id, { published, repo: { id: entry.id, path: entry.path, commitSha, scannedAt, observedManifests: spec.dependencies.observedManifests ?? [] }, deps: spec.dependencies });
+      scanned.set(entry.id, { published, checkoutPath: path, repo: { id: entry.id, path: entry.path, commitSha, scannedAt, observedManifests: spec.dependencies.observedManifests ?? [] }, deps: spec.dependencies });
     } catch (error) {
       unmatched.push({ from: entry.id, reason: "scan-failed", detail: error.message });
     }
@@ -449,7 +518,7 @@ export function scanOrganization(inventory, baseDir, { scan = scanRepository, in
   }
   const repos = [...scanned.values()].map(row => row.repo);
   const unmatchedSummary = summarizeUnmatched(unmatched, edges, new Set(entries.map(entry => entry.id)));
-  const org = { repos, edges, unmatched, unmatchedSummary };
+  const org = { repos, edges, unmatched, unmatchedSummary, vendoringProvenance: gccVendoringProvenance(scanned, entries, baseDir) };
   return {
     readOnly: true, schemaVersion: "2.3.0", specVersion: "2.3", locale: "en", org,
     project: {
