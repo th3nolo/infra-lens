@@ -93,3 +93,12 @@ file, not whole-tree equality or a live build/runtime dependency. The scan
 does not fetch missing objects. When serving a saved organization spec
 with MCP, `infra://organization-dependencies/vendoring-provenance.json`
 returns the same rows as the CLI.
+
+A clean Git checkout explicitly configured by committed attributes to materialize
+CRLF line endings can still qualify for source provenance. Infra Lens verifies
+that reversing **only** uniform CRLF produces the exact pinned blob and verifies
+the committed attributes in an isolated Git context. Filters and arbitrary
+edits are never accepted by this path. When used, the scan receipt records
+`revisionVerification.normalization: "pinned-crlf"` and the affected file count.
+Git versions that cannot query attributes at a committed tree retain strict
+raw-byte checking.
